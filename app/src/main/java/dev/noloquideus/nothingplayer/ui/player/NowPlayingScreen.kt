@@ -1,0 +1,107 @@
+package dev.noloquideus.nothingplayer.ui.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.ui.components.formatDuration
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+
+@Composable
+fun NowPlayingScreen(viewModel: PlayerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit) {
+    val track by viewModel.currentTrack.collectAsStateWithLifecycle()
+    val state by viewModel.playbackState.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to library") }
+            Text("NOW PLAYING", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(20.dp))
+        Box(
+            Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(150.dp), tint = MaterialTheme.colorScheme.outline)
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            track?.title ?: "Nothing playing",
+            style = MaterialTheme.typography.headlineLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(track?.artist ?: "Import a track from Library", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        Slider(
+            value = state.positionMs.toFloat().coerceAtMost(state.durationMs.toFloat().coerceAtLeast(1f)),
+            onValueChange = { viewModel.seekTo(it.toLong()) },
+            valueRange = 0f..state.durationMs.toFloat().coerceAtLeast(1f),
+            enabled = track != null,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelLarge)
+            Text(formatDuration(state.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = viewModel::previous, enabled = track != null) {
+                Icon(Icons.Default.SkipPrevious, "Previous track", modifier = Modifier.size(42.dp))
+            }
+            IconButton(
+                onClick = viewModel::togglePlayPause,
+                enabled = track != null,
+                modifier = Modifier.size(76.dp).background(MaterialTheme.colorScheme.onBackground, CircleShape),
+            ) {
+                Icon(
+                    if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (state.isPlaying) "Pause" else "Play",
+                    tint = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+            IconButton(onClick = viewModel::next, enabled = track != null) {
+                Icon(Icons.Default.SkipNext, "Next track", modifier = Modifier.size(42.dp))
+            }
+        }
+        Button(
+            onClick = onOpenGlyph,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
+        ) { Text("GLYPH STUDIO") }
+        Spacer(Modifier.height(18.dp))
+    }
+}

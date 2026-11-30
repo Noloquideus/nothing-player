@@ -1,0 +1,196 @@
+package dev.noloquideus.nothingplayer.ui.library
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.Image
+import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+
+@Composable
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit) {
+    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val snackbars = remember { SnackbarHostState() }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.import(uris)
+    }
+
+    LaunchedEffect(message) {
+        message?.let { snackbars.showSnackbar(it); viewModel.clearMessage() }
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("LIBRARY.", style = MaterialTheme.typography.displayLarge)
+                    Text(
+                        "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                    modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
+                ) { Icon(Icons.Default.Add, "Import MP3 files", modifier = Modifier.size(30.dp)) }
+            }
+            Spacer(Modifier.height(20.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = viewModel::setSearchQuery,
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                placeholder = { Text("Search music") },
+                singleLine = true,
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            if (allTracks.isEmpty()) {
+                EmptyLibrary(onImport = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) })
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(tracks, key = Track::uri) { track ->
+                        TrackRow(
+                            track,
+                            selected = playback.currentMediaId == track.uri,
+                            onClick = { viewModel.play(track) },
+                        )
+                    }
+                }
+            }
+            val current = allTracks.firstOrNull { it.uri == playback.currentMediaId }
+            if (current != null) {
+                MiniPlayer(current, playback, onOpenPlayer, viewModel::togglePlayPause)
+                Spacer(Modifier.height(10.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("LIBRARY", color = NothingRed, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "GLYPH",
+                    modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibrary(onImport: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
+        Text("NO TRACKS YET", style = MaterialTheme.typography.titleLarge)
+        Text("Choose MP3 files stored on this device", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onImport) { Text("IMPORT MUSIC") }
+    }
+}
+
+@Composable
+private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .clickable(enabled = track.isAvailable, onClick = onClick).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackArtwork(track)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                track.title,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) NothingRed else MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (track.isAvailable) track.artist else "File unavailable",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        Text(dev.noloquideus.nothingplayer.ui.components.formatDuration(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TrackArtwork(track: Track) {
+    val bitmap = remember(track.uri, track.artwork) {
+        track.artwork?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
+        )
+    } else {
+        Box(
+            Modifier.size(52.dp).background(NothingSurfaceHigh, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}

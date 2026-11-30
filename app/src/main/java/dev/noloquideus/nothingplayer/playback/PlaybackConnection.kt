@@ -25,6 +25,7 @@ data class PlaybackState(
     val isConnected: Boolean = false,
     val isPlaying: Boolean = false,
     val currentIndex: Int = -1,
+    val currentMediaId: String? = null,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
 )
@@ -108,6 +109,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             isConnected = true,
             isPlaying = player.isPlaying,
             currentIndex = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: -1,
+            currentMediaId = player.currentMediaItem?.mediaId,
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.takeIf { it > 0 } ?: 0L,
         )

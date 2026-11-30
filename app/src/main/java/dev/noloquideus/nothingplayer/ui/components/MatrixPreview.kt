@@ -1,0 +1,41 @@
+package dev.noloquideus.nothingplayer.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.noloquideus.nothingplayer.glyph.GlyphFrame
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+
+@Composable
+fun MatrixPreview(frame: GlyphFrame, modifier: Modifier = Modifier) {
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .background(NothingSurface, RoundedCornerShape(24.dp))
+            .padding(22.dp)
+            .semantics { contentDescription = "Live 13 by 13 Glyph Matrix preview" },
+    ) {
+        val cell = size.minDimension / frame.width
+        val radius = cell * 0.26f
+        frame.brightness.forEachIndexed { index, brightness ->
+            val x = index % frame.width
+            val y = index / frame.width
+            drawCircle(
+                color = Color.White.copy(alpha = 0.16f + brightness.coerceIn(0f, 1f) * 0.84f),
+                radius = radius * (0.75f + brightness * 0.25f),
+                center = Offset((x + 0.5f) * cell, (y + 0.5f) * cell),
+            )
+        }
+    }
+}

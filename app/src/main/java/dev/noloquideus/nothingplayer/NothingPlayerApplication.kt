@@ -1,5 +1,65 @@
 package dev.noloquideus.nothingplayer
 
 import android.app.Application
+import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.glyph.AudioReactiveEngine
+import dev.noloquideus.nothingplayer.glyph.GlyphController
+import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
+import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
+import dev.noloquideus.nothingplayer.playback.PlaybackConnection
+import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
+import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
+import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
-class NothingPlayerApplication : Application()
+class NothingPlayerApplication : Application() {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    lateinit var trackRepository: TrackRepository
+        private set
+    lateinit var playback: PlaybackConnection
+        private set
+    lateinit var glyphSettings: GlyphSettingsRepository
+        private set
+    lateinit var glyphCoordinator: GlyphCoordinator
+        private set
+    lateinit var libraryViewModel: LibraryViewModel
+        private set
+    lateinit var playerViewModel: PlayerViewModel
+        private set
+    lateinit var glyphViewModel: GlyphViewModel
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        trackRepository = TrackRepository(this)
+        playback = PlaybackConnection(this)
+        glyphSettings = GlyphSettingsRepository(this)
+        glyphCoordinator = GlyphCoordinator(
+            scope = applicationScope,
+            audioSessionId = playback.audioSessionId,
+            isPlaying = playback.serviceIsPlaying,
+            settingsRepository = glyphSettings,
+            engine = AudioReactiveEngine(),
+            controller = GlyphController(this),
+        )
+        libraryViewModel = LibraryViewModel(trackRepository, playback, applicationScope)
+        playerViewModel = PlayerViewModel(trackRepository, playback, applicationScope)
+        glyphViewModel = GlyphViewModel(glyphSettings, glyphCoordinator, applicationScope)
+
+        applicationScope.launch { trackRepository.refreshAvailability() }
+        combine(trackRepository.tracks, playback.controller) { tracks, controller -> tracks to controller }
+            .collectIn(applicationScope) { (tracks, controller) ->
+                if (controller != null) playback.setQueue(tracks)
+            }
+    }
+}
+
+private fun <T> kotlinx.coroutines.flow.Flow<T>.collectIn(
+    scope: CoroutineScope,
+    collector: suspend (T) -> Unit,
+) = scope.launch { collect(collector) }
