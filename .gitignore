@@ -3,6 +3,8 @@
 local.properties
 build/
 **/build/
+**/.cxx/
 app/libs/*.aar
+app/src/main/cpp/vendor/lame/
 *.iml
 .DS_Store
