@@ -2,6 +2,8 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.download.DownloadCoordinator
+import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 class LibraryViewModel(
     private val repository: TrackRepository,
     private val playback: PlaybackConnection,
+    private val downloads: DownloadCoordinator,
     private val scope: CoroutineScope,
 ) {
     private val query = MutableStateFlow("")
@@ -24,6 +27,12 @@ class LibraryViewModel(
     val message = _message.asStateFlow()
     private val _editingTrack = MutableStateFlow<Track?>(null)
     val editingTrack = _editingTrack.asStateFlow()
+    private val dismissedDownload = MutableStateFlow<java.util.UUID?>(null)
+    private val _downloadSheetOpen = MutableStateFlow(false)
+    val downloadSheetOpen = _downloadSheetOpen.asStateFlow()
+    val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
+        if (state.id == dismissed) DownloadUiState() else state
+    }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val tracks: StateFlow<List<Track>> = combine(repository.tracks, query) { rows, search ->
         if (search.isBlank()) rows else rows.filter {
@@ -71,5 +80,22 @@ class LibraryViewModel(
         }
     }
     fun togglePlayPause() = playback.togglePlayPause()
+    fun openDownload() { _downloadSheetOpen.value = true }
+    fun closeDownload() {
+        downloadState.value.id?.takeUnless { downloadState.value.isActive }?.let { dismissedDownload.value = it }
+        _downloadSheetOpen.value = false
+    }
+    fun startDownload(url: String) {
+        runCatching { downloads.enqueue(url) }
+            .onSuccess {
+                dismissedDownload.value = null
+                _downloadSheetOpen.value = true
+            }
+            .onFailure { _message.value = it.message ?: "Paste a supported YouTube video link" }
+    }
+    fun cancelDownload() { downloadState.value.id?.let(downloads::cancel) }
+    fun retryDownload() {
+        downloadState.value.normalizedUrl.takeIf(String::isNotBlank)?.let(::startDownload)
+    }
     fun clearMessage() { _message.value = null }
 }

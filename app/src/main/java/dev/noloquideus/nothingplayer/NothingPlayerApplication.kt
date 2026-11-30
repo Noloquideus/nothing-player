@@ -51,7 +51,7 @@ class NothingPlayerApplication : Application() {
             engine = AudioReactiveEngine(),
             controller = GlyphController(this),
         )
-        libraryViewModel = LibraryViewModel(trackRepository, playback, applicationScope)
+        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope)
         playerViewModel = PlayerViewModel(trackRepository, playback, applicationScope)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphCoordinator, applicationScope)
 

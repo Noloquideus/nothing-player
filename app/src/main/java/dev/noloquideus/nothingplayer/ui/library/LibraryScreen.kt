@@ -1,5 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.library
 
+import android.Manifest
+import android.os.Build
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +63,7 @@ import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
 fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit) {
@@ -69,10 +73,13 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
+    val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
+    val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(message) {
         message?.let { snackbars.showSnackbar(it); viewModel.clearMessage() }
@@ -90,6 +97,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = viewModel::openDownload) {
+                    Icon(Icons.Default.Link, "Download from YouTube", modifier = Modifier.size(28.dp))
+                }
+                Spacer(Modifier.width(6.dp))
                 IconButton(
                     onClick = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
                     modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
@@ -146,6 +157,20 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             track = track,
             onDismiss = viewModel::cancelEdit,
             onSave = viewModel::saveEdits,
+        )
+    }
+    if (downloadSheetOpen) {
+        DownloadTrackSheet(
+            state = downloadState,
+            onDismiss = viewModel::closeDownload,
+            onStart = { url ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                viewModel.startDownload(url)
+            },
+            onCancel = viewModel::cancelDownload,
+            onRetry = viewModel::retryDownload,
         )
     }
 }
