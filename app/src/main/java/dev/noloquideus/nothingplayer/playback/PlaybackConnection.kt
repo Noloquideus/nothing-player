@@ -101,6 +101,12 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun previous() = _controller.value?.seekToPreviousMediaItem() ?: Unit
     fun next() = _controller.value?.seekToNextMediaItem() ?: Unit
 
+    fun removeMediaItem(mediaId: String) {
+        val player = _controller.value ?: return
+        val index = (0 until player.mediaItemCount).indexOfFirst { player.getMediaItemAt(it).mediaId == mediaId }
+        if (index >= 0) player.removeMediaItem(index)
+    }
+
     private fun startPositionUpdates() {
         positionJob?.cancel()
         positionJob = scope.launch {

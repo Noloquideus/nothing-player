@@ -14,6 +14,12 @@ interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY importedAt ASC")
     suspend fun getAll(): List<TrackEntity>
 
+    @Query("SELECT * FROM tracks WHERE uri = :uri LIMIT 1")
+    suspend fun getByUri(uri: String): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE sourceUrl = :sourceUrl LIMIT 1")
+    suspend fun getBySourceUrl(sourceUrl: String): TrackEntity?
+
     @Upsert
     suspend fun upsert(track: TrackEntity)
 
@@ -25,4 +31,10 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET isAvailable = :available WHERE uri = :uri")
     suspend fun setAvailable(uri: String, available: Boolean)
+
+    @Query("UPDATE tracks SET durationMs = :durationMs, isAvailable = 1 WHERE uri = :uri")
+    suspend fun refreshImportedFile(uri: String, durationMs: Long)
+
+    @Query("UPDATE tracks SET title = :title, artist = :artist, lyrics = :lyrics, artwork = :artwork WHERE uri = :uri")
+    suspend fun updateMetadata(uri: String, title: String, artist: String, lyrics: String, artwork: ByteArray?)
 }

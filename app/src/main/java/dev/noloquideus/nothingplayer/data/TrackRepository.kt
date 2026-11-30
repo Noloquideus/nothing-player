@@ -8,11 +8,13 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.model.TrackSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class TrackRepository(
     private val context: Context,
@@ -30,8 +32,9 @@ class TrackRepository(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
                 val metadata = readMetadata(uri)
-                dao.upsert(
-                    TrackEntity(
+                val existing = dao.getByUri(uri.toString())
+                if (existing == null) {
+                    dao.upsert(TrackEntity(
                         uri = uri.toString(),
                         title = metadata.title,
                         artist = metadata.artist,
@@ -39,8 +42,10 @@ class TrackRepository(
                         artwork = metadata.artwork,
                         isAvailable = true,
                         importedAt = System.currentTimeMillis() + index,
-                    ),
-                )
+                    ))
+                } else {
+                    dao.refreshImportedFile(existing.uri, metadata.durationMs)
+                }
                 imported++
             }.onFailure { error -> errors += (error.message ?: uri.toString()) }
         }
@@ -57,8 +62,61 @@ class TrackRepository(
     }
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
+        val row = dao.getByUri(uri) ?: return@withContext
         dao.deleteByUri(uri)
-        runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        if (row.sourceType == TrackSource.YOUTUBE.name) {
+            row.localFilePath?.let { path -> runCatching { File(path).delete() } }
+        } else {
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+    }
+
+    suspend fun updateMetadata(
+        uri: String,
+        title: String,
+        artist: String,
+        lyrics: String,
+        artwork: ByteArray?,
+    ) = withContext(Dispatchers.IO) {
+        dao.updateMetadata(uri, title, artist, lyrics, artwork)
+    }
+
+    suspend fun findBySourceUrl(sourceUrl: String): Track? = withContext(Dispatchers.IO) {
+        dao.getBySourceUrl(sourceUrl)?.asExternalModel()
+    }
+
+    suspend fun importDownloaded(
+        file: File,
+        sourceUrl: String,
+        title: String,
+        artist: String,
+        artwork: ByteArray?,
+    ): Track = withContext(Dispatchers.IO) {
+        dao.getBySourceUrl(sourceUrl)?.let { existing ->
+            if (existing.localFilePath?.let(::File)?.isFile == true) return@withContext existing.asExternalModel()
+            dao.deleteByUri(existing.uri)
+        }
+        val uri = Uri.fromFile(file)
+        val metadata = readMetadata(uri)
+        val row = TrackEntity(
+            uri = uri.toString(),
+            title = title.trim().ifBlank { metadata.title },
+            artist = artist.trim().ifBlank { "Unknown artist" },
+            durationMs = metadata.durationMs,
+            artwork = artwork ?: metadata.artwork,
+            isAvailable = true,
+            importedAt = System.currentTimeMillis(),
+            sourceType = TrackSource.YOUTUBE.name,
+            sourceUrl = sourceUrl,
+            localFilePath = file.absolutePath,
+        )
+        dao.upsert(row)
+        row.asExternalModel()
     }
 
     private fun readMetadata(uri: Uri): ImportedMetadata {

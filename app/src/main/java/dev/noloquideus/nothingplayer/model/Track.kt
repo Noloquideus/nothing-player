@@ -7,11 +7,19 @@ data class Track(
     val durationMs: Long,
     val artwork: ByteArray? = null,
     val isAvailable: Boolean = true,
+    val lyrics: String = "",
+    val sourceType: TrackSource = TrackSource.DEVICE,
+    val sourceUrl: String? = null,
+    val localFilePath: String? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         other is Track && uri == other.uri && title == other.title && artist == other.artist &&
             durationMs == other.durationMs && artwork.contentEquals(other.artwork) &&
-            isAvailable == other.isAvailable
+            isAvailable == other.isAvailable && lyrics == other.lyrics &&
+            sourceType == other.sourceType && sourceUrl == other.sourceUrl &&
+            localFilePath == other.localFilePath
 
     override fun hashCode(): Int = 31 * uri.hashCode() + title.hashCode()
 }
+
+enum class TrackSource { DEVICE, YOUTUBE }
