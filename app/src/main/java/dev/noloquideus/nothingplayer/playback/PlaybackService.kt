@@ -1,0 +1,50 @@
+package dev.noloquideus.nothingplayer.playback
+
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+class PlaybackService : MediaSessionService() {
+    private lateinit var player: ExoPlayer
+    private var mediaSession: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this).build().also { exoPlayer ->
+            exoPlayer.addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    _audioSessionId.value = audioSessionId.takeIf { it > 0 } ?: 0
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _isPlaying.value = isPlaying
+                    if (!isPlaying) _audioSessionId.value = exoPlayer.audioSessionId.takeIf { it > 0 } ?: 0
+                }
+            })
+        }
+        mediaSession = MediaSession.Builder(this, player).build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    override fun onDestroy() {
+        _isPlaying.value = false
+        _audioSessionId.value = 0
+        mediaSession?.release()
+        mediaSession = null
+        player.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        private val _audioSessionId = MutableStateFlow(0)
+        val audioSessionId = _audioSessionId.asStateFlow()
+        private val _isPlaying = MutableStateFlow(false)
+        val isPlaying = _isPlaying.asStateFlow()
+    }
+}
