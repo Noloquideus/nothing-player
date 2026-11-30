@@ -52,7 +52,7 @@
 
 - [ ] **Step 1: Scaffold the Gradle Android application**
 
-Configure Kotlin/Compose, compile/target SDK 36, minimum SDK 28, Java 17, and dependencies for Compose, Navigation, Lifecycle, Media3, Room/KSP, DataStore, Coil, and the local AAR.
+Configure Kotlin/Compose, compile/target SDK 36, minimum SDK 33 (required by the official Glyph Matrix AAR), Java 17, and dependencies for Compose, Navigation, Lifecycle, Media3, Room/KSP, DataStore, Coil, and the local AAR.
 
 - [ ] **Step 2: Add the deterministic SDK download script**
 
