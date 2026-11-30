@@ -38,6 +38,10 @@ fun NothingPlayerApp(
                 glyphViewModel = glyphViewModel,
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onEditTrack = { track ->
+                    libraryViewModel.beginEdit(track)
+                    navController.popBackStack(Routes.Library, inclusive = false)
+                },
             )
         }
         composable(Routes.Glyph) {

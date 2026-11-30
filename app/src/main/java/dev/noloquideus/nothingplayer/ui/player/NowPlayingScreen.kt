@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,8 +33,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,12 +57,14 @@ fun NowPlayingScreen(
     glyphViewModel: GlyphViewModel,
     onBack: () -> Unit,
     onOpenGlyph: () -> Unit,
+    onEditTrack: (dev.noloquideus.nothingplayer.model.Track) -> Unit,
 ) {
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
     val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
     val glyphSettings by glyphViewModel.settings.collectAsStateWithLifecycle()
+    var showLyrics by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -67,7 +75,38 @@ fun NowPlayingScreen(
             Text("NOW PLAYING", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(20.dp))
-        MatrixPreview(frame, Modifier.fillMaxWidth().weight(1f), glyphSettings.intensity)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            TextButton(onClick = { showLyrics = true }) {
+                Text("LYRICS", color = if (showLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { showLyrics = false }) {
+                Text("GLYPH", color = if (!showLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (showLyrics) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(18.dp))
+                    .padding(18.dp),
+            ) {
+                val current = track
+                if (current?.lyrics.isNullOrBlank()) {
+                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No lyrics added", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (current != null) {
+                            TextButton(onClick = { onEditTrack(current) }) { Text("EDIT TRACK") }
+                        }
+                    }
+                } else {
+                    Text(
+                        current?.lyrics.orEmpty(),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        } else {
+            MatrixPreview(frame, Modifier.fillMaxWidth().weight(1f), glyphSettings.intensity)
+        }
         Spacer(Modifier.height(20.dp))
         Text(
             track?.title ?: "Nothing playing",

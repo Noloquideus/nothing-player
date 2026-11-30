@@ -74,11 +74,25 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                     MediaMetadata.Builder()
                         .setTitle(track.title)
                         .setArtist(track.artist)
+                        .apply {
+                            track.artwork?.let {
+                                setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            }
+                        }
                         .build(),
                 )
                 .build()
         }
-        if (items.map(MediaItem::mediaId) == (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }) return
+        val existing = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        if (items.map(MediaItem::mediaId) == existing.map(MediaItem::mediaId)) {
+            items.forEachIndexed { index, item ->
+                val old = existing[index]
+                if (old.mediaMetadata != item.mediaMetadata || old.localConfiguration?.uri != item.localConfiguration?.uri) {
+                    player.replaceMediaItem(index, item)
+                }
+            }
+            return
+        }
         val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }
         val restorePosition = if (restoreIndex >= 0) player.currentPosition else 0L
         player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
