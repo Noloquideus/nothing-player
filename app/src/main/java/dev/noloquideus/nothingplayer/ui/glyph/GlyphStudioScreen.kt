@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,11 +50,16 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     val glyphStatus by viewModel.glyphStatus.collectAsStateWithLifecycle()
     val analysisStatus by viewModel.analysisStatus.collectAsStateWithLifecycle()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.setAudioPermissionGranted(granted)
         viewModel.setEnabled(granted)
     }
     val hasAudioPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
@@ -59,7 +68,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        MatrixPreview(frame, Modifier.weight(1f))
+        MatrixPreview(frame, Modifier.weight(1f), settings.intensity)
         Spacer(Modifier.height(16.dp))
         GlyphMode.entries.chunked(2).forEach { rowModes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -103,6 +112,20 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
                 },
             )
         }
+        if (glyphStatus is GlyphStatus.Error) {
+            Text(
+                (glyphStatus as GlyphStatus.Error).message,
+                color = NothingRed,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Text(
+            "System Glyph Toys have higher display priority and may temporarily override this app.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         if (!hasAudioPermission) {
             Button(
                 onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
@@ -111,6 +134,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             ) { Text("ALLOW AUDIO REACTION") }
         }
         Spacer(Modifier.height(18.dp))
+    }
     }
 }
 

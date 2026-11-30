@@ -34,6 +34,7 @@ class GlyphController(context: Context) : AutoCloseable {
     private var visible = false
     private var lastFrameAt = 0L
     private var matrixSize = 13
+    private var pendingSend: Runnable? = null
 
     private val callback = object : GlyphMatrixManager.Callback {
         override fun onServiceConnected(componentName: ComponentName?) {
@@ -43,7 +44,12 @@ class GlyphController(context: Context) : AutoCloseable {
                 require(matrixSize == 13) { "Unexpected matrix size: $matrixSize" }
                 connected = true
                 _status.value = GlyphStatus.Ready
-            }.onFailure { _status.value = GlyphStatus.Error(it.message ?: "Glyph connection failed") }
+            }.onFailure {
+                connected = false
+                initialized = false
+                runCatching { manager.unInit() }
+                _status.value = GlyphStatus.Error(it.message ?: "Glyph connection failed")
+            }
         }
 
         override fun onServiceDisconnected(componentName: ComponentName?) {
@@ -53,58 +59,84 @@ class GlyphController(context: Context) : AutoCloseable {
     }
 
     fun setVisible(value: Boolean) {
-        visible = value
-        if (!value) {
-            clear(closeSession = true)
-            if (_status.value !is GlyphStatus.UnsupportedDevice) _status.value = GlyphStatus.Background
-        } else if (connected) {
-            _status.value = GlyphStatus.Ready
+        main.post {
+            visible = value
+            if (!value) {
+                pendingSend?.let(main::removeCallbacks)
+                pendingSend = null
+                if (connected) {
+                    runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
+                    runCatching { manager.closeAppMatrix() }
+                }
+                if (initialized) runCatching { manager.unInit() }
+                connected = false
+                initialized = false
+                if (_status.value !is GlyphStatus.UnsupportedDevice) _status.value = GlyphStatus.Background
+            } else if (connected) {
+                _status.value = GlyphStatus.Ready
+            }
         }
     }
 
     fun initializeIfSupported() {
         main.post {
             if (initialized) return@post
-            if (Build.VERSION.SDK_INT < 36 || firmwareDate()?.let { it < MINIMUM_SYSTEM_BUILD } == true) {
-                _status.value = GlyphStatus.UpdateRequired
-                return@post
-            }
             if (!runCatching { Common.is25111p() }.getOrDefault(false)) {
                 _status.value = GlyphStatus.UnsupportedDevice
                 return@post
             }
+            if (Build.VERSION.SDK_INT < 36 || firmwareDate()?.let { it < MINIMUM_SYSTEM_BUILD } == true) {
+                _status.value = GlyphStatus.UpdateRequired
+                return@post
+            }
             initialized = true
             _status.value = GlyphStatus.Connecting
-            runCatching { manager.init(callback) }
-                .onFailure { _status.value = GlyphStatus.Error(it.message ?: "Glyph initialization failed") }
+            runCatching { manager.init(callback) }.onFailure {
+                initialized = false
+                _status.value = GlyphStatus.Error(it.message ?: "Glyph initialization failed")
+            }
         }
     }
 
     fun send(frame: GlyphFrame, intensity: Float) {
         if (!visible || !connected || frame.width != matrixSize || frame.height != matrixSize) return
-        val now = System.currentTimeMillis()
-        if (now - lastFrameAt < FRAME_INTERVAL_MS) return
-        lastFrameAt = now
         val values = frame.asBrightnessArray(intensity)
         main.post {
-            runCatching { manager.setAppMatrixFrame(values) }
-                .onSuccess { _status.value = GlyphStatus.Active }
-                .onFailure { _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed") }
+            pendingSend?.let(main::removeCallbacks)
+            val runnable = Runnable {
+                pendingSend = null
+                if (!visible || !connected) return@Runnable
+                lastFrameAt = System.currentTimeMillis()
+                runCatching { manager.setAppMatrixFrame(values) }
+                    .onSuccess { _status.value = GlyphStatus.Active }
+                    .onFailure { _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed") }
+            }
+            val delay = (FRAME_INTERVAL_MS - (System.currentTimeMillis() - lastFrameAt)).coerceAtLeast(0L)
+            pendingSend = runnable
+            main.postDelayed(runnable, delay)
         }
     }
 
     fun clear(closeSession: Boolean = false) {
-        if (!connected) return
         main.post {
-            runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
-            if (closeSession) runCatching { manager.closeAppMatrix() }
+            pendingSend?.let(main::removeCallbacks)
+            pendingSend = null
+            if (connected) {
+                runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
+                if (closeSession) runCatching { manager.closeAppMatrix() }
+            }
             if (visible) _status.value = GlyphStatus.Ready
         }
     }
 
     override fun close() {
-        clear(closeSession = true)
         main.post {
+            pendingSend?.let(main::removeCallbacks)
+            pendingSend = null
+            if (connected) {
+                runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
+                runCatching { manager.closeAppMatrix() }
+            }
             if (initialized) runCatching { manager.unInit() }
             connected = false
             initialized = false

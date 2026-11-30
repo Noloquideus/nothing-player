@@ -17,26 +17,25 @@ class GlyphCoordinator(
     val controller: GlyphController,
 ) : AutoCloseable {
     private val visible = MutableStateFlow(false)
+    private val audioPermissionGranted = MutableStateFlow(false)
     private var settings = GlyphSettings()
     private var active = false
     private val jobs = mutableListOf<Job>()
 
     init {
-        jobs += combine(audioSessionId, isPlaying, settingsRepository.settings, visible) { session, playing, config, appVisible ->
-            RuntimeState(session, playing, config, appVisible)
+        jobs += combine(audioSessionId, isPlaying, settingsRepository.settings, visible, audioPermissionGranted) { session, playing, config, appVisible, permission ->
+            RuntimeState(session, playing, config, appVisible, permission)
         }.onEach { state ->
             settings = state.settings
-            active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible
+            active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted
             controller.setVisible(state.visible)
+            if (state.visible && state.settings.enabled) controller.initializeIfSupported()
             when {
                 !state.settings.enabled -> {
                     engine.stop()
                     controller.clear(closeSession = true)
                 }
-                active -> {
-                    controller.initializeIfSupported()
-                    engine.start(state.sessionId, state.settings.mode)
-                }
+                active -> engine.start(state.sessionId, state.settings.mode)
                 else -> {
                     engine.stop()
                     controller.clear(closeSession = true)
@@ -44,13 +43,17 @@ class GlyphCoordinator(
             }
         }.launchIn(scope)
 
-        jobs += engine.frames.onEach { frame ->
-            if (active) controller.send(frame, settings.intensity)
+        jobs += combine(engine.frames, settingsRepository.settings) { frame, config -> frame to config }.onEach { (frame, config) ->
+            if (active) controller.send(frame, config.intensity)
         }.launchIn(scope)
     }
 
     fun setAppVisible(value: Boolean) {
         visible.value = value
+    }
+
+    fun setAudioPermissionGranted(value: Boolean) {
+        audioPermissionGranted.value = value
     }
 
     override fun close() {
@@ -64,5 +67,6 @@ class GlyphCoordinator(
         val playing: Boolean,
         val settings: GlyphSettings,
         val visible: Boolean,
+        val permissionGranted: Boolean,
     )
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -111,6 +112,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             track,
                             selected = playback.currentMediaId == track.uri,
                             onClick = { viewModel.play(track) },
+                            onRemove = { viewModel.remove(track) },
                         )
                     }
                 }
@@ -148,7 +150,7 @@ private fun EmptyLibrary(onImport: () -> Unit) {
 }
 
 @Composable
-private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit) {
+private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit, onRemove: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
@@ -171,7 +173,11 @@ private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit) {
                 maxLines = 1,
             )
         }
-        Text(dev.noloquideus.nothingplayer.ui.components.formatDuration(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (track.isAvailable) {
+            Text(dev.noloquideus.nothingplayer.ui.components.formatDuration(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Remove unavailable track") }
+        }
     }
 }
 

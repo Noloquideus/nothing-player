@@ -43,6 +43,7 @@ class LibraryViewModel(
     }
 
     fun play(track: Track) = playback.playTrack(track, allTracks.value)
+    fun remove(track: Track) { scope.launch { repository.remove(track.uri) } }
     fun togglePlayPause() = playback.togglePlayPause()
     fun clearMessage() { _message.value = null }
 }

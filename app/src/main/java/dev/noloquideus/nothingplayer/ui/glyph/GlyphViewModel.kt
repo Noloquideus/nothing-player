@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 class GlyphViewModel(
     private val settingsRepository: GlyphSettingsRepository,
-    coordinator: GlyphCoordinator,
+    private val coordinator: GlyphCoordinator,
     private val scope: CoroutineScope,
 ) {
     val settings = settingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, GlyphSettings())
@@ -22,4 +22,5 @@ class GlyphViewModel(
     fun setMode(mode: GlyphMode) { scope.launch { settingsRepository.setMode(mode) } }
     fun setIntensity(value: Float) { scope.launch { settingsRepository.setIntensity(value) } }
     fun setEnabled(value: Boolean) { scope.launch { settingsRepository.setEnabled(value) } }
+    fun setAudioPermissionGranted(value: Boolean) { coordinator.setAudioPermissionGranted(value) }
 }

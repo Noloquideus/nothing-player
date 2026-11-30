@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,25 +39,35 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
+import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
+import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
+import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 
 @Composable
-fun NowPlayingScreen(viewModel: PlayerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit) {
+fun NowPlayingScreen(
+    viewModel: PlayerViewModel,
+    glyphViewModel: GlyphViewModel,
+    onBack: () -> Unit,
+    onOpenGlyph: () -> Unit,
+) {
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+    val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
+    val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
+    val glyphSettings by glyphViewModel.settings.collectAsStateWithLifecycle()
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to library") }
             Text("NOW PLAYING", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(20.dp))
-        Box(
-            Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(150.dp), tint = MaterialTheme.colorScheme.outline)
-        }
+        MatrixPreview(frame, Modifier.fillMaxWidth().weight(1f), glyphSettings.intensity)
         Spacer(Modifier.height(20.dp))
         Text(
             track?.title ?: "Nothing playing",
@@ -62,6 +76,11 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, onBack: () -> Unit, onOpenGlyph
             overflow = TextOverflow.Ellipsis,
         )
         Text(track?.artist ?: "Import a track from Library", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "GLYPH / ${glyphStatusText(glyphStatus)}",
+            color = NothingRed,
+            style = MaterialTheme.typography.labelLarge,
+        )
         Spacer(Modifier.height(14.dp))
         Slider(
             value = state.positionMs.toFloat().coerceAtMost(state.durationMs.toFloat().coerceAtLeast(1f)),
@@ -104,4 +123,16 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, onBack: () -> Unit, onOpenGlyph
         ) { Text("GLYPH STUDIO") }
         Spacer(Modifier.height(18.dp))
     }
+    }
+}
+
+private fun glyphStatusText(status: GlyphStatus): String = when (status) {
+    GlyphStatus.Disabled -> "OFF"
+    GlyphStatus.Connecting -> "CONNECTING"
+    GlyphStatus.Ready -> "READY"
+    GlyphStatus.Active -> "ACTIVE"
+    GlyphStatus.Background -> "FOREGROUND ONLY"
+    GlyphStatus.UnsupportedDevice -> "UNSUPPORTED DEVICE"
+    GlyphStatus.UpdateRequired -> "UPDATE REQUIRED"
+    is GlyphStatus.Error -> status.message.uppercase()
 }

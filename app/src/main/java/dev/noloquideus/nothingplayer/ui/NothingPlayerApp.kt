@@ -35,6 +35,7 @@ fun NothingPlayerApp(
         composable(Routes.Player) {
             NowPlayingScreen(
                 viewModel = playerViewModel,
+                glyphViewModel = glyphViewModel,
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
             )

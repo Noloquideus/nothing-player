@@ -1,9 +1,12 @@
 package dev.noloquideus.nothingplayer
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import dev.noloquideus.nothingplayer.ui.NothingPlayerApp
 import dev.noloquideus.nothingplayer.ui.theme.NothingPlayerTheme
 
@@ -26,11 +29,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.playback.connect()
+        app.refreshLibrary()
+        app.glyphCoordinator.setAudioPermissionGranted(
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+        )
         app.glyphCoordinator.setAppVisible(true)
     }
 
     override fun onStop() {
         app.glyphCoordinator.setAppVisible(false)
+        app.playback.disconnect()
         super.onStop()
     }
 }

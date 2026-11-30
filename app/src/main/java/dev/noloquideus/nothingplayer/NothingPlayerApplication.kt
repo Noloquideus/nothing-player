@@ -57,6 +57,10 @@ class NothingPlayerApplication : Application() {
                 if (controller != null) playback.setQueue(tracks)
             }
     }
+
+    fun refreshLibrary() {
+        applicationScope.launch { trackRepository.refreshAvailability() }
+    }
 }
 
 private fun <T> kotlinx.coroutines.flow.Flow<T>.collectIn(

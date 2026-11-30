@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import dev.noloquideus.nothingplayer.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,21 +41,25 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     val audioSessionId = PlaybackService.audioSessionId
     val serviceIsPlaying = PlaybackService.isPlaying
     private var positionJob: Job? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
     }
 
-    init {
+    fun connect() {
+        if (_controller.value != null || controllerFuture != null) return
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).buildAsync()
+        controllerFuture = future
         future.addListener({
             runCatching { future.get() }.onSuccess { mediaController ->
+                controllerFuture = null
                 _controller.value = mediaController
                 mediaController.addListener(listener)
                 publish(mediaController)
                 startPositionUpdates()
-            }
+            }.onFailure { controllerFuture = null }
         }, ContextCompat.getMainExecutor(appContext))
     }
 
@@ -73,8 +78,10 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                 )
                 .build()
         }
+        if (items.map(MediaItem::mediaId) == (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }) return
         val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }
-        player.setMediaItems(items, restoreIndex.coerceAtLeast(0), player.currentPosition)
+        val restorePosition = if (restoreIndex >= 0) player.currentPosition else 0L
+        player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
         player.prepare()
     }
 
@@ -116,12 +123,20 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     override fun close() {
+        disconnect()
+        scope.coroutineContext[Job]?.cancel()
+    }
+
+    fun disconnect() {
+        controllerFuture?.cancel(true)
+        controllerFuture = null
         positionJob?.cancel()
+        positionJob = null
         _controller.value?.let { controller ->
             controller.removeListener(listener)
             controller.release()
         }
         _controller.value = null
-        scope.coroutineContext[Job]?.cancel()
+        _state.value = _state.value.copy(isConnected = false)
     }
 }

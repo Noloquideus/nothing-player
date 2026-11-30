@@ -21,6 +21,7 @@ class AudioReactiveEngine : AutoCloseable {
     @Volatile private var mode: GlyphMode = GlyphMode.BEAT
     private var visualizer: Visualizer? = null
     private var activeSessionId = 0
+    private var generation = 0
     private var waveform: ByteArray? = null
     private var fft: ByteArray? = null
 
@@ -33,18 +34,26 @@ class AudioReactiveEngine : AutoCloseable {
         }
         if (audioSessionId == activeSessionId && visualizer != null) return
         releaseVisualizer()
+        waveform = null
+        fft = null
+        val callbackGeneration = generation
         try {
             val created = Visualizer(audioSessionId)
+            visualizer = created
+            activeSessionId = audioSessionId
             val range = Visualizer.getCaptureSizeRange()
             created.captureSize = minOf(1024, range.last()).coerceAtLeast(range.first())
-            created.setDataCaptureListener(
+            check(created.captureSize in range) { "Visualizer rejected capture size" }
+            val listenerResult = created.setDataCaptureListener(
                 object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, samplingRate: Int) {
+                        if (callbackGeneration != generation) return
                         waveform = data?.copyOf()
                         emitFrame()
                     }
 
                     override fun onFftDataCapture(v: Visualizer?, data: ByteArray?, samplingRate: Int) {
+                        if (callbackGeneration != generation) return
                         fft = data?.copyOf()
                         emitFrame()
                     }
@@ -53,9 +62,9 @@ class AudioReactiveEngine : AutoCloseable {
                 true,
                 true,
             )
+            check(listenerResult == Visualizer.SUCCESS) { "Visualizer capture listener failed: $listenerResult" }
             created.enabled = true
-            visualizer = created
-            activeSessionId = audioSessionId
+            check(created.enabled) { "Visualizer could not be enabled" }
             _status.value = AudioAnalysisStatus.Active
         } catch (security: SecurityException) {
             releaseVisualizer()
@@ -85,12 +94,15 @@ class AudioReactiveEngine : AutoCloseable {
     }
 
     private fun releaseVisualizer() {
+        generation++
         visualizer?.let { current ->
             runCatching { current.enabled = false }
             runCatching { current.release() }
         }
         visualizer = null
         activeSessionId = 0
+        waveform = null
+        fft = null
     }
 
     override fun close() = stop()

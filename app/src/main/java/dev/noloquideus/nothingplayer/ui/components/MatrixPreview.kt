@@ -17,7 +17,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphFrame
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 
 @Composable
-fun MatrixPreview(frame: GlyphFrame, modifier: Modifier = Modifier) {
+fun MatrixPreview(frame: GlyphFrame, modifier: Modifier = Modifier, intensity: Float = 1f) {
     Canvas(
         modifier
             .fillMaxWidth()
@@ -32,8 +32,8 @@ fun MatrixPreview(frame: GlyphFrame, modifier: Modifier = Modifier) {
             val x = index % frame.width
             val y = index / frame.width
             drawCircle(
-                color = Color.White.copy(alpha = 0.16f + brightness.coerceIn(0f, 1f) * 0.84f),
-                radius = radius * (0.75f + brightness * 0.25f),
+                color = Color.White.copy(alpha = 0.16f + (brightness * intensity).coerceIn(0f, 1f) * 0.84f),
+                radius = radius * (0.75f + (brightness * intensity).coerceIn(0f, 1f) * 0.25f),
                 center = Offset((x + 0.5f) * cell, (y + 0.5f) * cell),
             )
         }
