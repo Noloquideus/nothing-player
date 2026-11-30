@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,10 +38,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +68,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
@@ -113,6 +120,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             selected = playback.currentMediaId == track.uri,
                             onClick = { viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
+                            onEdit = { viewModel.beginEdit(track) },
                         )
                     }
                 }
@@ -133,6 +141,13 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             Spacer(Modifier.height(16.dp))
         }
     }
+    editingTrack?.let { track ->
+        TrackEditorSheet(
+            track = track,
+            onDismiss = viewModel::cancelEdit,
+            onSave = viewModel::saveEdits,
+        )
+    }
 }
 
 @Composable
@@ -150,7 +165,14 @@ private fun EmptyLibrary(onImport: () -> Unit) {
 }
 
 @Composable
-private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit, onRemove: () -> Unit) {
+private fun TrackRow(
+    track: Track,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
@@ -175,6 +197,21 @@ private fun TrackRow(track: Track, selected: Boolean, onClick: () -> Unit, onRem
         }
         if (track.isAvailable) {
             Text(dev.noloquideus.nothingplayer.ui.components.formatDuration(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Track actions") }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Edit track") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { menuOpen = false; onEdit() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Remove") },
+                        leadingIcon = { Icon(Icons.Default.Delete, null) },
+                        onClick = { menuOpen = false; onRemove() },
+                    )
+                }
+            }
         } else {
             IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Remove unavailable track") }
         }

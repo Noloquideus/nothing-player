@@ -1,0 +1,113 @@
+package dev.noloquideus.nothingplayer.ui.library
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackEditorSheet(
+    track: Track,
+    onDismiss: () -> Unit,
+    onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?) -> Unit,
+) {
+    var title by remember(track.uri) { mutableStateOf(track.title) }
+    var artist by remember(track.uri) { mutableStateOf(track.artist) }
+    var lyrics by remember(track.uri) { mutableStateOf(track.lyrics) }
+    var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
+    var cropUri by remember { mutableStateOf<Uri?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) cropUri = uri
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("EDIT TRACK", style = MaterialTheme.typography.headlineMedium)
+            val bitmap = remember(artwork) {
+                artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            }
+            if (bitmap != null) {
+                Image(
+                    bitmap.asImageBitmap(),
+                    "Edit artwork",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(124.dp).clip(RoundedCornerShape(18.dp)).clickable {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                )
+            } else {
+                Icon(
+                    Icons.Default.GraphicEq,
+                    "Choose artwork",
+                    modifier = Modifier.size(124.dp).clip(RoundedCornerShape(18.dp))
+                        .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .padding(28.dp),
+                    tint = NothingSurfaceHigh,
+                )
+            }
+            Text("Tap artwork to crop or replace", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                lyrics,
+                { lyrics = it },
+                label = { Text("Lyrics") },
+                minLines = 6,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("CANCEL") }
+                Button(onClick = { onSave(title, artist, lyrics, artwork) }, enabled = title.isNotBlank()) { Text("SAVE") }
+            }
+        }
+    }
+    cropUri?.let { uri ->
+        ArtworkCropDialog(
+            uri = uri,
+            onDismiss = { cropUri = null },
+            onApplied = { bytes -> artwork = bytes; cropUri = null },
+        )
+    }
+}
