@@ -6,6 +6,7 @@ import dev.noloquideus.nothingplayer.glyph.AudioReactiveEngine
 import dev.noloquideus.nothingplayer.glyph.GlyphController
 import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
+import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
@@ -27,6 +28,8 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var glyphCoordinator: GlyphCoordinator
         private set
+    lateinit var downloadCoordinator: DownloadCoordinator
+        private set
     lateinit var libraryViewModel: LibraryViewModel
         private set
     lateinit var playerViewModel: PlayerViewModel
@@ -37,6 +40,7 @@ class NothingPlayerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         trackRepository = TrackRepository(this)
+        downloadCoordinator = DownloadCoordinator(this)
         playback = PlaybackConnection(this)
         glyphSettings = GlyphSettingsRepository(this)
         glyphCoordinator = GlyphCoordinator(

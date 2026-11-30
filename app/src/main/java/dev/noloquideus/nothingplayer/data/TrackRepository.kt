@@ -90,6 +90,10 @@ class TrackRepository(
         dao.getBySourceUrl(sourceUrl)?.asExternalModel()
     }
 
+    suspend fun normalizeArtwork(raw: ByteArray?): ByteArray? = withContext(Dispatchers.Default) {
+        createArtworkThumbnail(raw)
+    }
+
     suspend fun importDownloaded(
         file: File,
         sourceUrl: String,
