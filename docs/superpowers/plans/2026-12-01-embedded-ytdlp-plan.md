@@ -4,7 +4,7 @@
 
 **Goal:** Replace the external YTDLnis handoff with an in-process yt-dlp/FFmpeg audio downloader that imports the resulting MP3 into Nothing Player.
 
-**Architecture:** Add the pinned `youtubedl-android` 0.18.1 runtime (yt-dlp, embedded Python, and FFmpeg) as an isolated Kotlin adapter. `DownloadTrackWorker` obtains metadata, executes a serialized MP3 request into its staging directory, reports progress and cancellation, and then reuses the existing repository import path. The current external YTDLnis Intent remains only as an explicit recovery action when the embedded runtime cannot initialize.
+**Architecture:** Add the pinned `youtubedl-android` 0.18.1 runtime (yt-dlp, embedded Python, and FFmpeg) as an isolated Kotlin adapter. `DownloadTrackWorker` obtains metadata, executes a serialized MP3 request into its staging directory, reports progress and cancellation, and then reuses the existing repository import path. Initialization failures are retryable and surfaced in the existing download sheet.
 
 **Tech Stack:** Kotlin, Android WorkManager, `io.github.junkfood02.youtubedl-android:{library,ffmpeg}:0.18.1`, Room repository, Jetpack Compose, connected arm64 Android device.
 
@@ -54,7 +54,7 @@
 - Produces `EmbeddedYtDlp.initialize(context)`, `EmbeddedYtDlp.download(url, outputDir, processId, onProgress): EmbeddedDownloadResult`, and `EmbeddedYtDlp.cancel(processId)`.
 - `EmbeddedDownloadResult` contains title, artist/uploader, thumbnail URL, and the final MP3 file.
 
-- [ ] Initialize `YoutubeDL` and `FFmpeg` once from `NothingPlayerApplication.onCreate`, retaining an initialization error for the worker to surface.
+- [x] Initialize `YoutubeDL` and `FFmpeg` once from `NothingPlayerApplication.onCreate`, allowing a later retry if initialization fails.
 - [ ] Build a request with `--no-playlist`, best available audio, `--extract-audio`, `--audio-format mp3`, `--audio-quality 0`, a staging output template, and machine-readable metadata options; reject unexpected output paths.
 - [ ] Use `getInfo`/the library's metadata object for title, uploader, thumbnail, and duration, then execute the download with the callback's percentage and process identifier.
 - [ ] Map yt-dlp process errors to existing `DownloadFailure` categories without treating restricted content as a retryable network error.
@@ -74,7 +74,7 @@
 - [ ] Replace the handwritten extractor/stream/transcoder path in the primary worker flow with the embedded adapter's MP3 output while preserving staging, artwork normalization, atomic final-file move, and metadata import.
 - [ ] Forward yt-dlp progress to the existing throttled WorkManager progress/notification updates; keep the serialized unique-work queue unchanged.
 - [ ] Ensure cancellation propagates from WorkManager to yt-dlp and never publishes a partially written MP3.
-- [ ] Keep the external YTDLnis launcher out of the normal start path and add a clearly labeled manual recovery action only for an initialization/runtime failure.
+- [x] Keep the external YTDLnis launcher out of the normal start path; retry embedded initialization on a subsequent attempt.
 
 ### Task 4: Build, install, and verify on the connected phone
 

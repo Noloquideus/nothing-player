@@ -40,11 +40,11 @@ The Glyph Matrix SDK AAR is proprietary software owned and distributed by Nothin
 - Role: embedded yt-dlp executable, Python runtime, and FFmpeg used for in-app audio extraction.
 - License: GNU GPLv3 and the respective upstream component licenses.
 - Source and license: <https://github.com/yausername/youtubedl-android>, <https://github.com/yt-dlp/yt-dlp>, and the dependency source archives. The exact Maven versions are pinned in `app/build.gradle.kts`.
-- Runtime update: the bundled yt-dlp executable may check the official stable yt-dlp release channel at most once per day to keep site compatibility current; the bundled executable is retained if that check fails.
+- Runtime provisioning: yt-dlp, Python, and FFmpeg are extracted from the pinned APK dependencies; Nothing Player does not fetch executable code at runtime.
 
 ## Components not included
 
 AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.
 
-The repository does not bundle the separate YTDLnis application. Its documented Intent launcher remains available only as a manual recovery option and is not required for the embedded downloader.
+The repository does not bundle the separate YTDLnis application; the normal download path is fully in-process.
 

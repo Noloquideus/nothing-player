@@ -65,7 +65,7 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 Use the downloader only for audio you own or have permission to download. Version 0.2 supports ordinary public, non-live YouTube videos without login. Age-restricted, private, members-only, paid, live, DRM-protected, or otherwise access-controlled content is intentionally unsupported. The app does not accept cookies, credentials, or account sessions and does not attempt to bypass restrictions.
 
-The app embeds the GPLv3 yt-dlp Android runtime and FFmpeg. To keep YouTube compatibility current, the embedded yt-dlp executable checks for a stable update at most once per day; if the update is unavailable, the bundled version remains usable.
+The app embeds the GPLv3 yt-dlp Android runtime and FFmpeg. Runtime executables are packaged with the pinned Gradle dependencies; Nothing Player does not download executable code at runtime.
 
 Downloaded MP3 files are kept in app-owned private storage and are removed by Android when the app is uninstalled. Removing a downloaded track from the library also removes its app-owned MP3. Files imported through the system picker remain owned by the user and are never deleted by the app.
 

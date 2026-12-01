@@ -49,25 +49,31 @@ class DownloadTrackWorker(
             workingDir.deleteRecursively()
             check(workingDir.mkdirs()) { "Could not create download directory" }
 
+            val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
+            val finalFile = File(musicDir, "${videoId.value}.mp3")
+            val metadata = EmbeddedYtDlp.metadata(applicationContext, normalizedUrl)
+            title = metadata.title
+            if (finalFile.isFile) {
+                validateMp3(finalFile)
+                val artwork = repository.normalizeArtwork(downloader.downloadArtwork(metadata.thumbnailUrl))
+                publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
+                importAtomically(finalFile, normalizedUrl, metadata.title, metadata.artist, artwork)
+                return success(title, normalizedUrl, "Recovered and added to your library")
+            }
+
             publish(DownloadStage.DOWNLOADING, 0, title, normalizedUrl)
             val embedded = EmbeddedYtDlp.download(
                 context = applicationContext,
                 url = normalizedUrl,
                 outputDir = workingDir,
                 processId = id.toString(),
+                metadata = metadata,
             ) { progress ->
                 reportProgress(DownloadStage.DOWNLOADING, progress, title, normalizedUrl)
             }
             title = embedded.title
             val artwork = repository.normalizeArtwork(downloader.downloadArtwork(embedded.thumbnailUrl))
-            val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
-            val finalFile = File(musicDir, "${videoId.value}.mp3")
-            if (finalFile.isFile) {
-                validateMp3(finalFile)
-                publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-                importAtomically(finalFile, normalizedUrl, title, embedded.artist, artwork)
-                return success(title, normalizedUrl, "Recovered and added to your library")
-            }
+            validateMp3(embedded.mp3)
             publish(DownloadStage.CONVERTING, 100, title, normalizedUrl)
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
             moveAtomically(embedded.mp3, finalFile)

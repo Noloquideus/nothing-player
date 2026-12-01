@@ -45,5 +45,5 @@ The current hand-written player-response extractor and external YTDLnis launcher
 - The project owner explicitly accepts a GPLv3 distribution for this version. The proprietary Nothing Glyph Matrix SDK remains separately attributed and its vendor terms are preserved.
 - Downloads remain serialized through the existing unique WorkManager queue; no parallel downloads are introduced.
 - Runtime provisioning, process, and conversion failures are terminal user-visible errors with retry. Restricted/private/login-required content is not retried through another extractor or credentials.
-- The external YTDLnis Intent remains available only as a manual recovery path when the embedded runtime is unavailable; the normal button always uses the embedded engine.
+- The normal button always uses the embedded engine; initialization failures are retryable in-process and are surfaced as a clear download error.
 
