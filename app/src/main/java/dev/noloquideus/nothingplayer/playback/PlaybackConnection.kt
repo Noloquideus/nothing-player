@@ -87,12 +87,14 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                 .build()
         }
         val existing = (0 until player.mediaItemCount).map(player::getMediaItemAt)
-        if (items.map(MediaItem::mediaId) == existing.map(MediaItem::mediaId)) {
+        if (items.map(MediaItem::mediaId).toSet() == existing.map(MediaItem::mediaId).toSet()) {
+            items.forEachIndexed { targetIndex, item ->
+                val currentIndex = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == item.mediaId }
+                if (currentIndex != null && currentIndex != targetIndex) player.moveMediaItem(currentIndex, targetIndex)
+            }
             items.forEachIndexed { index, item ->
-                val old = existing[index]
-                if (old.mediaMetadata != item.mediaMetadata || old.localConfiguration?.uri != item.localConfiguration?.uri) {
-                    player.replaceMediaItem(index, item)
-                }
+                val old = player.getMediaItemAt(index)
+                if (old.mediaMetadata != item.mediaMetadata || old.localConfiguration?.uri != item.localConfiguration?.uri) player.replaceMediaItem(index, item)
             }
             return
         }

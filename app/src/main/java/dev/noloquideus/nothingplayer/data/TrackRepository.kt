@@ -96,8 +96,7 @@ class TrackRepository(
         val index = rows.indexOfFirst { it.uri == uri }
         val target = index + direction
         if (index !in rows.indices || target !in rows.indices) return@withContext
-        val reordered = rows.toMutableList().apply { add(target, removeAt(index)) }
-        reordered.forEachIndexed { position, row -> dao.updateSortOrder(row.uri, position.toLong()) }
+        dao.swapSortOrder(rows[index].uri, rows[index].sortOrder, rows[target].uri, rows[target].sortOrder)
     }
 
     suspend fun findBySourceUrl(sourceUrl: String): Track? = withContext(Dispatchers.IO) {

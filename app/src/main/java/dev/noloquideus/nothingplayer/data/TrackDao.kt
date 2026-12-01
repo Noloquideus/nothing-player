@@ -43,4 +43,7 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET sortOrder = :sortOrder WHERE uri = :uri")
     suspend fun updateSortOrder(uri: String, sortOrder: Long)
+
+    @Query("UPDATE tracks SET sortOrder = CASE WHEN uri = :firstUri THEN :secondOrder WHEN uri = :secondUri THEN :firstOrder ELSE sortOrder END WHERE uri IN (:firstUri, :secondUri)")
+    suspend fun swapSortOrder(firstUri: String, firstOrder: Long, secondUri: String, secondOrder: Long)
 }

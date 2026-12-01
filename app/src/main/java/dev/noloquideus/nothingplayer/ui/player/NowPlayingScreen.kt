@@ -69,7 +69,7 @@ fun NowPlayingScreen(
     val glyphSettings by glyphViewModel.settings.collectAsStateWithLifecycle()
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
-    var showLyrics by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(true) }
     LaunchedEffect(showLyrics, track?.uri) {
         if (showLyrics) viewModel.fetchLyricsIfMissing(track)
     }
