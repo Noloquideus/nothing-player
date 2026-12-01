@@ -10,6 +10,9 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 - Persist file access and track metadata between launches.
 - Background playback through Media3 with play, pause, seek, previous, and next controls.
 - Four hardware Glyph effects: Beat, Bass, Wave, and Spectrum.
+- Eight hardware Glyph effects: Beat, Bass, Wave, Spectrum, VU Meter, Ripple, Starfield, and Dual Bars.
+- Five-band in-app equalizer with Flat, Bass, Vocal, Rock, Electronic, and Custom presets.
+- Genius lyric search with candidate selection and editable import.
 - Glyph intensity and enabled controls.
 - A Nothing-inspired dark UI with red accents.
 - Safe fallback: playback remains available when Glyph hardware is unsupported.

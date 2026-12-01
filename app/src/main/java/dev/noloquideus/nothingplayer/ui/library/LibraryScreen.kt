@@ -66,7 +66,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit) {
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -148,6 +148,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp),
                     style = MaterialTheme.typography.labelLarge,
                 )
+                Text("EQ", modifier = Modifier.clickable(onClick = onOpenEqualizer).padding(8.dp), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(16.dp))
         }

@@ -5,6 +5,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 object GlyphFrameRenderer {
     fun render(
@@ -17,6 +18,10 @@ object GlyphFrameRenderer {
         GlyphMode.BASS -> bass(fft, size)
         GlyphMode.WAVE -> wave(waveform, size)
         GlyphMode.SPECTRUM -> spectrum(fft, size)
+        GlyphMode.VU_METER -> vuMeter(fft, size)
+        GlyphMode.RIPPLE -> ripple(fft, size)
+        GlyphMode.STARFIELD -> starfield(fft, size)
+        GlyphMode.DUAL_BARS -> dualBars(fft, size)
     }
 
     private fun beat(fft: ByteArray?, size: Int): GlyphFrame {
@@ -58,6 +63,52 @@ object GlyphFrameRenderer {
         return frame(size) { x, y ->
             val litRows = (bars[x] * size).roundToInt()
             if (y >= size - litRows) bars[x] else 0f
+        }
+    }
+
+    private fun vuMeter(fft: ByteArray?, size: Int): GlyphFrame {
+        val level = frequencyEnergy(fft, 1, 24)
+        val half = size / 2
+        return frame(size) { x, y ->
+            val distance = minOf(x, size - 1 - x)
+            val height = (level * size * (0.65f + distance / size.toFloat() * 0.35f)).roundToInt()
+            if (y >= size - height) level else 0f
+        }
+    }
+
+    private fun ripple(fft: ByteArray?, size: Int): GlyphFrame {
+        val energy = frequencyEnergy(fft, 1, 18)
+        val bass = frequencyEnergy(fft, 1, 6)
+        val center = (size - 1) / 2f
+        return frame(size) { x, y ->
+            val distance = hypot(x - center, y - center)
+            val ringA = (1f - abs(distance - (1f + energy * center)) / 1.25f).coerceIn(0f, 1f)
+            val ringB = (1f - abs(distance - (3f + bass * center)) / 1.25f).coerceIn(0f, 1f)
+            max(ringA * energy, ringB * bass)
+        }
+    }
+
+    private fun starfield(fft: ByteArray?, size: Int): GlyphFrame {
+        val energy = frequencyEnergy(fft, 2, 28)
+        return frame(size) { x, y ->
+            val seed = (x * 31 + y * 17 + x * y * 7) % 29
+            val threshold = 0.72f - (seed / 100f)
+            if (energy > threshold) (energy - threshold).coerceIn(0f, 1f) * 3f else 0f
+        }
+    }
+
+    private fun dualBars(fft: ByteArray?, size: Int): GlyphFrame {
+        val low = frequencyEnergy(fft, 1, 8)
+        val high = frequencyEnergy(fft, 12, 36)
+        return frame(size) { x, y ->
+            val centerDistance = abs(x - (size - 1) / 2f) / size
+            val lowHeight = (low * size * (1f - centerDistance)).roundToInt()
+            val highHeight = (high * size * (0.7f + centerDistance)).roundToInt()
+            when {
+                y >= size - lowHeight -> low
+                y < highHeight -> high
+                else -> 0f
+            }
         }
     }
 

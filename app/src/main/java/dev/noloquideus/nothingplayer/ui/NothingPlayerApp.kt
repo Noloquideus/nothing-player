@@ -10,11 +10,14 @@ import dev.noloquideus.nothingplayer.ui.library.LibraryScreen
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.player.NowPlayingScreen
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
+import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
+import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 
 private object Routes {
     const val Library = "library"
     const val Player = "player"
     const val Glyph = "glyph"
+    const val Equalizer = "equalizer"
 }
 
 @Composable
@@ -22,6 +25,7 @@ fun NothingPlayerApp(
     libraryViewModel: LibraryViewModel,
     playerViewModel: PlayerViewModel,
     glyphViewModel: GlyphViewModel,
+    equalizerViewModel: EqualizerViewModel,
 ) {
     val navController = rememberNavController()
     NavHost(navController, startDestination = Routes.Library) {
@@ -30,6 +34,7 @@ fun NothingPlayerApp(
                 viewModel = libraryViewModel,
                 onOpenPlayer = { navController.navigate(Routes.Player) },
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
             )
         }
         composable(Routes.Player) {
@@ -47,5 +52,6 @@ fun NothingPlayerApp(
         composable(Routes.Glyph) {
             GlyphStudioScreen(viewModel = glyphViewModel, onBack = navController::popBackStack)
         }
+        composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
     }
 }

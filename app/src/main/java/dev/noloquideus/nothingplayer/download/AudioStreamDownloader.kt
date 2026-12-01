@@ -49,7 +49,10 @@ class AudioStreamDownloader(
                         validateMediaUrl(currentUrl)
                         return@useCancellable
                     }
-                    if (!response.isSuccessful) throw DownloadFailure.Network()
+                    if (!response.isSuccessful) {
+                        if (response.code == 403) throw DownloadFailure.Verification()
+                        throw DownloadFailure.Network(IOException("HTTP ${response.code} from ${response.request.url.host}"))
+                    }
                     validateMediaUrl(response.request.url)
                     val body = response.body ?: throw DownloadFailure.Network()
                     val declared = body.contentLength().takeIf { it >= 0 }

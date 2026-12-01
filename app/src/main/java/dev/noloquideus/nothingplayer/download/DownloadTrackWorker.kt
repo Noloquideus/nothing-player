@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -83,6 +84,7 @@ class DownloadTrackWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: DownloadFailure) {
+            Log.e(TAG, "Download failed at ${failure::class.java.simpleName}", failure)
             return failure(failure, title, normalizedUrl)
         } catch (error: Exception) {
             return failure(DownloadFailure.Import(), title, normalizedUrl, error.message)
@@ -224,6 +226,7 @@ class DownloadTrackWorker(
         const val KEY_NORMALIZED_URL = "normalized_url"
         const val KEY_MESSAGE = "message"
         private const val CHANNEL_ID = "music_downloads"
+        private const val TAG = "NothingDownload"
     }
 }
 

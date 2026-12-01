@@ -21,6 +21,7 @@ data class ExtractedAudio(
 sealed class DownloadFailure(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class InvalidUrl : DownloadFailure("Paste a supported YouTube video link")
     class Network(cause: Throwable? = null) : DownloadFailure("Network connection failed", cause)
+    class Verification : DownloadFailure("YouTube verification is required; update the app or try another public video")
     class Unavailable(reason: String = "Video is unavailable") : DownloadFailure(reason)
     class Restricted : DownloadFailure("This video requires access the downloader does not use")
     class Live : DownloadFailure("Live streams are not supported")

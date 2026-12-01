@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
                     libraryViewModel = app.libraryViewModel,
                     playerViewModel = app.playerViewModel,
                     glyphViewModel = app.glyphViewModel,
+                    equalizerViewModel = app.equalizerViewModel,
                 )
             }
         }

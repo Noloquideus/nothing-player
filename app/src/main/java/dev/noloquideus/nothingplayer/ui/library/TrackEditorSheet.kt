@@ -28,6 +28,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.lyrics.GeniusCandidate
+import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +59,11 @@ fun TrackEditorSheet(
     var lyrics by remember(track.uri) { mutableStateOf(track.lyrics) }
     var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
+    var candidates by remember { mutableStateOf<List<GeniusCandidate>>(emptyList()) }
+    var lyricsLoading by remember { mutableStateOf(false) }
+    var lyricsError by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val genius = remember { GeniusLyricsRepository() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) cropUri = uri
     }
@@ -97,6 +107,20 @@ fun TrackEditorSheet(
                 minLines = 6,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
             )
+            TextButton(
+                onClick = {
+                    lyricsLoading = true
+                    lyricsError = null
+                    scope.launch {
+                        runCatching { genius.search("$artist $title") }
+                            .onSuccess { candidates = it }
+                            .onFailure { lyricsError = it.message ?: "Genius search failed" }
+                        lyricsLoading = false
+                    }
+                },
+                enabled = !lyricsLoading && title.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (lyricsLoading) "SEARCHING GENIUS…" else "FIND LYRICS ON GENIUS") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL") }
                 Button(onClick = { onSave(title, artist, lyrics, artwork) }, enabled = title.isNotBlank()) { Text("SAVE") }
@@ -108,6 +132,31 @@ fun TrackEditorSheet(
             uri = uri,
             onDismiss = { cropUri = null },
             onApplied = { bytes -> artwork = bytes; cropUri = null },
+        )
+    }
+    if (lyricsLoading) AlertDialog(onDismissRequest = {}, title = { Text("GENIUS") }, text = { CircularProgressIndicator() }, confirmButton = {})
+    lyricsError?.let { error ->
+        AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text("GENIUS") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text("OK") } })
+    }
+    if (candidates.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { candidates = emptyList() },
+            title = { Text("CHOOSE LYRICS") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                candidates.forEach { candidate ->
+                    TextButton(onClick = {
+                        candidates = emptyList()
+                        lyricsLoading = true
+                        scope.launch {
+                            runCatching { genius.fetch(candidate) }
+                                .onSuccess { lyrics = it }
+                                .onFailure { lyricsError = it.message ?: "Lyrics could not be parsed" }
+                            lyricsLoading = false
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("${candidate.title} — ${candidate.artist}") }
+                }
+            } },
+            confirmButton = {},
         )
     }
 }

@@ -8,9 +8,11 @@ import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
+import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +38,10 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var glyphViewModel: GlyphViewModel
         private set
+    lateinit var equalizerSettings: EqualizerSettingsRepository
+        private set
+    lateinit var equalizerViewModel: EqualizerViewModel
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +49,8 @@ class NothingPlayerApplication : Application() {
         downloadCoordinator = DownloadCoordinator(this)
         playback = PlaybackConnection(this)
         glyphSettings = GlyphSettingsRepository(this)
+        equalizerSettings = EqualizerSettingsRepository(this)
+        equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
         glyphCoordinator = GlyphCoordinator(
             scope = applicationScope,
             audioSessionId = playback.audioSessionId,

@@ -133,7 +133,10 @@ class YoutubeExtractor(
         val cancellation = job.invokeOnCompletion { if (job.isCancelled) call.cancel() }
         try {
             call.execute().use { response ->
-            if (!response.isSuccessful) throw DownloadFailure.Network()
+            if (!response.isSuccessful) {
+                if (response.code == 403) throw DownloadFailure.Verification()
+                throw DownloadFailure.Network(IOException("HTTP ${response.code} from ${response.request.url.host}"))
+            }
             val finalUrl = response.request.url
             if (finalUrl.scheme != "https" || !isYoutubeHost(finalUrl.host)) throw DownloadFailure.UnsafeResponse()
             val body = response.body ?: throw DownloadFailure.Network()
@@ -165,9 +168,9 @@ class YoutubeExtractor(
     private companion object {
         val JSON = Json { ignoreUnknownKeys = true; isLenient = false }
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        const val WEB_USER_AGENT = "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"
-        const val ANDROID_CLIENT_VERSION = "20.10.38"
-        const val ANDROID_USER_AGENT = "com.google.android.youtube/$ANDROID_CLIENT_VERSION (Linux; U; Android 16) gzip"
+        const val WEB_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+        const val ANDROID_CLIENT_VERSION = "21.26.364"
+        const val ANDROID_USER_AGENT = "com.google.android.youtube/$ANDROID_CLIENT_VERSION (Linux; U; Android 11) gzip"
         const val MAX_WATCH_BYTES = 4L * 1024 * 1024
         const val MAX_PLAYER_BYTES = 4L * 1024 * 1024
         const val MAX_AUDIO_BYTES = 1024L * 1024 * 1024

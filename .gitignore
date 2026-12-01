@@ -4,6 +4,7 @@ local.properties
 build/
 **/build/
 **/.cxx/
+work/
 app/libs/*.aar
 app/src/main/cpp/vendor/lame/
 *.iml
