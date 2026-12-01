@@ -30,7 +30,7 @@ class DownloadTrackWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     private val repository = TrackRepository(appContext)
-    private val extractor = YoutubeExtractor()
+    private val extractor = YoutubeExtractor(appContext)
     private val downloader = AudioStreamDownloader()
     private val transcoder = AndroidAudioTranscoder()
     private var lastProgressStage: DownloadStage? = null

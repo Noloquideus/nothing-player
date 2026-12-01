@@ -5,7 +5,7 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 ## MVP features
 
 - Import multiple MP3 files through Android's system document picker.
-- Download audio from an ordinary public YouTube video and convert it locally to MP3.
+- Download audio from an ordinary public YouTube video and convert it locally to MP3, using an on-device MIT BgUtils WebView proof-of-origin token.
 - Edit a track's title, artist, artwork crop, and lyrics.
 - Persist file access and track metadata between launches.
 - Background playback through Media3 with play, pause, seek, previous, and next controls.
@@ -65,7 +65,7 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 Use the downloader only for audio you own or have permission to download. Version 0.2 supports ordinary public, non-live YouTube videos without login. Age-restricted, private, members-only, paid, live, DRM-protected, or otherwise access-controlled content is intentionally unsupported. The app does not accept cookies, credentials, or account sessions and does not attempt to bypass restrictions.
 
-The extractor is original Kotlin code that reads YouTube's public player response. It does not embed or invoke `yt-dlp`, `youtube-dl`, FFmpeg, QuickJS, or a browser engine. YouTube can change that response at any time, so extraction may require an app update.
+The extractor is original Kotlin code that reads YouTube's public player response. It does not embed or invoke `yt-dlp`, `youtube-dl`, FFmpeg, or QuickJS. The APK includes the MIT BgUtils browser bundle in a restricted WebView to generate per-video proof-of-origin tokens; YouTube can change that challenge at any time, so extraction may require an app update.
 
 Downloaded MP3 files are kept in app-owned private storage and are removed by Android when the app is uninstalled. Removing a downloaded track from the library also removes its app-owned MP3. Files imported through the system picker remain owned by the user and are never deleted by the app.
 

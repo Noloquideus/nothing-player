@@ -24,6 +24,13 @@ The full GNU Library General Public License version 2 text is included in the do
 
 The Glyph Matrix SDK AAR is proprietary software owned and distributed by Nothing. It is not covered by this repository's MIT License or by LAME's LGPL. The project downloads the vendor artifact separately with `scripts/download-glyph-sdk.ps1`. Review Nothing's current terms and documentation at <https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit> before redistribution.
 
+## BgUtils 4.0.3
+
+- Project: <https://github.com/LuanRT/BgUtils>
+- Pinned source commit: `f842f8a14435a35800ff469d315bb1a7e6d7a64a`
+- License: MIT, included in the APK as `assets/po/BGUTILS-MIT.txt`
+- Integration: the generated browser bundle is executed only inside a restricted Android WebView; no GPL yt-dlp provider is included.
+
 ## Components not included
 
 Nothing Player does not contain `yt-dlp`, `youtube-dl`, FFmpeg, QuickJS, or their source code. AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.

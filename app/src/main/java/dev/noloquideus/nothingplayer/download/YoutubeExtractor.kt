@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.download
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -26,15 +27,21 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 class YoutubeExtractor(
+    context: Context? = null,
     private val client: OkHttpClient = defaultClient(),
 ) {
+    private val poTokenProvider = context?.let(::WebViewPoTokenProvider)
+
     suspend fun extract(videoId: YoutubeVideoId): ExtractedAudio = withContext(Dispatchers.IO) {
         try {
             val bootstrap = fetchBootstrap(videoId)
-            val response = fetchPlayer(videoId, bootstrap)
-            parsePlayer(videoId, response)
+            val poToken = poTokenProvider?.tokenFor(videoId)
+            val response = fetchPlayer(videoId, bootstrap, poToken)
+            parsePlayer(videoId, response, poToken)
         } catch (failure: DownloadFailure) {
             throw failure
+        } catch (error: IllegalStateException) {
+            throw DownloadFailure.Verification(error.message?.take(180) ?: "YouTube verification failed")
         } catch (error: IOException) {
             coroutineContext.ensureActive()
             throw DownloadFailure.Network(error)
@@ -56,13 +63,12 @@ class YoutubeExtractor(
         return Bootstrap(apiKey)
     }
 
-    private suspend fun fetchPlayer(videoId: YoutubeVideoId, bootstrap: Bootstrap): String {
+    private suspend fun fetchPlayer(videoId: YoutubeVideoId, bootstrap: Bootstrap, poToken: PoToken?): String {
         val body = buildJsonObject {
             put("context", buildJsonObject {
                 put("client", buildJsonObject {
-                    put("clientName", "ANDROID")
-                    put("clientVersion", ANDROID_CLIENT_VERSION)
-                    put("androidSdkVersion", 36)
+                    put("clientName", WEB_MUSIC_CLIENT_NAME)
+                    put("clientVersion", WEB_MUSIC_CLIENT_VERSION)
                     put("hl", "en")
                     put("gl", "US")
                 })
@@ -70,19 +76,22 @@ class YoutubeExtractor(
             put("videoId", videoId.value)
             put("contentCheckOk", false)
             put("racyCheckOk", false)
+            poToken?.let { token ->
+                put("serviceIntegrityDimensions", buildJsonObject { put("poToken", token.value) })
+            }
         }.toString()
-        val endpoint = "https://www.youtube.com/youtubei/v1/player?key=${bootstrap.apiKey}"
+        val endpoint = "https://music.youtube.com/youtubei/v1/player?key=${bootstrap.apiKey}"
         val request = Request.Builder()
             .url(endpoint)
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
-            .header("User-Agent", ANDROID_USER_AGENT)
-            .header("X-YouTube-Client-Name", "3")
-            .header("X-YouTube-Client-Version", ANDROID_CLIENT_VERSION)
+            .header("User-Agent", WEB_USER_AGENT)
+            .header("X-YouTube-Client-Name", WEB_MUSIC_CLIENT_ID)
+            .header("X-YouTube-Client-Version", WEB_MUSIC_CLIENT_VERSION)
             .build()
         return executeBounded(request, MAX_PLAYER_BYTES)
     }
 
-    private fun parsePlayer(videoId: YoutubeVideoId, raw: String): ExtractedAudio {
+    private fun parsePlayer(videoId: YoutubeVideoId, raw: String, poToken: PoToken?): ExtractedAudio {
         val root = JSON.parseToJsonElement(raw).jsonObject
         val status = root.objectOrNull("playabilityStatus")
         val state = status?.string("status") ?: throw DownloadFailure.ChangedResponse()
@@ -108,7 +117,9 @@ class YoutubeExtractor(
         }.maxByOrNull { (format, _) -> format.long("bitrate") }
             ?: if (formats.isNotEmpty()) throw DownloadFailure.Verification() else throw DownloadFailure.ChangedResponse()
         val format = selected.first
-        val streamUrl = selected.second
+        val streamUrl = selected.second.newBuilder().apply {
+            poToken?.let { addQueryParameter("pot", it.value) }
+        }.build()
         val declaredLength = format.string("contentLength").toLongOrNull()
         if (declaredLength != null && declaredLength !in 1..MAX_AUDIO_BYTES) throw DownloadFailure.Storage()
         val thumbnail = details.objectOrNull("thumbnail")?.arrayOrNull("thumbnails")
@@ -124,7 +135,7 @@ class YoutubeExtractor(
             mimeType = format.string("mimeType").substringBefore(';'),
             bitrate = format.long("bitrate"),
             contentLength = declaredLength,
-            requestHeaders = mapOf("User-Agent" to ANDROID_USER_AGENT, "Referer" to "https://www.youtube.com/"),
+            requestHeaders = mapOf("User-Agent" to WEB_USER_AGENT, "Referer" to "https://music.youtube.com/"),
         )
     }
 
@@ -170,8 +181,9 @@ class YoutubeExtractor(
         val JSON = Json { ignoreUnknownKeys = true; isLenient = false }
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val WEB_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-        const val ANDROID_CLIENT_VERSION = "20.10.38"
-        const val ANDROID_USER_AGENT = "com.google.android.youtube/$ANDROID_CLIENT_VERSION (Linux; U; Android 11) gzip"
+        const val WEB_MUSIC_CLIENT_NAME = "WEB_REMIX"
+        const val WEB_MUSIC_CLIENT_ID = "67"
+        const val WEB_MUSIC_CLIENT_VERSION = "1.20250219.01.00"
         const val MAX_WATCH_BYTES = 4L * 1024 * 1024
         const val MAX_PLAYER_BYTES = 4L * 1024 * 1024
         const val MAX_AUDIO_BYTES = 1024L * 1024 * 1024
