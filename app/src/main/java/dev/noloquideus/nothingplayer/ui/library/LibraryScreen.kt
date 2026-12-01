@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -74,6 +78,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+    var draggingUri by remember { mutableStateOf<String?>(null) }
+    var dragDistance by remember { mutableStateOf(0f) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
@@ -117,19 +124,28 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 EmptyLibrary(onImport = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) })
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(tracks, key = Track::uri) { track ->
+                    itemsIndexed(tracks, key = { _, track -> track.uri }) { _, track ->
                         TrackRow(
                             track,
                             selected = playback.currentMediaId == track.uri,
                             onClick = { if (playback.currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
                             onEdit = { viewModel.beginEdit(track) },
-                            onMoveUp = { viewModel.moveUp(track) },
-                            onMoveDown = { viewModel.moveDown(track) },
+                            isDragging = draggingUri == track.uri,
+                            onDragStart = { draggingUri = track.uri; dragDistance = 0f },
+                            onDrag = { delta ->
+                                if (draggingUri == track.uri) {
+                                    dragDistance += delta
+                                    if (dragDistance <= -56f) { viewModel.moveUp(track); dragDistance = 0f }
+                                    if (dragDistance >= 56f) { viewModel.moveDown(track); dragDistance = 0f }
+                                }
+                            },
+                            onDragEnd = { draggingUri = null; dragDistance = 0f },
                         )
                     }
                 }
@@ -192,13 +208,23 @@ private fun TrackRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onEdit: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
+    isDragging: Boolean,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .background(if (isDragging || selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .pointerInput(track.uri) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { onDragStart() },
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragEnd() },
+                    onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
+                )
+            }
             .clickable(enabled = track.isAvailable, onClick = onClick).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -228,8 +254,6 @@ private fun TrackRow(
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { menuOpen = false; onEdit() },
                     )
-                    DropdownMenuItem(text = { Text("Move up") }, onClick = { menuOpen = false; onMoveUp() })
-                    DropdownMenuItem(text = { Text("Move down") }, onClick = { menuOpen = false; onMoveDown() })
                     DropdownMenuItem(
                         text = { Text("Remove") },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },
