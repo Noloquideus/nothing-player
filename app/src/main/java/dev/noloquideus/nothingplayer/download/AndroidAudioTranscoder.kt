@@ -27,12 +27,13 @@ class AndroidAudioTranscoder {
             val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: throw DownloadFailure.Conversion()
             val durationUs = inputFormat.getLongOrNull(MediaFormat.KEY_DURATION)
             inputFormat.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            decoder = MediaCodec.createDecoderByType(mime).apply {
-                configure(inputFormat, null, null, 0)
-                start()
-            }
+            decoder = MediaCodec.createDecoderByType(mime)
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
             val bufferInfo = MediaCodec.BufferInfo()
             val mp3Buffer = ByteArray(64 * 1024)
+            var outputSampleRate = 0
+            var outputChannels = 0
             var inputEnded = false
             var outputEnded = false
             FileOutputStream(output).use { stream ->
@@ -54,14 +55,19 @@ class AndroidAudioTranscoder {
                     }
                     when (val index = decoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)) {
                         MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            if (encoder != null) throw DownloadFailure.Conversion()
                             val format = decoder.outputFormat
                             val encoding = format.getIntegerOrDefault(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                            if (encoding != AudioFormat.ENCODING_PCM_16BIT) throw DownloadFailure.Conversion()
+                            if (encoding != AudioFormat.ENCODING_PCM_16BIT) throw DownloadFailure.UnsupportedAudio()
                             val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                             val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                            if (channels !in 1..2) throw DownloadFailure.Conversion()
-                            encoder = LameEncoder(sampleRate, channels, quality = 0)
+                            if (channels !in 1..2) throw DownloadFailure.UnsupportedAudio()
+                            if (encoder == null) {
+                                encoder = LameEncoder(sampleRate, channels, quality = 0)
+                                outputSampleRate = sampleRate
+                                outputChannels = channels
+                            } else if (sampleRate != outputSampleRate || channels != outputChannels) {
+                                throw DownloadFailure.UnsupportedAudio()
+                            }
                         }
                         MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                         else -> if (index >= 0) {

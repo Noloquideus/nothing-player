@@ -18,6 +18,8 @@ import dev.noloquideus.nothingplayer.MainActivity
 import dev.noloquideus.nothingplayer.R
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -30,6 +32,8 @@ class DownloadTrackWorker(
     private val extractor = YoutubeExtractor()
     private val downloader = AudioStreamDownloader()
     private val transcoder = AndroidAudioTranscoder()
+    private var lastProgressStage: DownloadStage? = null
+    private var lastProgress = -2
 
     override suspend fun doWork(): Result {
         val rawUrl = inputData.getString(KEY_URL).orEmpty()
@@ -40,6 +44,7 @@ class DownloadTrackWorker(
         try {
             publish(DownloadStage.PREPARING, normalizedUrl = normalizedUrl)
             repository.findBySourceUrl(normalizedUrl)?.takeIf { it.localFilePath?.let(::File)?.isFile == true }?.let {
+                repository.importDownloaded(File(it.localFilePath!!), normalizedUrl, it.title, it.artist, it.artwork)
                 return success(it.title, normalizedUrl, "Already in your library")
             }
             workingDir.deleteRecursively()
@@ -47,41 +52,57 @@ class DownloadTrackWorker(
 
             val audio = extractor.extract(videoId)
             title = audio.title
+            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(audio.thumbnailUrl))
+            val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
+            val finalFile = File(musicDir, "${videoId.value}.mp3")
+            if (finalFile.isFile) {
+                validateMp3(finalFile)
+                publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
+                importAtomically(finalFile, normalizedUrl, audio, artwork)
+                return success(title, normalizedUrl, "Recovered and added to your library")
+            }
             publish(DownloadStage.DOWNLOADING, 0, title, normalizedUrl)
             val extension = if (audio.mimeType == "audio/mp4") "m4a" else "webm"
             val source = File(workingDir, "source.$extension")
             downloader.download(audio, source, applicationContext.filesDir.usableSpace) { progress ->
-                setProgressAsync(progressData(DownloadStage.DOWNLOADING, progress, title, normalizedUrl))
+                reportProgress(DownloadStage.DOWNLOADING, progress, title, normalizedUrl)
             }
 
             publish(DownloadStage.CONVERTING, 0, title, normalizedUrl)
             val encoded = File(workingDir, "encoded.mp3")
             transcoder.transcode(source, encoded) { ratio ->
                 val progress = ratio?.times(100)?.toInt()?.coerceIn(0, 100)
-                setProgressAsync(progressData(DownloadStage.CONVERTING, progress, title, normalizedUrl))
+                reportProgress(DownloadStage.CONVERTING, progress, title, normalizedUrl)
             }
             validateMp3(encoded)
 
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-            val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
-            val finalFile = File(musicDir, "${videoId.value}.mp3")
-            if (!finalFile.isFile) moveAtomically(encoded, finalFile)
-            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(audio.thumbnailUrl))
-            try {
-                repository.importDownloaded(finalFile, normalizedUrl, audio.title, audio.artist, artwork)
-            } catch (error: Exception) {
-                finalFile.delete()
-                throw error
-            }
+            moveAtomically(encoded, finalFile)
+            importAtomically(finalFile, normalizedUrl, audio, artwork)
             return success(title, normalizedUrl, "Saved to your library")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: DownloadFailure) {
             return failure(failure, title, normalizedUrl)
         } catch (error: Exception) {
-            return failure(DownloadFailure.Storage(), title, normalizedUrl, error.message)
+            return failure(DownloadFailure.Import(), title, normalizedUrl, error.message)
         } finally {
             workingDir.deleteRecursively()
+        }
+    }
+
+    private suspend fun importAtomically(
+        finalFile: File,
+        normalizedUrl: String,
+        audio: ExtractedAudio,
+        artwork: ByteArray?,
+    ) = withContext(NonCancellable) {
+        try {
+            repository.importDownloaded(finalFile, normalizedUrl, audio.title, audio.artist, artwork)
+        } catch (error: Exception) {
+            val owner = repository.findBySourceUrl(normalizedUrl)
+            if (owner?.localFilePath != finalFile.absolutePath) finalFile.delete()
+            throw DownloadFailure.Import()
         }
     }
 
@@ -94,6 +115,16 @@ class DownloadTrackWorker(
         val data = progressData(stage, progress, title, normalizedUrl)
         setProgress(data)
         setForeground(foregroundInfo(stage, progress, title))
+    }
+
+    private fun reportProgress(stage: DownloadStage, progress: Int?, title: String, normalizedUrl: String) {
+        val value = progress ?: return
+        if (stage == lastProgressStage && value < 100 && value < lastProgress + 2) return
+        lastProgressStage = stage
+        lastProgress = value
+        val data = progressData(stage, value, title, normalizedUrl)
+        setProgressAsync(data)
+        setForegroundAsync(foregroundInfo(stage, value, title))
     }
 
     private fun foregroundInfo(stage: DownloadStage, progress: Int?, title: String): ForegroundInfo {
@@ -162,7 +193,7 @@ class DownloadTrackWorker(
         title: String = "",
         url: String = inputData.getString(KEY_URL).orEmpty(),
         detail: String? = null,
-    ) = Result.failure(
+    ) = Result.success(
         progressData(
             DownloadStage.FAILED,
             title = title,

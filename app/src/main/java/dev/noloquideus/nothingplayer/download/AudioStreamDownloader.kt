@@ -1,16 +1,19 @@
 package dev.noloquideus.nothingplayer.download
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.job
 
 class AudioStreamDownloader(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -38,13 +41,13 @@ class AudioStreamDownloader(
                 audio.requestHeaders.forEach { (name, value) -> header(name, value) }
             }.build()
             try {
-                client.newCall(request).execute().use { response ->
+                client.newCall(request).useCancellable { response ->
                     if (response.isRedirect) {
                         if (redirectCount == MAX_REDIRECTS) throw DownloadFailure.UnsafeResponse()
                         currentUrl = response.header("Location")?.let(currentUrl::resolve)
                             ?: throw DownloadFailure.UnsafeResponse()
                         validateMediaUrl(currentUrl)
-                        return@use
+                        return@useCancellable
                     }
                     if (!response.isSuccessful) throw DownloadFailure.Network()
                     validateMediaUrl(response.request.url)
@@ -56,6 +59,7 @@ class AudioStreamDownloader(
                     val total = declared ?: expected
                     destination.parentFile?.mkdirs()
                     var written = 0L
+                    var lastProgress = -1
                     body.byteStream().use { input ->
                         FileOutputStream(destination).use { output ->
                             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -66,12 +70,19 @@ class AudioStreamDownloader(
                                 written += count
                                 if (written > MAX_AUDIO_BYTES) throw DownloadFailure.Storage()
                                 output.write(buffer, 0, count)
-                                total?.takeIf { it > 0 }?.let { onProgress(((written * 100) / it).toInt().coerceIn(0, 100)) }
+                                total?.takeIf { it > 0 }?.let {
+                                    val progress = ((written * 100) / it).toInt().coerceIn(0, 100)
+                                    if (progress != lastProgress) {
+                                        lastProgress = progress
+                                        onProgress(progress)
+                                    }
+                                }
                             }
                             output.fd.sync()
                         }
                     }
                     if (written == 0L) throw DownloadFailure.Network()
+                    if (expected != null && written != expected) throw DownloadFailure.Network()
                     onProgress(100)
                     return@withContext
                 }
@@ -80,6 +91,7 @@ class AudioStreamDownloader(
                 throw failure
             } catch (error: IOException) {
                 destination.delete()
+                coroutineContext.ensureActive()
                 throw DownloadFailure.Network(error)
             }
         }
@@ -90,15 +102,21 @@ class AudioStreamDownloader(
     suspend fun downloadArtwork(url: HttpUrl?): ByteArray? = withContext(Dispatchers.IO) {
         if (url == null || !isSafeThumbnail(url)) return@withContext null
         val request = Request.Builder().url(url).build()
-        runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful || !isSafeThumbnail(response.request.url)) return@use null
-                val body = response.body ?: return@use null
-                if (body.contentLength() > MAX_ARTWORK_BYTES) return@use null
-                body.source().readByteString(MAX_ARTWORK_BYTES + 1).toByteArray()
-                    .takeIf { it.size <= MAX_ARTWORK_BYTES }
+        try {
+            client.newCall(request).useCancellable { response ->
+                if (!response.isSuccessful || !isSafeThumbnail(response.request.url)) return@useCancellable null
+                val body = response.body ?: return@useCancellable null
+                if (body.contentLength() > MAX_ARTWORK_BYTES) return@useCancellable null
+                val source = body.source()
+                if (source.request(MAX_ARTWORK_BYTES + 1)) return@useCancellable null
+                source.readByteString().toByteArray()
             }
-        }.getOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            coroutineContext.ensureActive()
+            null
+        }
     }
 
     private fun validateMediaUrl(url: HttpUrl) {
@@ -117,5 +135,20 @@ class AudioStreamDownloader(
         const val MAX_AUDIO_BYTES = 1024L * 1024 * 1024
         const val MAX_ARTWORK_BYTES = 2L * 1024 * 1024
         const val MIN_FREE_BYTES = 32L * 1024 * 1024
+    }
+}
+
+private suspend inline fun <T> okhttp3.Call.useCancellable(block: (Response) -> T): T {
+    val job = coroutineContext.job
+    val cancellation = job.invokeOnCompletion { if (job.isCancelled) cancel() }
+    return try {
+        val response = execute()
+        try {
+            block(response)
+        } finally {
+            response.close()
+        }
+    } finally {
+        cancellation.dispose()
     }
 }

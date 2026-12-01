@@ -18,7 +18,7 @@ LAME is built into `libmp3lame.so` and linked dynamically by `libnothing_lame.so
 3. Build with `gradlew.bat :app:assembleDebug` using the pinned Android NDK/CMake versions.
 4. Install the rebuilt APK. The application does not cryptographically restrict a user-built replacement library.
 
-The full LGPL text is included in the downloaded LAME source and packaged inside the APK as `assets/LAME-LGPL.txt`. You may also obtain it from <https://www.gnu.org/licenses/lgpl-2.1.html>.
+The full GNU Library General Public License version 2 text is included in the downloaded LAME source and packaged inside the APK as `assets/LAME-LGPL.txt`. You may also obtain the matching text from <https://www.gnu.org/licenses/old-licenses/lgpl-2.0.html>.
 
 ## Nothing Glyph Matrix SDK
 

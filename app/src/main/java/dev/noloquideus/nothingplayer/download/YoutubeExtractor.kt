@@ -1,6 +1,8 @@
 package dev.noloquideus.nothingplayer.download
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 class YoutubeExtractor(
     private val client: OkHttpClient = defaultClient(),
@@ -33,13 +36,14 @@ class YoutubeExtractor(
         } catch (failure: DownloadFailure) {
             throw failure
         } catch (error: IOException) {
+            coroutineContext.ensureActive()
             throw DownloadFailure.Network(error)
         } catch (error: Exception) {
             throw DownloadFailure.ChangedResponse()
         }
     }
 
-    private fun fetchBootstrap(videoId: YoutubeVideoId): Bootstrap {
+    private suspend fun fetchBootstrap(videoId: YoutubeVideoId): Bootstrap {
         val request = Request.Builder()
             .url(YoutubeUrl.canonical(videoId))
             .header("User-Agent", WEB_USER_AGENT)
@@ -52,7 +56,7 @@ class YoutubeExtractor(
         return Bootstrap(apiKey)
     }
 
-    private fun fetchPlayer(videoId: YoutubeVideoId, bootstrap: Bootstrap): String {
+    private suspend fun fetchPlayer(videoId: YoutubeVideoId, bootstrap: Bootstrap): String {
         val body = buildJsonObject {
             put("context", buildJsonObject {
                 put("client", buildJsonObject {
@@ -97,10 +101,14 @@ class YoutubeExtractor(
             ?.filter { it.string("mimeType").startsWith("audio/") }
             ?.filter { it.string("mimeType").startsWith("audio/webm") || it.string("mimeType").startsWith("audio/mp4") }
             .orEmpty()
-        val selected = formats.maxByOrNull { it.long("bitrate") } ?: throw DownloadFailure.ChangedResponse()
-        val streamUrl = selected.string("url").toHttpUrlOrNull() ?: throw DownloadFailure.ChangedResponse()
-        validateMediaUrl(streamUrl)
-        val declaredLength = selected.string("contentLength").toLongOrNull()
+        val selected = formats.mapNotNull { format ->
+            val url = format.string("url").toHttpUrlOrNull() ?: return@mapNotNull null
+            if (!isSafeMediaUrl(url)) return@mapNotNull null
+            format to url
+        }.maxByOrNull { (format, _) -> format.long("bitrate") } ?: throw DownloadFailure.ChangedResponse()
+        val format = selected.first
+        val streamUrl = selected.second
+        val declaredLength = format.string("contentLength").toLongOrNull()
         if (declaredLength != null && declaredLength !in 1..MAX_AUDIO_BYTES) throw DownloadFailure.Storage()
         val thumbnail = details.objectOrNull("thumbnail")?.arrayOrNull("thumbnails")
             ?.mapNotNull { (it as? JsonObject)?.string("url")?.toHttpUrlOrNull() }
@@ -112,31 +120,40 @@ class YoutubeExtractor(
             durationMs = details.string("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
             thumbnailUrl = thumbnail,
             streamUrl = streamUrl,
-            mimeType = selected.string("mimeType").substringBefore(';'),
-            bitrate = selected.long("bitrate"),
+            mimeType = format.string("mimeType").substringBefore(';'),
+            bitrate = format.long("bitrate"),
             contentLength = declaredLength,
             requestHeaders = mapOf("User-Agent" to ANDROID_USER_AGENT, "Referer" to "https://www.youtube.com/"),
         )
     }
 
-    private fun executeBounded(request: Request, maxBytes: Long): String {
-        client.newCall(request).execute().use { response ->
+    private suspend fun executeBounded(request: Request, maxBytes: Long): String {
+        val call = client.newCall(request)
+        val job = coroutineContext.job
+        val cancellation = job.invokeOnCompletion { if (job.isCancelled) call.cancel() }
+        try {
+            call.execute().use { response ->
             if (!response.isSuccessful) throw DownloadFailure.Network()
             val finalUrl = response.request.url
             if (finalUrl.scheme != "https" || !isYoutubeHost(finalUrl.host)) throw DownloadFailure.UnsafeResponse()
             val body = response.body ?: throw DownloadFailure.Network()
             if (body.contentLength() > maxBytes) throw DownloadFailure.UnsafeResponse()
-            val buffer = body.source().readByteString(maxBytes + 1)
-            if (buffer.size > maxBytes) throw DownloadFailure.UnsafeResponse()
-            return buffer.utf8()
+            val source = body.source()
+            if (source.request(maxBytes + 1)) throw DownloadFailure.UnsafeResponse()
+            return source.readByteString().utf8()
+            }
+        } finally {
+            cancellation.dispose()
         }
     }
 
     private fun validateMediaUrl(url: HttpUrl) {
-        if (url.scheme != "https" || !url.host.endsWith(".googlevideo.com")) {
+        if (!isSafeMediaUrl(url)) {
             throw DownloadFailure.UnsafeResponse()
         }
     }
+
+    private fun isSafeMediaUrl(url: HttpUrl) = url.scheme == "https" && url.host.endsWith(".googlevideo.com")
 
     private fun isSafeThumbnail(url: HttpUrl) = url.scheme == "https" &&
         (url.host == "i.ytimg.com" || url.host.endsWith(".ytimg.com") || url.host.endsWith(".ggpht.com"))

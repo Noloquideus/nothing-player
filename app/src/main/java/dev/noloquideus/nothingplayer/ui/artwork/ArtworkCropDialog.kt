@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -100,12 +101,14 @@ fun ArtworkCropDialog(uri: Uri, onDismiss: () -> Unit, onApplied: (ByteArray) ->
                             val rotatedWidth = if (quarterTurns % 2 == 0) image.width else image.height
                             val rotatedHeight = if (quarterTurns % 2 == 0) image.height else image.width
                             val baseScale = maxOf(size.width / rotatedWidth, size.height / rotatedHeight)
-                            withTransform({
-                                translate(size.width / 2f + offset.x, size.height / 2f + offset.y)
-                                rotate(quarterTurns * 90f)
-                                scale(baseScale * scale, baseScale * scale)
-                                translate(-image.width / 2f, -image.height / 2f)
-                            }) { drawImage(imageBitmap) }
+                            clipRect {
+                                withTransform({
+                                    translate(size.width / 2f + offset.x, size.height / 2f + offset.y)
+                                    rotate(quarterTurns * 90f, pivot = Offset.Zero)
+                                    scale(baseScale * scale, baseScale * scale, pivot = Offset.Zero)
+                                    translate(-image.width / 2f, -image.height / 2f)
+                                }) { drawImage(imageBitmap) }
+                            }
                         }
                     }
                 }

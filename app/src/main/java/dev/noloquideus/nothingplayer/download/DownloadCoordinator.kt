@@ -67,11 +67,14 @@ class DownloadCoordinator(context: Context) {
         }
 
     private fun WorkInfo.toUiState(): DownloadUiState {
-        val values = if (state.isFinished) outputData else progress
+        val values = when (state) {
+            WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED -> outputData
+            else -> progress
+        }
         val reportedStage = values.getString(DownloadTrackWorker.KEY_STAGE)
             ?.let { runCatching { DownloadStage.valueOf(it) }.getOrNull() }
         val stage = when (state) {
-            WorkInfo.State.SUCCEEDED -> DownloadStage.COMPLETE
+            WorkInfo.State.SUCCEEDED -> reportedStage ?: DownloadStage.COMPLETE
             WorkInfo.State.FAILED -> DownloadStage.FAILED
             WorkInfo.State.CANCELLED -> DownloadStage.CANCELLED
             else -> reportedStage ?: DownloadStage.PREPARING

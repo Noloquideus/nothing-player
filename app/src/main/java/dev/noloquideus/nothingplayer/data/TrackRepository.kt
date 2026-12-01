@@ -102,7 +102,11 @@ class TrackRepository(
         artwork: ByteArray?,
     ): Track = withContext(Dispatchers.IO) {
         dao.getBySourceUrl(sourceUrl)?.let { existing ->
-            if (existing.localFilePath?.let(::File)?.isFile == true) return@withContext existing.asExternalModel()
+            if (existing.localFilePath?.let(::File)?.isFile == true) {
+                val refreshed = readMetadata(Uri.fromFile(file))
+                dao.refreshImportedFile(existing.uri, refreshed.durationMs)
+                return@withContext existing.copy(durationMs = refreshed.durationMs, isAvailable = true).asExternalModel()
+            }
             dao.deleteByUri(existing.uri)
         }
         val uri = Uri.fromFile(file)
