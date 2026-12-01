@@ -5,7 +5,7 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 ## MVP features
 
 - Import multiple MP3 files through Android's system document picker.
-- Download audio from an ordinary public YouTube video and convert it locally to MP3, using an on-device MIT BgUtils WebView proof-of-origin token.
+- Send a YouTube link to YTDLnis for high-quality MP3 downloading, then import the resulting file from the device.
 - Edit a track's title, artist, artwork crop, and lyrics.
 - Persist file access and track metadata between launches.
 - Background playback through Media3 with play, pause, seek, previous, and next controls.
@@ -55,7 +55,7 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 ## How to use
 
 1. Open Library and tap the red plus button to select local MP3 files.
-2. To download permitted audio, tap the link button, paste a regular `youtube.com/watch` or `youtu.be` link, and tap **Download MP3**.
+2. Install YTDLnis (`com.deniscerri.ytdl`) from its official release, tap the link button, paste a regular `youtube.com/watch` or `youtu.be` link, and tap **Download with YTDLnis**. The download runs in YTDLnis; use **Import MP3** to add the saved file to Nothing Player.
 3. Use a track's three-dot menu to edit its title, artist, artwork crop, or lyrics.
 4. Start a track and grant microphone/audio-recording permission when prompted. The permission is required by Android's `Visualizer`; the app does not record or store microphone audio.
 5. Open Glyph Studio, select an effect, and adjust intensity.
@@ -65,7 +65,7 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 Use the downloader only for audio you own or have permission to download. Version 0.2 supports ordinary public, non-live YouTube videos without login. Age-restricted, private, members-only, paid, live, DRM-protected, or otherwise access-controlled content is intentionally unsupported. The app does not accept cookies, credentials, or account sessions and does not attempt to bypass restrictions.
 
-The extractor is original Kotlin code that reads YouTube's public player response. It does not embed or invoke `yt-dlp`, `youtube-dl`, FFmpeg, or QuickJS. The APK includes the MIT BgUtils browser bundle in a restricted WebView to generate per-video proof-of-origin tokens; YouTube can change that challenge at any time, so extraction may require an app update.
+The app does not embed YTDLnis or yt-dlp. It uses YTDLnis' documented Android `ACTION_SEND` integration, keeping the GPLv3 downloader as a separate application. YTDLnis is an independent project with its own license and release process.
 
 Downloaded MP3 files are kept in app-owned private storage and are removed by Android when the app is uninstalled. Removing a downloaded track from the library also removes its app-owned MP3. Files imported through the system picker remain owned by the user and are never deleted by the app.
 

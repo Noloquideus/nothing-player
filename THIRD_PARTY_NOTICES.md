@@ -34,3 +34,7 @@ The Glyph Matrix SDK AAR is proprietary software owned and distributed by Nothin
 ## Components not included
 
 Nothing Player does not contain `yt-dlp`, `youtube-dl`, FFmpeg, QuickJS, or their source code. AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.
+# YTDLnis (external integration)
+
+Nothing Player does not bundle or link YTDLnis. When installed separately, the app sends a YouTube URL to package `com.deniscerri.ytdl` through its documented Android intent interface (`TYPE=audio`, `BACKGROUND=true`). YTDLnis is licensed under GNU GPLv3; its source and license are available at <https://github.com/deniscerri/ytdlnis>. The YTDLnis name and APK remain separate from this MIT-licensed project.
+

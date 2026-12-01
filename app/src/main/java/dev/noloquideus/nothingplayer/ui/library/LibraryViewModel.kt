@@ -98,4 +98,5 @@ class LibraryViewModel(
         downloadState.value.normalizedUrl.takeIf(String::isNotBlank)?.let(::startDownload)
     }
     fun clearMessage() { _message.value = null }
+    fun showMessage(value: String) { _message.value = value }
 }
