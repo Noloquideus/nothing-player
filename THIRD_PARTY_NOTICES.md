@@ -42,6 +42,8 @@ The Glyph Matrix SDK AAR is proprietary software owned and distributed by Nothin
 - Source and license: <https://github.com/yausername/youtubedl-android>, <https://github.com/yt-dlp/yt-dlp>, and the dependency source archives. The exact Maven versions are pinned in `app/build.gradle.kts`.
 - Runtime provisioning: yt-dlp, Python, and FFmpeg are extracted from the pinned APK dependencies; Nothing Player does not fetch executable code at runtime.
 
+Corresponding source offer: the complete corresponding source for the Android wrapper and build scripts is available at <https://github.com/yausername/youtubedl-android/tree/v0.18.1>; yt-dlp source and GPLv3 text are available at <https://github.com/yt-dlp/yt-dlp/tree/2025.11.12>. The Maven POMs and Gradle dependency-verification metadata identify the exact resolved artifacts included in the APK.
+
 ## Components not included
 
 AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.

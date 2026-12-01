@@ -6,14 +6,19 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 
 data class EmbeddedTrackMetadata(val title: String, val artist: String, val durationMs: Long, val thumbnailUrl: HttpUrl?)
 data class EmbeddedDownloadResult(val title: String, val artist: String, val durationMs: Long, val thumbnailUrl: HttpUrl?, val mp3: File)
@@ -40,13 +45,18 @@ object EmbeddedYtDlp {
         initialize(context)
         initializationError?.let { throw DownloadFailure.Runtime(it.message ?: "Embedded downloader could not initialize") }
         try {
-            val info = YoutubeDL.getInstance().getInfo(url)
-            if (isLive(info)) throw DownloadFailure.Live()
-            val expected = sequenceOf("getFileSize", "getFileSizeApproximate").mapNotNull { name ->
-                info.javaClass.methods.firstOrNull { it.name == name }?.invoke(info) as? Number
-            }.firstOrNull()?.toLong()?.takeIf { it > 0 }
+            val request = YoutubeDLRequest(url).apply {
+                addOption("--dump-single-json"); addOption("--skip-download"); addOption("--no-playlist"); addOption("--no-warnings")
+            }
+            val response = cancellableExecute(request, "metadata-${url.hashCode()}")
+            if (response.exitCode != 0) throw classify(response.err, null)
+            val raw = response.out
+            val json = JSONObject(raw.substring(raw.lastIndexOf('{').coerceAtLeast(0)))
+            val liveStatus = json.optString("live_status").lowercase()
+            if (json.optBoolean("is_live") || liveStatus == "is_live" || liveStatus == "is_upcoming") throw DownloadFailure.Live()
+            val expected = sequenceOf("filesize", "filesize_approx").map { json.optLong(it, 0L) }.firstOrNull { it > 0 }
             checkCapacity(context, expected)
-            EmbeddedTrackMetadata(info.title.orEmpty().ifBlank { "Unknown track" }, info.uploader.orEmpty().ifBlank { "Unknown artist" }, info.duration.toLong().coerceAtLeast(0) * 1000, info.thumbnail.orEmpty().toHttpUrlOrNull())
+            EmbeddedTrackMetadata(json.optString("title").ifBlank { "Unknown track" }, json.optString("uploader").ifBlank { "Unknown artist" }, (json.optDouble("duration", 0.0) * 1000).toLong().coerceAtLeast(0), json.optString("thumbnail").toHttpUrlOrNull())
         } catch (error: DownloadFailure) { throw error
         } catch (error: YoutubeDLException) { throw classify(error.message.orEmpty(), error)
         } catch (error: InterruptedException) { throw DownloadFailure.Cancelled() }
@@ -64,14 +74,28 @@ object EmbeddedYtDlp {
             addOption("--output", File(outputDir, "%(id)s.%(ext)s").absolutePath)
         }
         outputDir.mkdirs()
+        val tooLarge = AtomicBoolean(false)
         val response = try {
+            coroutineScope {
+                val watchdog = launch {
+                    while (isActive) {
+                        delay(1_000)
+                        val bytes = outputDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                        val available = android.os.StatFs(context.filesDir.absolutePath).availableBytes
+                        if (bytes > MAX_INPUT_BYTES || available < STORAGE_RESERVE_BYTES) {
+                            tooLarge.set(true); cancel(processId); break
+                        }
+                    }
+                }
             val cancellation = activeContext.job.invokeOnCompletion { cancel(processId) }
-            try { YoutubeDL.getInstance().execute(request, processId) { progress, _, _ -> if (!activeContext.isActive) cancel(processId) else onProgress(progress.toInt().coerceIn(0, 100)); kotlin.Unit } }
-            finally { cancellation.dispose() }
+                try { YoutubeDL.getInstance().execute(request, processId) { progress, _, _ -> if (!activeContext.isActive) cancel(processId) else onProgress(progress.toInt().coerceIn(0, 100)); kotlin.Unit } }
+                finally { cancellation.dispose(); watchdog.cancel() }
+            }
         } catch (error: YoutubeDL.CanceledException) { throw DownloadFailure.Cancelled()
         } catch (error: InterruptedException) { throw DownloadFailure.Cancelled()
         } catch (error: YoutubeDLException) { throw classify(error.message.orEmpty(), error)
         } finally { if (!activeContext.isActive) cancel(processId) }
+        if (tooLarge.get()) throw DownloadFailure.Storage()
         if (response.exitCode != 0) throw classify(response.err, null)
         val mp3 = outputDir.listFiles { file -> file.isFile && file.extension.equals("mp3", true) }?.maxByOrNull(File::lastModified) ?: throw DownloadFailure.Conversion()
         if (mp3.length() < 1024) throw DownloadFailure.Conversion()
@@ -79,8 +103,12 @@ object EmbeddedYtDlp {
     }
 
     fun cancel(processId: String) = YoutubeDL.getInstance().destroyProcessById(processId)
-    private fun isLive(info: Any): Boolean = info.javaClass.methods.any { (it.name == "isLive" || it.name == "isLiveContent") && it.invoke(info) == true } ||
-        (info.javaClass.methods.firstOrNull { it.name == "getDuration" }?.invoke(info) as? Number)?.toLong() == 0L
+
+    private suspend fun cancellableExecute(request: YoutubeDLRequest, processId: String): com.yausername.youtubedl_android.YoutubeDLResponse = coroutineScope {
+        val context = currentCoroutineContext()
+        val cancellation = context.job.invokeOnCompletion { cancel(processId) }
+        try { YoutubeDL.getInstance().execute(request, processId) } finally { cancellation.dispose() }
+    }
     private fun checkCapacity(context: Context, expectedBytes: Long?) {
         if (expectedBytes != null && expectedBytes > MAX_INPUT_BYTES) throw DownloadFailure.Storage()
         val available = android.os.StatFs(context.filesDir.absolutePath).availableBytes
