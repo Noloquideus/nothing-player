@@ -114,13 +114,13 @@ fun TrackEditorSheet(
                     scope.launch {
                         runCatching { genius.search("$artist $title") }
                             .onSuccess { candidates = it }
-                            .onFailure { lyricsError = it.message ?: "Genius search failed" }
+                            .onFailure { lyricsError = it.message ?: "Lyrics search failed" }
                         lyricsLoading = false
                     }
                 },
                 enabled = !lyricsLoading && title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (lyricsLoading) "SEARCHING GENIUS…" else "FIND LYRICS ON GENIUS") }
+            ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS ONLINE") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL") }
                 Button(onClick = { onSave(title, artist, lyrics, artwork) }, enabled = title.isNotBlank()) { Text("SAVE") }
@@ -134,9 +134,9 @@ fun TrackEditorSheet(
             onApplied = { bytes -> artwork = bytes; cropUri = null },
         )
     }
-    if (lyricsLoading) AlertDialog(onDismissRequest = {}, title = { Text("GENIUS") }, text = { CircularProgressIndicator() }, confirmButton = {})
+    if (lyricsLoading) AlertDialog(onDismissRequest = {}, title = { Text("LRCLIB") }, text = { CircularProgressIndicator() }, confirmButton = {})
     lyricsError?.let { error ->
-        AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text("GENIUS") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text("OK") } })
+        AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text("LYRICS") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text("OK") } })
     }
     if (candidates.isNotEmpty()) {
         AlertDialog(

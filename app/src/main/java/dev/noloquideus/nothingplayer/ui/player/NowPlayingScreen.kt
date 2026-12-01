@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -35,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +67,12 @@ fun NowPlayingScreen(
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
     val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
     val glyphSettings by glyphViewModel.settings.collectAsStateWithLifecycle()
+    val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
+    val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(false) }
+    LaunchedEffect(showLyrics, track?.uri) {
+        if (showLyrics) viewModel.fetchLyricsIfMissing(track)
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -91,7 +99,7 @@ fun NowPlayingScreen(
                 val current = track
                 if (current?.lyrics.isNullOrBlank()) {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No lyrics added", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (lyricsLoading) "Searching LRCLIB…" else lyricsError ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (current != null) {
                             TextButton(onClick = { onEditTrack(current) }) { Text("EDIT TRACK") }
                         }
@@ -138,6 +146,13 @@ fun NowPlayingScreen(
         ) {
             IconButton(onClick = viewModel::previous, enabled = track != null) {
                 Icon(Icons.Default.SkipPrevious, "Previous track", modifier = Modifier.size(42.dp))
+            }
+            IconButton(onClick = viewModel::cycleRepeatMode, enabled = track != null) {
+                Icon(
+                    if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    "Repeat mode",
+                    tint = if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else NothingRed,
+                )
             }
             IconButton(
                 onClick = viewModel::togglePlayPause,

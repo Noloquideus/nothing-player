@@ -29,6 +29,7 @@ data class PlaybackState(
     val currentMediaId: String? = null,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
 )
 
 class PlaybackConnection(context: Context) : AutoCloseable {
@@ -114,6 +115,16 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun seekTo(positionMs: Long) = _controller.value?.seekTo(positionMs) ?: Unit
     fun previous() = _controller.value?.seekToPreviousMediaItem() ?: Unit
     fun next() = _controller.value?.seekToNextMediaItem() ?: Unit
+    fun cycleRepeatMode() {
+        _controller.value?.let { player ->
+            player.repeatMode = when (player.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+            publish(player)
+        }
+    }
 
     fun removeMediaItem(mediaId: String) {
         val player = _controller.value ?: return
@@ -139,6 +150,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             currentMediaId = player.currentMediaItem?.mediaId,
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.takeIf { it > 0 } ?: 0L,
+            repeatMode = player.repeatMode,
         )
     }
 

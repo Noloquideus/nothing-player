@@ -125,9 +125,11 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         TrackRow(
                             track,
                             selected = playback.currentMediaId == track.uri,
-                            onClick = { viewModel.play(track) },
+                            onClick = { if (playback.currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
                             onEdit = { viewModel.beginEdit(track) },
+                            onMoveUp = { viewModel.moveUp(track) },
+                            onMoveDown = { viewModel.moveDown(track) },
                         )
                     }
                 }
@@ -190,6 +192,8 @@ private fun TrackRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onEdit: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -224,6 +228,8 @@ private fun TrackRow(
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { menuOpen = false; onEdit() },
                     )
+                    DropdownMenuItem(text = { Text("Move up") }, onClick = { menuOpen = false; onMoveUp() })
+                    DropdownMenuItem(text = { Text("Move down") }, onClick = { menuOpen = false; onMoveDown() })
                     DropdownMenuItem(
                         text = { Text("Remove") },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },

@@ -19,6 +19,7 @@ data class TrackEntity(
     @ColumnInfo(defaultValue = "'DEVICE'") val sourceType: String = TrackSource.DEVICE.name,
     val sourceUrl: String? = null,
     val localFilePath: String? = null,
+    @ColumnInfo(defaultValue = "0") val sortOrder: Long = 0L,
 ) {
     fun asExternalModel() = Track(
         uri = uri,
@@ -31,5 +32,6 @@ data class TrackEntity(
         sourceType = runCatching { TrackSource.valueOf(sourceType) }.getOrDefault(TrackSource.DEVICE),
         sourceUrl = sourceUrl,
         localFilePath = localFilePath,
+        sortOrder = sortOrder,
     )
 }

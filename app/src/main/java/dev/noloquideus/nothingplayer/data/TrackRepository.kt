@@ -42,6 +42,7 @@ class TrackRepository(
                         artwork = metadata.artwork,
                         isAvailable = true,
                         importedAt = System.currentTimeMillis() + index,
+                        sortOrder = System.currentTimeMillis() + index,
                     ))
                 } else {
                     dao.refreshImportedFile(existing.uri, metadata.durationMs)
@@ -86,6 +87,19 @@ class TrackRepository(
         dao.updateMetadata(uri, title, artist, lyrics, artwork)
     }
 
+    suspend fun updateLyrics(uri: String, lyrics: String) = withContext(Dispatchers.IO) {
+        dao.updateLyrics(uri, lyrics)
+    }
+
+    suspend fun move(uri: String, direction: Int) = withContext(Dispatchers.IO) {
+        val rows = dao.getAll()
+        val index = rows.indexOfFirst { it.uri == uri }
+        val target = index + direction
+        if (index !in rows.indices || target !in rows.indices) return@withContext
+        val reordered = rows.toMutableList().apply { add(target, removeAt(index)) }
+        reordered.forEachIndexed { position, row -> dao.updateSortOrder(row.uri, position.toLong()) }
+    }
+
     suspend fun findBySourceUrl(sourceUrl: String): Track? = withContext(Dispatchers.IO) {
         dao.getBySourceUrl(sourceUrl)?.asExternalModel()
     }
@@ -122,6 +136,7 @@ class TrackRepository(
             sourceType = TrackSource.YOUTUBE.name,
             sourceUrl = sourceUrl,
             localFilePath = file.absolutePath,
+            sortOrder = System.currentTimeMillis(),
         )
         dao.upsert(row)
         row.asExternalModel()

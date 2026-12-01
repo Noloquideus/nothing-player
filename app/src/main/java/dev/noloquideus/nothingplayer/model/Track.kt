@@ -11,6 +11,7 @@ data class Track(
     val sourceType: TrackSource = TrackSource.DEVICE,
     val sourceUrl: String? = null,
     val localFilePath: String? = null,
+    val sortOrder: Long = 0L,
 ) {
     override fun equals(other: Any?): Boolean =
         other is Track && uri == other.uri && title == other.title && artist == other.artist &&

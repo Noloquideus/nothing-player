@@ -8,10 +8,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
-    @Query("SELECT * FROM tracks ORDER BY importedAt ASC")
+    @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
     fun observeAll(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks ORDER BY importedAt ASC")
+    @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
     suspend fun getAll(): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE uri = :uri LIMIT 1")
@@ -37,4 +37,10 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET title = :title, artist = :artist, lyrics = :lyrics, artwork = :artwork WHERE uri = :uri")
     suspend fun updateMetadata(uri: String, title: String, artist: String, lyrics: String, artwork: ByteArray?)
+
+    @Query("UPDATE tracks SET lyrics = :lyrics WHERE uri = :uri")
+    suspend fun updateLyrics(uri: String, lyrics: String)
+
+    @Query("UPDATE tracks SET sortOrder = :sortOrder WHERE uri = :uri")
+    suspend fun updateSortOrder(uri: String, sortOrder: Long)
 }

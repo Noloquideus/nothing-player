@@ -58,6 +58,8 @@ class LibraryViewModel(
         playback.removeMediaItem(track.uri)
         scope.launch { repository.remove(track.uri) }
     }
+    fun moveUp(track: Track) = scope.launch { repository.move(track.uri, -1) }
+    fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
     fun beginEdit(track: Track) { _editingTrack.value = track }
     fun cancelEdit() { _editingTrack.value = null }
     fun saveEdits(title: String, artist: String, lyrics: String, artwork: ByteArray?) {
