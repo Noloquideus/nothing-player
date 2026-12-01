@@ -30,9 +30,7 @@ class DownloadTrackWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     private val repository = TrackRepository(appContext)
-    private val extractor = YoutubeExtractor(appContext)
     private val downloader = AudioStreamDownloader()
-    private val transcoder = AndroidAudioTranscoder()
     private var lastProgressStage: DownloadStage? = null
     private var lastProgress = -2
 
@@ -51,35 +49,29 @@ class DownloadTrackWorker(
             workingDir.deleteRecursively()
             check(workingDir.mkdirs()) { "Could not create download directory" }
 
-            val audio = extractor.extract(videoId)
-            title = audio.title
-            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(audio.thumbnailUrl))
+            publish(DownloadStage.DOWNLOADING, 0, title, normalizedUrl)
+            val embedded = EmbeddedYtDlp.download(
+                context = applicationContext,
+                url = normalizedUrl,
+                outputDir = workingDir,
+                processId = id.toString(),
+            ) { progress ->
+                reportProgress(DownloadStage.DOWNLOADING, progress, title, normalizedUrl)
+            }
+            title = embedded.title
+            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(embedded.thumbnailUrl))
             val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
             val finalFile = File(musicDir, "${videoId.value}.mp3")
             if (finalFile.isFile) {
                 validateMp3(finalFile)
                 publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-                importAtomically(finalFile, normalizedUrl, audio, artwork)
+                importAtomically(finalFile, normalizedUrl, title, embedded.artist, artwork)
                 return success(title, normalizedUrl, "Recovered and added to your library")
             }
-            publish(DownloadStage.DOWNLOADING, 0, title, normalizedUrl)
-            val extension = if (audio.mimeType == "audio/mp4") "m4a" else "webm"
-            val source = File(workingDir, "source.$extension")
-            downloader.download(audio, source, applicationContext.filesDir.usableSpace) { progress ->
-                reportProgress(DownloadStage.DOWNLOADING, progress, title, normalizedUrl)
-            }
-
-            publish(DownloadStage.CONVERTING, 0, title, normalizedUrl)
-            val encoded = File(workingDir, "encoded.mp3")
-            transcoder.transcode(source, encoded) { ratio ->
-                val progress = ratio?.times(100)?.toInt()?.coerceIn(0, 100)
-                reportProgress(DownloadStage.CONVERTING, progress, title, normalizedUrl)
-            }
-            validateMp3(encoded)
-
+            publish(DownloadStage.CONVERTING, 100, title, normalizedUrl)
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-            moveAtomically(encoded, finalFile)
-            importAtomically(finalFile, normalizedUrl, audio, artwork)
+            moveAtomically(embedded.mp3, finalFile)
+            importAtomically(finalFile, normalizedUrl, embedded.title, embedded.artist, artwork)
             return success(title, normalizedUrl, "Saved to your library")
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -89,6 +81,7 @@ class DownloadTrackWorker(
         } catch (error: Exception) {
             return failure(DownloadFailure.Import(), title, normalizedUrl, error.message)
         } finally {
+            EmbeddedYtDlp.cancel(id.toString())
             workingDir.deleteRecursively()
         }
     }
@@ -96,11 +89,12 @@ class DownloadTrackWorker(
     private suspend fun importAtomically(
         finalFile: File,
         normalizedUrl: String,
-        audio: ExtractedAudio,
+        title: String,
+        artist: String,
         artwork: ByteArray?,
     ) = withContext(NonCancellable) {
         try {
-            repository.importDownloaded(finalFile, normalizedUrl, audio.title, audio.artist, artwork)
+                repository.importDownloaded(finalFile, normalizedUrl, title, artist, artwork)
         } catch (error: Exception) {
             val owner = repository.findBySourceUrl(normalizedUrl)
             if (owner?.localFilePath != finalFile.absolutePath) finalFile.delete()
@@ -128,6 +122,7 @@ class DownloadTrackWorker(
         setProgressAsync(data)
         setForegroundAsync(foregroundInfo(stage, value, title))
     }
+
 
     private fun foregroundInfo(stage: DownloadStage, progress: Int?, title: String): ForegroundInfo {
         ensureNotificationChannel()

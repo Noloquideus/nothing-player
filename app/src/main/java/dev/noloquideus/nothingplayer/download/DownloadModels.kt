@@ -28,6 +28,7 @@ sealed class DownloadFailure(message: String, cause: Throwable? = null) : Except
     class ChangedResponse : DownloadFailure("YouTube changed its public player response; update the app")
     class UnsafeResponse : DownloadFailure("The media response did not pass safety checks")
     class Conversion(cause: Throwable? = null) : DownloadFailure("Audio conversion failed", cause)
+    class Runtime(reason: String = "Embedded downloader is unavailable") : DownloadFailure(reason)
     class UnsupportedAudio : DownloadFailure("This video's audio format is not supported on this device")
     class Import : DownloadFailure("The MP3 could not be added to your library")
     class Storage : DownloadFailure("Not enough storage for this track")

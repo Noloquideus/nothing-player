@@ -56,7 +56,7 @@ fun DownloadTrackSheet(
                 Column(Modifier.weight(1f)) {
                     Text("DOWNLOAD AUDIO.", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "YTDLnis → high-quality MP3",
+                        "Embedded yt-dlp → high-quality MP3",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -93,14 +93,14 @@ private fun DownloadForm(onStart: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     )
     Text(
-        "YTDLnis will download the audio in the background. Install YTDLnis first; the file will be saved in its Downloads folder.",
+        "yt-dlp and FFmpeg run inside Nothing Player. Download only audio you have permission to use.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Button(onClick = { onStart(url) }, enabled = isValid, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Default.Download, null)
         Spacer(Modifier.padding(4.dp))
-        Text("DOWNLOAD WITH YTDLNIS")
+        Text("DOWNLOAD MP3")
     }
 }
 

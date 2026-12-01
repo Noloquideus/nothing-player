@@ -7,6 +7,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphController
 import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
+import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
@@ -47,6 +48,7 @@ class NothingPlayerApplication : Application() {
         super.onCreate()
         trackRepository = TrackRepository(this)
         downloadCoordinator = DownloadCoordinator(this)
+        applicationScope.launch(Dispatchers.IO) { EmbeddedYtDlp.initialize(this@NothingPlayerApplication) }
         playback = PlaybackConnection(this)
         glyphSettings = GlyphSettingsRepository(this)
         equalizerSettings = EqualizerSettingsRepository(this)

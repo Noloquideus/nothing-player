@@ -2,6 +2,8 @@
 
 Nothing Player's application code is licensed under the MIT License. The following separately licensed component is included in built APKs.
 
+The embedded yt-dlp runtime makes the distributed application GPLv3-compatible. Source and license offers for the GPL components are documented below; the Nothing Glyph Matrix SDK remains a separate proprietary vendor component.
+
 ## LAME 4.0
 
 - Project: LAME Ain't an MP3 Encoder
@@ -31,10 +33,18 @@ The Glyph Matrix SDK AAR is proprietary software owned and distributed by Nothin
 - License: MIT, included in the APK as `assets/po/BGUTILS-MIT.txt`
 - Integration: the generated browser bundle is executed only inside a restricted Android WebView; no GPL yt-dlp provider is included.
 
+## youtubedl-android 0.18.1 / yt-dlp / FFmpeg
+
+- Project: <https://github.com/yausername/youtubedl-android>
+- Maven artifacts: `io.github.junkfood02.youtubedl-android:library:0.18.1` and `ffmpeg:0.18.1`
+- Role: embedded yt-dlp executable, Python runtime, and FFmpeg used for in-app audio extraction.
+- License: GNU GPLv3 and the respective upstream component licenses.
+- Source and license: <https://github.com/yausername/youtubedl-android>, <https://github.com/yt-dlp/yt-dlp>, and the dependency source archives. The exact Maven versions are pinned in `app/build.gradle.kts`.
+- Runtime update: the bundled yt-dlp executable may check the official stable yt-dlp release channel at most once per day to keep site compatibility current; the bundled executable is retained if that check fails.
+
 ## Components not included
 
-Nothing Player does not contain `yt-dlp`, `youtube-dl`, FFmpeg, QuickJS, or their source code. AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.
-# YTDLnis (external integration)
+AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.
 
-Nothing Player does not bundle or link YTDLnis. When installed separately, the app sends a YouTube URL to package `com.deniscerri.ytdl` through its documented Android intent interface (`TYPE=audio`, `BACKGROUND=true`). YTDLnis is licensed under GNU GPLv3; its source and license are available at <https://github.com/deniscerri/ytdlnis>. The YTDLnis name and APK remain separate from this MIT-licensed project.
+The repository does not bundle the separate YTDLnis application. Its documented Intent launcher remains available only as a manual recovery option and is not required for the embedded downloader.
 

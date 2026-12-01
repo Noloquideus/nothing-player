@@ -47,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,11 +62,9 @@ import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
-import dev.noloquideus.nothingplayer.download.YtdlnisLauncher
 
 @Composable
 fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit) {
-    val context = LocalContext.current
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -164,11 +161,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             state = downloadState,
             onDismiss = viewModel::closeDownload,
             onStart = { url ->
-                if (YtdlnisLauncher.launchAudioDownload(context, url)) {
-                    viewModel.closeDownload()
-                } else {
-                    viewModel.showMessage("Установите YTDLnis (com.deniscerri.ytdl), затем повторите скачивание")
-                }
+                viewModel.startDownload(url)
             },
             onCancel = viewModel::cancelDownload,
             onRetry = viewModel::retryDownload,
