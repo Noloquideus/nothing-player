@@ -105,7 +105,8 @@ class YoutubeExtractor(
             val url = format.string("url").toHttpUrlOrNull() ?: return@mapNotNull null
             if (!isSafeMediaUrl(url)) return@mapNotNull null
             format to url
-        }.maxByOrNull { (format, _) -> format.long("bitrate") } ?: throw DownloadFailure.ChangedResponse()
+        }.maxByOrNull { (format, _) -> format.long("bitrate") }
+            ?: if (formats.isNotEmpty()) throw DownloadFailure.Verification() else throw DownloadFailure.ChangedResponse()
         val format = selected.first
         val streamUrl = selected.second
         val declaredLength = format.string("contentLength").toLongOrNull()
@@ -169,7 +170,7 @@ class YoutubeExtractor(
         val JSON = Json { ignoreUnknownKeys = true; isLenient = false }
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val WEB_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-        const val ANDROID_CLIENT_VERSION = "21.26.364"
+        const val ANDROID_CLIENT_VERSION = "20.10.38"
         const val ANDROID_USER_AGENT = "com.google.android.youtube/$ANDROID_CLIENT_VERSION (Linux; U; Android 11) gzip"
         const val MAX_WATCH_BYTES = 4L * 1024 * 1024
         const val MAX_PLAYER_BYTES = 4L * 1024 * 1024
