@@ -55,10 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
 import dev.noloquideus.nothingplayer.model.Track
@@ -80,7 +83,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
-    var dragDistance by remember { mutableStateOf(0f) }
+    var dragOffset by remember { mutableStateOf(0f) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
@@ -136,16 +139,19 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             onClick = { if (playback.currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
                             onEdit = { viewModel.beginEdit(track) },
+                            onPlayNext = { viewModel.playNext(track) },
+                            onAddToQueue = { viewModel.addToQueue(track) },
                             isDragging = draggingUri == track.uri,
-                            onDragStart = { draggingUri = track.uri; dragDistance = 0f },
+                            dragOffset = if (draggingUri == track.uri) dragOffset else 0f,
+                            onDragStart = { draggingUri = track.uri; dragOffset = 0f },
                             onDrag = { delta ->
                                 if (draggingUri == track.uri) {
-                                    dragDistance += delta
-                                    if (dragDistance <= -56f) { viewModel.moveUp(track); dragDistance = 0f }
-                                    if (dragDistance >= 56f) { viewModel.moveDown(track); dragDistance = 0f }
+                                    dragOffset += delta
+                                    if (dragOffset <= -56f) { viewModel.moveUp(track); dragOffset += 56f }
+                                    if (dragOffset >= 56f) { viewModel.moveDown(track); dragOffset -= 56f }
                                 }
                             },
-                            onDragEnd = { draggingUri = null; dragDistance = 0f },
+                            onDragEnd = { draggingUri = null; dragOffset = 0f },
                         )
                     }
                 }
@@ -208,15 +214,24 @@ private fun TrackRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onEdit: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
     isDragging: Boolean,
+    dragOffset: Float,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val animatedOffset by animateFloatAsState(
+        targetValue = if (isDragging) dragOffset else 0f,
+        animationSpec = tween(120),
+        label = "track-drag-offset",
+    )
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (isDragging || selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .graphicsLayer { translationY = animatedOffset }
             .pointerInput(track.uri) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { onDragStart() },
@@ -254,6 +269,8 @@ private fun TrackRow(
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { menuOpen = false; onEdit() },
                     )
+                    DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; onPlayNext() })
+                    DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; onAddToQueue() })
                     DropdownMenuItem(
                         text = { Text("Remove") },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },

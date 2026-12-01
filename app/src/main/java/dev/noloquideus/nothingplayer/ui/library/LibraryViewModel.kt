@@ -54,6 +54,8 @@ class LibraryViewModel(
     }
 
     fun play(track: Track) = playback.playTrack(track, allTracks.value)
+    fun playNext(track: Track) { playback.playNext(track); _message.value = "Added to play next" }
+    fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = "Added to queue" }
     fun remove(track: Track) {
         playback.removeMediaItem(track.uri)
         scope.launch { repository.remove(track.uri) }

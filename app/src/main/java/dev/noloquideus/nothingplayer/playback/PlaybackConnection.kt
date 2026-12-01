@@ -34,6 +34,7 @@ data class PlaybackState(
 
 class PlaybackConnection(context: Context) : AutoCloseable {
     private val appContext = context.applicationContext
+    private val resumePrefs = appContext.getSharedPreferences("playback_resume", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _controller = MutableStateFlow<MediaController?>(null)
     val controller: StateFlow<MediaController?> = _controller.asStateFlow()
@@ -67,6 +68,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun setQueue(tracks: List<Track>) {
         val player = _controller.value ?: return
         val currentUri = player.currentMediaItem?.mediaId
+        val savedUri = resumePrefs.getString(KEY_MEDIA_ID, null)
         val items = tracks.filter(Track::isAvailable).map { track ->
             MediaItem.Builder()
                 .setMediaId(track.uri)
@@ -94,10 +96,13 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             }
             return
         }
-        val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }
-        val restorePosition = if (restoreIndex >= 0) player.currentPosition else 0L
+        val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }.takeIf { it >= 0 }
+            ?: items.indexOfFirst { it.mediaId == savedUri }
+        val restorePosition = if (currentUri != null) player.currentPosition else resumePrefs.getLong(KEY_POSITION, 0L)
         player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
+        player.repeatMode = resumePrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         player.prepare()
+        if (resumePrefs.getBoolean(KEY_PLAYING, false)) player.play()
     }
 
     fun playTrack(track: Track, queue: List<Track>) {
@@ -115,6 +120,17 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun seekTo(positionMs: Long) = _controller.value?.seekTo(positionMs) ?: Unit
     fun previous() = _controller.value?.seekToPreviousMediaItem() ?: Unit
     fun next() = _controller.value?.seekToNextMediaItem() ?: Unit
+    fun playNext(track: Track) {
+        val player = _controller.value ?: return
+        val source = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == track.uri } ?: return
+        val current = player.currentMediaItemIndex
+        if (source != current && current >= 0) player.moveMediaItem(source, (current + 1).coerceAtMost(player.mediaItemCount - 1))
+    }
+    fun addToQueue(track: Track) {
+        val player = _controller.value ?: return
+        if ((0 until player.mediaItemCount).any { player.getMediaItemAt(it).mediaId == track.uri }) return
+        player.addMediaItem(mediaItem(track))
+    }
     fun cycleRepeatMode() {
         _controller.value?.let { player ->
             player.repeatMode = when (player.repeatMode) {
@@ -143,6 +159,14 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     private fun publish(player: Player) {
+        player.currentMediaItem?.mediaId?.let { mediaId ->
+            resumePrefs.edit()
+                .putString(KEY_MEDIA_ID, mediaId)
+                .putLong(KEY_POSITION, player.currentPosition.coerceAtLeast(0L))
+                .putBoolean(KEY_PLAYING, player.isPlaying)
+                .putInt(KEY_REPEAT, player.repeatMode)
+                .apply()
+        }
         _state.value = PlaybackState(
             isConnected = true,
             isPlaying = player.isPlaying,
@@ -170,5 +194,19 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         _controller.value = null
         _state.value = _state.value.copy(isConnected = false)
+    }
+
+    private fun mediaItem(track: Track): MediaItem = MediaItem.Builder()
+        .setMediaId(track.uri)
+        .setUri(Uri.parse(track.uri))
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).apply {
+            track.artwork?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+        }.build()).build()
+
+    private companion object {
+        const val KEY_MEDIA_ID = "media_id"
+        const val KEY_POSITION = "position_ms"
+        const val KEY_PLAYING = "playing"
+        const val KEY_REPEAT = "repeat_mode"
     }
 }
