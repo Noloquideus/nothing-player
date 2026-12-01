@@ -42,9 +42,9 @@ object EmbeddedYtDlp {
         try {
             val info = YoutubeDL.getInstance().getInfo(url)
             if (isLive(info)) throw DownloadFailure.Live()
-            val expected = listOf("filesize", "filesizeApprox", "filesize_approx").asSequence().mapNotNull { name ->
-                info.javaClass.methods.firstOrNull { it.name.equals("get${name.replaceFirstChar { it.uppercaseChar() }}") }?.invoke(info) as? Number
-            }.firstOrNull()?.toLong()
+            val expected = sequenceOf("getFileSize", "getFileSizeApproximate").mapNotNull { name ->
+                info.javaClass.methods.firstOrNull { it.name == name }?.invoke(info) as? Number
+            }.firstOrNull()?.toLong()?.takeIf { it > 0 }
             checkCapacity(context, expected)
             EmbeddedTrackMetadata(info.title.orEmpty().ifBlank { "Unknown track" }, info.uploader.orEmpty().ifBlank { "Unknown artist" }, info.duration.toLong().coerceAtLeast(0) * 1000, info.thumbnail.orEmpty().toHttpUrlOrNull())
         } catch (error: DownloadFailure) { throw error
@@ -79,7 +79,8 @@ object EmbeddedYtDlp {
     }
 
     fun cancel(processId: String) = YoutubeDL.getInstance().destroyProcessById(processId)
-    private fun isLive(info: Any): Boolean = info.javaClass.methods.any { (it.name == "isLive" || it.name == "isLiveContent") && it.invoke(info) == true }
+    private fun isLive(info: Any): Boolean = info.javaClass.methods.any { (it.name == "isLive" || it.name == "isLiveContent") && it.invoke(info) == true } ||
+        (info.javaClass.methods.firstOrNull { it.name == "getDuration" }?.invoke(info) as? Number)?.toLong() == 0L
     private fun checkCapacity(context: Context, expectedBytes: Long?) {
         if (expectedBytes != null && expectedBytes > MAX_INPUT_BYTES) throw DownloadFailure.Storage()
         val available = android.os.StatFs(context.filesDir.absolutePath).availableBytes

@@ -51,15 +51,14 @@ class DownloadTrackWorker(
 
             val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
             val finalFile = File(musicDir, "${videoId.value}.mp3")
-            val metadata = EmbeddedYtDlp.metadata(applicationContext, normalizedUrl)
-            title = metadata.title
             if (finalFile.isFile) {
                 validateMp3(finalFile)
-                val artwork = repository.normalizeArtwork(downloader.downloadArtwork(metadata.thumbnailUrl))
-                publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-                importAtomically(finalFile, normalizedUrl, metadata.title, metadata.artist, artwork)
-                return success(title, normalizedUrl, "Recovered and added to your library")
+                publish(DownloadStage.IMPORTING, title = videoId.value, normalizedUrl = normalizedUrl)
+                importAtomically(finalFile, normalizedUrl, videoId.value, "Unknown artist", null)
+                return success(videoId.value, normalizedUrl, "Recovered and added to your library")
             }
+            val metadata = EmbeddedYtDlp.metadata(applicationContext, normalizedUrl)
+            title = metadata.title
 
             publish(DownloadStage.DOWNLOADING, 0, title, normalizedUrl)
             val embedded = EmbeddedYtDlp.download(
