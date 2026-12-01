@@ -5,6 +5,8 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 ## MVP features
 
 - Import multiple MP3 files through Android's system document picker.
+- Download audio from an ordinary public YouTube video and convert it locally to MP3.
+- Edit a track's title, artist, artwork crop, and lyrics.
 - Persist file access and track metadata between launches.
 - Background playback through Media3 with play, pause, seek, previous, and next controls.
 - Four hardware Glyph effects: Beat, Bass, Wave, and Spectrum.
@@ -18,14 +20,15 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 - Android 16 / API 36; application minimum SDK is 33 because the official vendor AAR declares API 33.
 - Nothing system build `20250801` or newer for direct `setAppMatrixFrame` support.
 - JDK 17 and Android SDK Platform 36 with Build Tools 36.0.0.
-- PowerShell for the deterministic vendor SDK download script.
+- PowerShell for the deterministic vendor download scripts.
 
 ## Build
 
-The proprietary Glyph Matrix AAR is intentionally not committed. The script downloads the exact official artifact pinned to commit `999b1143a6bff0dd79db11d21b92c15c56a346b1` and verifies SHA-256 before placing it in `app/libs`.
+The proprietary Glyph Matrix AAR and the LGPL LAME sources are intentionally not committed. The scripts download exact upstream artifacts and verify SHA-256 before building.
 
 ```powershell
 .\scripts\download-glyph-sdk.ps1
+.\scripts\download-lame.ps1
 .\gradlew.bat :app:lintDebug :app:assembleDebug
 ```
 
@@ -48,11 +51,20 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 ## How to use
 
-1. Open Library and tap the red plus button.
-2. Select one or more MP3 files and allow persisted access.
-3. Start a track and grant microphone/audio-recording permission when prompted. The permission is required by Android's `Visualizer`; the app does not record or store microphone audio.
-4. Open Glyph Studio, select an effect, and adjust intensity.
-5. Keep the application visible while using the physical Glyph Matrix.
+1. Open Library and tap the red plus button to select local MP3 files.
+2. To download permitted audio, tap the link button, paste a regular `youtube.com/watch` or `youtu.be` link, and tap **Download MP3**.
+3. Use a track's three-dot menu to edit its title, artist, artwork crop, or lyrics.
+4. Start a track and grant microphone/audio-recording permission when prompted. The permission is required by Android's `Visualizer`; the app does not record or store microphone audio.
+5. Open Glyph Studio, select an effect, and adjust intensity.
+6. Keep the application visible while using the physical Glyph Matrix.
+
+## Audio-download scope
+
+Use the downloader only for audio you own or have permission to download. Version 0.2 supports ordinary public, non-live YouTube videos without login. Age-restricted, private, members-only, paid, live, DRM-protected, or otherwise access-controlled content is intentionally unsupported. The app does not accept cookies, credentials, or account sessions and does not attempt to bypass restrictions.
+
+The extractor is original Kotlin code that reads YouTube's public player response. It does not embed or invoke `yt-dlp`, `youtube-dl`, FFmpeg, QuickJS, or a browser engine. YouTube can change that response at any time, so extraction may require an app update.
+
+Downloaded MP3 files are kept in app-owned private storage and are removed by Android when the app is uninstalled. Removing a downloaded track from the library also removes its app-owned MP3. Files imported through the system picker remain owned by the user and are never deleted by the app.
 
 ## Platform limitations
 
@@ -63,7 +75,7 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 ## Privacy
 
-Nothing Player has no network permission, account, analytics, or cloud backend. Imported tracks stay on the device. It requests access only to files explicitly selected through Android's document picker.
+Nothing Player has no account, analytics, or cloud backend. Network access is used only when the user explicitly downloads audio from a pasted public link. Extraction and MP3 conversion run on the device; cookies and credentials are neither requested nor stored. Imported and downloaded tracks stay on the device.
 
 ## Vendor SDK
 
@@ -72,3 +84,5 @@ The Glyph Matrix SDK is owned and distributed by Nothing. Review the upstream te
 ## License
 
 Application source code is available under the MIT License. Nothing's vendor SDK is not covered by this repository's license.
+
+LAME is used as an independently built shared native library under the GNU LGPL. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for source, license, and relinking instructions. Nothing's vendor SDK remains subject to Nothing's separate terms.

@@ -13,8 +13,8 @@ android {
         applicationId = "dev.noloquideus.nothingplayer"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -45,7 +45,17 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/third-party-assets").get().asFile)
 }
+
+val packageLameLicense by tasks.registering(Copy::class) {
+    from("src/main/cpp/vendor/lame/COPYING")
+    into(layout.buildDirectory.dir("generated/third-party-assets"))
+    rename { "LAME-LGPL.txt" }
+}
+
+tasks.named("preBuild").configure { dependsOn(packageLameLicense) }
 
 dependencies {
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))

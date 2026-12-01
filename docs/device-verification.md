@@ -8,6 +8,7 @@ Use this checklist on a physical Nothing Phone (4a) Pro running system build `20
 - [ ] Run `adb shell settings put global nt_glyph_interface_debug_enable 1`.
 - [ ] Install `app/build/outputs/apk/debug/app-debug.apk`.
 - [ ] Confirm Nothing OS shows the Glyph SDK activation notification.
+- [ ] Install version 0.1 first, import a track, then run `adb install -r` with version 0.2 and confirm the Room migration preserves it.
 
 ## Library and persistence
 
@@ -17,6 +18,9 @@ Use this checklist on a physical Nothing Phone (4a) Pro running system build `20
 - [ ] Confirm missing tags fall back to filename and “Unknown artist”.
 - [ ] Restart the app and confirm the imported library remains available.
 - [ ] Revoke or remove one selected document and confirm other tracks remain usable while the missing file is marked unavailable.
+- [ ] Edit title, artist, lyrics, and artwork; exercise crop, pan, zoom, rotation, and reset.
+- [ ] Restart the app and confirm every edit persists without changing playback position.
+- [ ] Remove a downloaded track and confirm its app-owned MP3 disappears; confirm a picker-imported source file remains untouched.
 
 ## Playback
 
@@ -24,6 +28,23 @@ Use this checklist on a physical Nothing Phone (4a) Pro running system build `20
 - [ ] Verify play/pause, seeking, previous, and next.
 - [ ] Background the app and confirm audio continues with a media notification.
 - [ ] Return to the app and confirm position/current-track state catches up.
+- [ ] Switch between Lyrics and Glyph modes while playing and confirm both render without restarting the track.
+
+## Authorized public-video download
+
+Use only a public test video whose audio you own or are authorized to download.
+
+- [ ] Paste an invalid or unsupported URL and confirm the submit action remains disabled with a clear message.
+- [ ] Download an authorized ordinary public video and observe Preparing, Downloading, Converting, and Importing stages.
+- [ ] Grant notification permission and confirm the foreground progress notification and Cancel action work while the app is backgrounded.
+- [ ] Confirm the resulting MP3 appears once in Library with title, artist, thumbnail, and playable duration.
+- [ ] Download the same URL again and confirm it is not duplicated.
+- [ ] Cancel a second download during transfer; confirm no partial row or playable partial MP3 remains, then retry successfully.
+- [ ] Disable the network during extraction/download and confirm a safe network failure with a retry action.
+- [ ] Try an unavailable/private/age-restricted/live link and confirm it is rejected without asking for account credentials.
+- [ ] Exercise low-storage behavior and confirm it fails before conversion without corrupting existing tracks.
+- [ ] Kill and relaunch the app during queued/running work; confirm WorkManager restores a coherent state and cleanup occurs.
+- [ ] Uninstall the app and confirm its private downloaded MP3 files are removed by Android.
 
 ## Glyph Matrix
 
