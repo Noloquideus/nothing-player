@@ -80,7 +80,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
-    val metadataSearchOpen by viewModel.metadataSearchOpen.collectAsStateWithLifecycle()
+    val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
     val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
     val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
@@ -112,15 +112,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = viewModel::openDownload) {
-                    Icon(Icons.Default.Link, "Download from YouTube", modifier = Modifier.size(28.dp))
-                }
-                IconButton(onClick = viewModel::openMetadataSearch) {
-                    Icon(Icons.Default.Search, "Find song metadata", modifier = Modifier.size(26.dp))
-                }
                 Spacer(Modifier.width(6.dp))
                 IconButton(
-                    onClick = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                    onClick = viewModel::openCreateSong,
                     modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
                 ) { Icon(Icons.Default.Add, "Import MP3 files", modifier = Modifier.size(30.dp)) }
             }
@@ -136,7 +130,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             )
             Spacer(Modifier.height(12.dp))
             if (allTracks.isEmpty()) {
-                EmptyLibrary(onImport = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) })
+                EmptyLibrary(onImport = viewModel::openCreateSong)
             } else {
                 LazyColumn(
                     state = listState,
@@ -208,13 +202,21 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onRetry = viewModel::retryDownload,
         )
     }
-    if (metadataSearchOpen) {
-        MetadataSearchSheet(
+    if (createSongOpen) {
+        CreateSongSheet(
             results = metadataResults,
             searching = metadataSearching,
             onSearch = viewModel::searchMetadata,
-            onSave = viewModel::saveMetadata,
-            onDismiss = viewModel::closeMetadataSearch,
+            onSaveMetadata = viewModel::saveMetadata,
+            onPickMp3 = {
+                viewModel.closeCreateSong()
+                importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*"))
+            },
+            onYouTube = { url ->
+                viewModel.closeCreateSong()
+                viewModel.startDownload(url)
+            },
+            onDismiss = viewModel::closeCreateSong,
         )
     }
 }

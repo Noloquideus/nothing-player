@@ -37,6 +37,8 @@ class LibraryViewModel(
     val metadataResults = _metadataResults.asStateFlow()
     private val _metadataSearching = MutableStateFlow(false)
     val metadataSearching = _metadataSearching.asStateFlow()
+    private val _createSongOpen = MutableStateFlow(false)
+    val createSongOpen = _createSongOpen.asStateFlow()
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
@@ -54,6 +56,8 @@ class LibraryViewModel(
         _metadataResults.value = emptyList()
         _metadataSearchOpen.value = true
     }
+    fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
+    fun closeCreateSong() { _createSongOpen.value = false }
     fun closeMetadataSearch() { _metadataSearchOpen.value = false }
     fun searchMetadata(value: String) {
         if (value.isBlank()) return
@@ -69,6 +73,7 @@ class LibraryViewModel(
         scope.launch {
             repository.saveMetadata(result)
             _metadataSearchOpen.value = false
+            _createSongOpen.value = false
             _message.value = "Saved cover and lyrics. Attach an MP3 from the library later."
         }
     }
