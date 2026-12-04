@@ -27,6 +27,39 @@ class TrackRepository(
     private val lyricsLookup = GeniusLyricsRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
 
+    suspend fun searchMetadata(query: String): List<MetadataResult> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        lyricsLookup.search(query).map { candidate ->
+            MetadataResult(
+                title = candidate.title,
+                artist = candidate.artist.ifBlank { "Unknown artist" },
+                lyrics = runCatching { lyricsLookup.fetch(candidate) }.getOrNull().orEmpty(),
+                artwork = normalizeArtwork(artworkLookup.find(candidate.artist, candidate.title)),
+            )
+        }
+    }
+
+    suspend fun saveMetadata(result: MetadataResult): Track = withContext(Dispatchers.IO) {
+        val key = hashText("${result.artist.lowercase()}|${result.title.lowercase()}")
+        val uri = "nothingplayer://metadata/$key"
+        dao.getByUri(uri)?.let { return@withContext it.asExternalModel() }
+        val row = TrackEntity(
+            uri = uri,
+            title = result.title,
+            artist = result.artist,
+            durationMs = 0L,
+            artwork = result.artwork,
+            isAvailable = false,
+            importedAt = System.currentTimeMillis(),
+            lyrics = result.lyrics,
+            sourceUrl = "metadata:$key",
+            sortOrder = System.currentTimeMillis(),
+            artistId = ensureArtist(result.artist),
+        )
+        dao.upsert(row)
+        row.asExternalModel()
+    }
+
     suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
         var imported = 0
         val errors = mutableListOf<String>()
@@ -219,6 +252,8 @@ class TrackRepository(
 
     private fun hashFile(file: File): String? = runCatching { file.inputStream().use(::hashStream) }.getOrNull()
 
+    private fun hashText(value: String): String = hashStream(value.byteInputStream())
+
     private fun hashStream(input: java.io.InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(64 * 1024)
@@ -262,6 +297,12 @@ class TrackRepository(
 }
 
 data class ImportResult(val imported: Int, val errors: List<String>)
+data class MetadataResult(
+    val title: String,
+    val artist: String,
+    val lyrics: String,
+    val artwork: ByteArray?,
+)
 private data class ImportedMetadata(
     val title: String,
     val artist: String,

@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.MetadataResult
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.model.Track
@@ -30,6 +31,12 @@ class LibraryViewModel(
     private val dismissedDownload = MutableStateFlow<java.util.UUID?>(null)
     private val _downloadSheetOpen = MutableStateFlow(false)
     val downloadSheetOpen = _downloadSheetOpen.asStateFlow()
+    private val _metadataSearchOpen = MutableStateFlow(false)
+    val metadataSearchOpen = _metadataSearchOpen.asStateFlow()
+    private val _metadataResults = MutableStateFlow<List<MetadataResult>>(emptyList())
+    val metadataResults = _metadataResults.asStateFlow()
+    private val _metadataSearching = MutableStateFlow(false)
+    val metadataSearching = _metadataSearching.asStateFlow()
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
@@ -42,6 +49,29 @@ class LibraryViewModel(
     val playbackState = playback.state
 
     fun setSearchQuery(value: String) { query.value = value }
+
+    fun openMetadataSearch() {
+        _metadataResults.value = emptyList()
+        _metadataSearchOpen.value = true
+    }
+    fun closeMetadataSearch() { _metadataSearchOpen.value = false }
+    fun searchMetadata(value: String) {
+        if (value.isBlank()) return
+        scope.launch {
+            _metadataSearching.value = true
+            _metadataResults.value = runCatching { repository.searchMetadata(value.trim()) }
+                .onFailure { _message.value = it.message ?: "Metadata search failed" }
+                .getOrDefault(emptyList())
+            _metadataSearching.value = false
+        }
+    }
+    fun saveMetadata(result: MetadataResult) {
+        scope.launch {
+            repository.saveMetadata(result)
+            _metadataSearchOpen.value = false
+            _message.value = "Saved cover and lyrics. Attach an MP3 from the library later."
+        }
+    }
 
     fun import(uris: List<Uri>) {
         scope.launch {

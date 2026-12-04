@@ -80,6 +80,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
+    val metadataSearchOpen by viewModel.metadataSearchOpen.collectAsStateWithLifecycle()
+    val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
+    val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -105,6 +108,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 }
                 IconButton(onClick = viewModel::openDownload) {
                     Icon(Icons.Default.Link, "Download from YouTube", modifier = Modifier.size(28.dp))
+                }
+                IconButton(onClick = viewModel::openMetadataSearch) {
+                    Icon(Icons.Default.Search, "Find song metadata", modifier = Modifier.size(26.dp))
                 }
                 Spacer(Modifier.width(6.dp))
                 IconButton(
@@ -189,6 +195,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             },
             onCancel = viewModel::cancelDownload,
             onRetry = viewModel::retryDownload,
+        )
+    }
+    if (metadataSearchOpen) {
+        MetadataSearchSheet(
+            results = metadataResults,
+            searching = metadataSearching,
+            onSearch = viewModel::searchMetadata,
+            onSave = viewModel::saveMetadata,
+            onDismiss = viewModel::closeMetadataSearch,
         )
     }
 }
