@@ -90,6 +90,12 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
+    var pendingAttach by remember { mutableStateOf<Track?>(null) }
+    val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val track = pendingAttach
+        pendingAttach = null
+        if (uri != null && track != null) viewModel.attachAudio(track, uri)
+    }
     LaunchedEffect(message) {
         message?.let { snackbars.showSnackbar(it); viewModel.clearMessage() }
     }
@@ -147,6 +153,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             onEdit = { viewModel.beginEdit(track) },
                             onPlayNext = { viewModel.playNext(track) },
                             onAddToQueue = { viewModel.addToQueue(track) },
+                            onAttach = { pendingAttach = track; attachLauncher.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
                             isDragging = draggingUri == track.uri,
                             dragOffset = if (draggingUri == track.uri) dragOffset else 0f,
                             onDragStart = { draggingUri = track.uri; dragOffset = 0f },
@@ -231,6 +238,7 @@ private fun TrackRow(
     onEdit: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onAttach: () -> Unit,
     isDragging: Boolean,
     dragOffset: Float,
     onDragStart: () -> Unit,
@@ -294,6 +302,7 @@ private fun TrackRow(
                 }
             }
         } else {
+            IconButton(onClick = onAttach) { Icon(Icons.Default.Link, "Attach MP3") }
             IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Remove unavailable track") }
         }
     }

@@ -60,6 +60,34 @@ class TrackRepository(
         row.asExternalModel()
     }
 
+    suspend fun attachAudio(metadataUri: String, audioUri: Uri): Track? = withContext(Dispatchers.IO) {
+        val placeholder = dao.getByUri(metadataUri) ?: return@withContext null
+        context.contentResolver.takePersistableUriPermission(audioUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val metadata = readMetadata(audioUri)
+        val hash = hashUri(audioUri)
+        hash?.let { existing ->
+            dao.findByAudioHash(existing)?.takeUnless { it.uri == metadataUri }?.let {
+                return@withContext it.asExternalModel()
+            }
+        }
+        dao.deleteByUri(metadataUri)
+        val row = TrackEntity(
+            uri = audioUri.toString(),
+            title = placeholder.title,
+            artist = placeholder.artist,
+            durationMs = metadata.durationMs,
+            artwork = placeholder.artwork ?: metadata.artwork,
+            isAvailable = true,
+            importedAt = placeholder.importedAt,
+            lyrics = placeholder.lyrics,
+            sortOrder = placeholder.sortOrder,
+            artistId = placeholder.artistId ?: ensureArtist(placeholder.artist),
+            audioHash = hash,
+        )
+        dao.upsert(row)
+        row.asExternalModel()
+    }
+
     suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
         var imported = 0
         val errors = mutableListOf<String>()

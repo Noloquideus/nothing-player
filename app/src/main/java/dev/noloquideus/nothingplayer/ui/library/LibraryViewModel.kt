@@ -90,6 +90,14 @@ class LibraryViewModel(
         playback.removeMediaItem(track.uri)
         scope.launch { repository.remove(track.uri) }
     }
+    fun attachAudio(track: Track, uri: Uri) {
+        scope.launch {
+            val attached = runCatching { repository.attachAudio(track.uri, uri) }
+                .onFailure { _message.value = it.message ?: "Could not attach MP3" }
+                .getOrNull()
+            if (attached != null) _message.value = "MP3 attached to ${attached.title}"
+        }
+    }
     fun moveUp(track: Track) = scope.launch { repository.move(track.uri, -1) }
     fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
     fun beginEdit(track: Track) { _editingTrack.value = track }
