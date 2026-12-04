@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,7 @@ import kotlinx.coroutines.launch
 fun TrackEditorSheet(
     track: Track,
     onDismiss: () -> Unit,
+    onReplaceAudio: (Uri) -> Unit,
     onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
@@ -74,6 +76,9 @@ fun TrackEditorSheet(
     val genius = remember { GeniusLyricsRepository() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) cropUri = uri
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onReplaceAudio(uri)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -106,6 +111,13 @@ fun TrackEditorSheet(
                 )
             }
             Text("Tap artwork to crop or replace", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(
+                onClick = { audioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.AudioFile, null)
+                Text(if (track.isAvailable) "REPLACE MP3 FILE" else "ATTACH MP3 FILE")
+            }
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(

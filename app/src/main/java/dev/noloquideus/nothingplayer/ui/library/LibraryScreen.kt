@@ -190,6 +190,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         TrackEditorSheet(
             track = track,
             onDismiss = viewModel::cancelEdit,
+            onReplaceAudio = { uri ->
+                viewModel.attachAudio(track, uri)
+                viewModel.cancelEdit()
+            },
             onSave = viewModel::saveEdits,
         )
     }
