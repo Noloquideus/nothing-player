@@ -98,6 +98,20 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
         Slider(value = settings.intensity, onValueChange = viewModel::setIntensity, valueRange = 0f..1f)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                Text("Battery saver", style = MaterialTheme.typography.titleMedium)
+                Text("Reduce Glyph brightness in Android power-save mode", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = settings.batterySaver, onCheckedChange = viewModel::setBatterySaver)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Night brightness", style = MaterialTheme.typography.titleMedium)
+                Text("Automatically dim Glyph from 23:00 to 07:00", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = settings.nightMode, onCheckedChange = viewModel::setNightMode)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("Glyph enabled", style = MaterialTheme.typography.titleLarge)
                 Text(
                     analysisLabel(analysisStatus, hasAudioPermission),

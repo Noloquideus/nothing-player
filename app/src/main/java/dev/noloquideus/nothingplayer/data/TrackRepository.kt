@@ -9,17 +9,22 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackSource
+import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 
 class TrackRepository(
     private val context: Context,
     private val dao: TrackDao = AppDatabase.get(context).trackDao(),
 ) {
+    private val artistDao = AppDatabase.get(context).artistDao()
+    private val artworkLookup = ArtworkLookup()
+    private val lyricsLookup = GeniusLyricsRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
 
     suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
@@ -32,6 +37,14 @@ class TrackRepository(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
                 val metadata = readMetadata(uri)
+                val artistId = ensureArtist(metadata.artist)
+                val artwork = metadata.artwork ?: normalizeArtwork(artworkLookup.find(metadata.artist, metadata.title))
+                val lyrics = lookupLyrics(metadata.artist, metadata.title)
+                val hash = hashUri(uri)
+                if (hash != null && dao.findByAudioHash(hash)?.uri?.let { it != uri.toString() } == true) {
+                    errors += "Duplicate track: ${metadata.title}"
+                    return@forEachIndexed
+                }
                 val existing = dao.getByUri(uri.toString())
                 if (existing == null) {
                     dao.upsert(TrackEntity(
@@ -39,13 +52,17 @@ class TrackRepository(
                         title = metadata.title,
                         artist = metadata.artist,
                         durationMs = metadata.durationMs,
-                        artwork = metadata.artwork,
+                        artwork = artwork,
+                        lyrics = lyrics.orEmpty(),
                         isAvailable = true,
                         importedAt = System.currentTimeMillis() + index,
                         sortOrder = System.currentTimeMillis() + index,
+                        artistId = artistId,
+                        audioHash = hash,
                     ))
                 } else {
                     dao.refreshImportedFile(existing.uri, metadata.durationMs)
+                    hash?.let { dao.updateAudioHash(existing.uri, it) }
                 }
                 imported++
             }.onFailure { error -> errors += (error.message ?: uri.toString()) }
@@ -85,10 +102,20 @@ class TrackRepository(
         artwork: ByteArray?,
     ) = withContext(Dispatchers.IO) {
         dao.updateMetadata(uri, title, artist, lyrics, artwork)
+        dao.updateArtist(uri, artist, ensureArtist(artist))
     }
 
     suspend fun updateLyrics(uri: String, lyrics: String) = withContext(Dispatchers.IO) {
         dao.updateLyrics(uri, lyrics)
+    }
+
+    suspend fun updateArtist(uri: String, artist: String) = withContext(Dispatchers.IO) {
+        val clean = artist.trim().ifBlank { "Unknown artist" }
+        dao.updateArtist(uri, clean, ensureArtist(clean))
+    }
+
+    suspend fun updateGlyphOverride(uri: String, mode: String?, intensity: Float?, enabled: Boolean?) = withContext(Dispatchers.IO) {
+        dao.updateGlyphOverride(uri, mode, intensity, enabled)
     }
 
     suspend fun move(uri: String, direction: Int) = withContext(Dispatchers.IO) {
@@ -124,18 +151,30 @@ class TrackRepository(
         }
         val uri = Uri.fromFile(file)
         val metadata = readMetadata(uri)
+        val cleanTitle = title.trim().ifBlank { metadata.title }
+        val cleanArtist = artist.trim().ifBlank { "Unknown artist" }
+        val audioHash = hashFile(file)
+        audioHash?.let { hash ->
+            dao.findByAudioHash(hash)?.let { duplicate ->
+                if (duplicate.uri != uri.toString()) return@withContext duplicate.asExternalModel()
+            }
+        }
+        val lyrics = lookupLyrics(cleanArtist, cleanTitle)
         val row = TrackEntity(
             uri = uri.toString(),
-            title = title.trim().ifBlank { metadata.title },
-            artist = artist.trim().ifBlank { "Unknown artist" },
+            title = cleanTitle,
+            artist = cleanArtist,
             durationMs = metadata.durationMs,
-            artwork = artwork ?: metadata.artwork,
+            artwork = artwork ?: metadata.artwork ?: normalizeArtwork(artworkLookup.find(artist, title)),
+            lyrics = lyrics.orEmpty(),
             isAvailable = true,
             importedAt = System.currentTimeMillis(),
             sourceType = TrackSource.YOUTUBE.name,
             sourceUrl = sourceUrl,
             localFilePath = file.absolutePath,
             sortOrder = System.currentTimeMillis(),
+            artistId = ensureArtist(cleanArtist),
+            audioHash = audioHash,
         )
         dao.upsert(row)
         row.asExternalModel()
@@ -159,6 +198,32 @@ class TrackRepository(
         } finally {
             retriever.release()
         }
+    }
+
+    private suspend fun ensureArtist(name: String): Long? {
+        val clean = name.trim().ifBlank { return null }
+        val normalized = clean.lowercase()
+        return artistDao.findByNormalized(normalized)?.id
+            ?: artistDao.insert(ArtistEntity(name = clean, normalizedName = normalized)).takeIf { it > 0 }
+            ?: artistDao.findByNormalized(normalized)?.id
+    }
+
+    private suspend fun lookupLyrics(artist: String, title: String): String? = runCatching {
+        val candidate = lyricsLookup.search("$artist $title").firstOrNull() ?: return@runCatching null
+        lyricsLookup.fetch(candidate)
+    }.getOrNull()?.takeIf(String::isNotBlank)
+
+    private fun hashUri(uri: Uri): String? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use(::hashStream)
+    }.getOrNull()
+
+    private fun hashFile(file: File): String? = runCatching { file.inputStream().use(::hashStream) }.getOrNull()
+
+    private fun hashStream(input: java.io.InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read) }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun createArtworkThumbnail(raw: ByteArray?): ByteArray? {

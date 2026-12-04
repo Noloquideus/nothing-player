@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +49,7 @@ import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.lyrics.GeniusCandidate
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,12 +57,15 @@ import kotlinx.coroutines.launch
 fun TrackEditorSheet(
     track: Track,
     onDismiss: () -> Unit,
-    onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?) -> Unit,
+    onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
     var artist by remember(track.uri) { mutableStateOf(track.artist) }
     var lyrics by remember(track.uri) { mutableStateOf(track.lyrics) }
     var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
+    var glyphMode by remember(track.uri) { mutableStateOf(track.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() }) }
+    var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
+    var glyphEnabled by remember(track.uri) { mutableStateOf(track.glyphEnabled ?: true) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     var candidates by remember { mutableStateOf<List<GeniusCandidate>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(false) }
@@ -121,9 +129,20 @@ fun TrackEditorSheet(
                 enabled = !lyricsLoading && title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS ONLINE") }
+            Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlyphMode.entries.forEach { mode ->
+                    FilterChip(selected = glyphMode == mode, onClick = { glyphMode = if (glyphMode == mode) null else mode }, label = { Text(mode.name) })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Enabled", modifier = Modifier.weight(1f))
+                Switch(checked = glyphEnabled, onCheckedChange = { glyphEnabled = it })
+            }
+            Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL") }
-                Button(onClick = { onSave(title, artist, lyrics, artwork) }, enabled = title.isNotBlank()) { Text("SAVE") }
+                Button(onClick = { onSave(title, artist, lyrics, artwork, glyphMode?.name, glyphIntensity, glyphEnabled) }, enabled = title.isNotBlank()) { Text("SAVE") }
             }
         }
     }

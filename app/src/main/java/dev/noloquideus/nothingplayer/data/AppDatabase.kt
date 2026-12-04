@@ -7,9 +7,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TrackEntity::class], version = 3, exportSchema = false)
+@Database(entities = [TrackEntity::class, ArtistEntity::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
+    abstract fun artistDao(): ArtistDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -19,7 +20,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -34,6 +35,19 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE tracks SET sortOrder = importedAt")
+            }
+        }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS artists (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, normalizedName TEXT NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_artists_normalizedName ON artists(normalizedName)")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN artistId INTEGER")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN audioHash TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN glyphMode TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN glyphIntensity REAL")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN glyphEnabled INTEGER")
+                db.execSQL("INSERT OR IGNORE INTO artists(name, normalizedName) SELECT artist, lower(trim(artist)) FROM tracks WHERE trim(artist) <> '' GROUP BY lower(trim(artist))")
+                db.execSQL("UPDATE tracks SET artistId = (SELECT id FROM artists WHERE normalizedName = lower(trim(tracks.artist))) WHERE trim(artist) <> ''")
             }
         }
     }

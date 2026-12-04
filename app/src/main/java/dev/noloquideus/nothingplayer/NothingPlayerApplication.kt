@@ -54,6 +54,7 @@ class NothingPlayerApplication : Application() {
         equalizerSettings = EqualizerSettingsRepository(this)
         equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
         glyphCoordinator = GlyphCoordinator(
+            context = this,
             scope = applicationScope,
             audioSessionId = playback.audioSessionId,
             isPlaying = playback.serviceIsPlaying,
@@ -69,6 +70,11 @@ class NothingPlayerApplication : Application() {
         combine(trackRepository.tracks, playback.controller) { tracks, controller -> tracks to controller }
             .collectIn(applicationScope) { (tracks, controller) ->
                 if (controller != null) playback.setQueue(tracks)
+            }
+        combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } }
+            .collectIn(applicationScope) { track ->
+                glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphEnabled)
+                if (track != null) glyphCoordinator.triggerTrackEvent()
             }
     }
 

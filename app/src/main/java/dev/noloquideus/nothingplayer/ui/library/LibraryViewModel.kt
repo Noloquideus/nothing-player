@@ -64,7 +64,7 @@ class LibraryViewModel(
     fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
     fun beginEdit(track: Track) { _editingTrack.value = track }
     fun cancelEdit() { _editingTrack.value = null }
-    fun saveEdits(title: String, artist: String, lyrics: String, artwork: ByteArray?) {
+    fun saveEdits(title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
         val track = _editingTrack.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
@@ -79,6 +79,7 @@ class LibraryViewModel(
                 lyrics = lyrics.trim(),
                 artwork = artwork,
             )
+            repository.updateGlyphOverride(track.uri, glyphMode, glyphIntensity, glyphEnabled)
             _editingTrack.value = null
             _message.value = "Track updated"
         }
