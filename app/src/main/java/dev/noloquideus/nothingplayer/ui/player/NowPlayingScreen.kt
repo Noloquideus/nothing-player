@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +55,7 @@ import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.lyrics.LrcParser
 
 @Composable
 fun NowPlayingScreen(
@@ -105,11 +108,25 @@ fun NowPlayingScreen(
                         }
                     }
                 } else {
-                    Text(
-                        current?.lyrics.orEmpty(),
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    val lrcLines = remember(current?.lyrics) { LrcParser.parse(current?.lyrics.orEmpty()) }
+                    if (lrcLines.isEmpty()) {
+                        Text(
+                            current?.lyrics.orEmpty(),
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    } else {
+                        val activeLine = LrcParser.lineAt(lrcLines, state.positionMs)
+                        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            itemsIndexed(lrcLines) { index, line ->
+                                Text(
+                                    line.text,
+                                    style = if (index == activeLine) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge,
+                                    color = if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {

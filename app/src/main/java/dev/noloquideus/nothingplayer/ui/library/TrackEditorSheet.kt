@@ -129,6 +129,25 @@ fun TrackEditorSheet(
             )
             TextButton(
                 onClick = {
+                    val lines = lyrics.lines().filter { it.isNotBlank() }
+                    if (lines.isNotEmpty()) {
+                        val step = if (track.durationMs > 0) track.durationMs / lines.size else 5_000L
+                        lyrics = lines.mapIndexed { index, line ->
+                            val totalSeconds = (index * step) / 1_000L
+                            "[%02d:%02d.00] %s".format(totalSeconds / 60, totalSeconds % 60, line.trim())
+                        }.joinToString("\n")
+                    }
+                },
+                enabled = lyrics.lines().any { it.isNotBlank() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("CREATE TIMED LRC FROM LINES") }
+            Text(
+                "You can fine-tune each [mm:ss.xx] timestamp manually. LRC syncs by line; word-level sync requires word timestamps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = {
                     lyricsLoading = true
                     lyricsError = null
                     scope.launch {
