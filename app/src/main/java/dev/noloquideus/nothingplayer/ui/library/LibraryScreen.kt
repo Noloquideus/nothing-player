@@ -230,10 +230,12 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     if (artistSheetOpen) {
         ArtistSheet(
             artists = artists,
+            tracks = allTracks,
             selectedId = selectedArtistId,
             onSelect = viewModel::selectArtist,
             onCreate = viewModel::createArtist,
             onDelete = viewModel::deleteArtist,
+            onAttachSong = viewModel::attachTrackToArtist,
             onDismiss = viewModel::closeArtists,
         )
     }

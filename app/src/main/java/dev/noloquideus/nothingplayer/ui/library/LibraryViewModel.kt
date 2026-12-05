@@ -74,6 +74,12 @@ class LibraryViewModel(
             _message.value = "Artist deleted; songs were kept"
         }
     }
+    fun attachTrackToArtist(track: Track, artistId: Long) {
+        scope.launch {
+            repository.attachTrackToArtist(track.uri, artistId)
+            _message.value = "Song attached to artist"
+        }
+    }
 
     fun openMetadataSearch() {
         _metadataResults.value = emptyList()

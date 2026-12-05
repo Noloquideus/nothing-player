@@ -40,6 +40,17 @@ class TrackRepository(
         artistDao.deleteById(id)
     }
 
+    suspend fun attachTrackToArtist(trackUri: String, artistId: Long) = withContext(Dispatchers.IO) {
+        val track = dao.getByUri(trackUri) ?: return@withContext
+        val artist = artistDao.findById(artistId) ?: return@withContext
+        val existing = artistParts(track.artist).map { it.lowercase() }
+        val display = if (existing.contains(artist.normalizedName)) track.artist
+        else if (track.artist.equals("Unknown artist", ignoreCase = true)) artist.name
+        else "${track.artist}, ${artist.name}"
+        dao.updateArtist(trackUri, display, track.artistId ?: artistId)
+        linkArtists(trackUri, display)
+    }
+
     suspend fun searchMetadata(query: String): List<MetadataResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         lyricsLookup.search(query).map { candidate ->
