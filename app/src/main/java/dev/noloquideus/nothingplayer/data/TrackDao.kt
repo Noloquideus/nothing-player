@@ -53,6 +53,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET artist = :artist, artistId = :artistId WHERE uri = :uri")
     suspend fun updateArtist(uri: String, artist: String, artistId: Long?)
 
+    @Query("UPDATE tracks SET artistId = NULL WHERE artistId = :artistId")
+    suspend fun clearPrimaryArtist(artistId: Long)
+
     @Query("UPDATE tracks SET glyphMode = :mode, glyphIntensity = :intensity, glyphEnabled = :enabled WHERE uri = :uri")
     suspend fun updateGlyphOverride(uri: String, mode: String?, intensity: Float?, enabled: Boolean?)
 

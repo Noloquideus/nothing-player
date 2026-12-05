@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 interface ArtistDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(artist: ArtistEntity): Long
+    @Query("DELETE FROM artists WHERE id = :id")
+    suspend fun deleteById(id: Long)
     @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<ArtistEntity>>
     @Query("SELECT * FROM artists WHERE normalizedName = :normalized LIMIT 1")

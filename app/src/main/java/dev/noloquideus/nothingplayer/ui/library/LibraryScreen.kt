@@ -233,6 +233,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             selectedId = selectedArtistId,
             onSelect = viewModel::selectArtist,
             onCreate = viewModel::createArtist,
+            onDelete = viewModel::deleteArtist,
             onDismiss = viewModel::closeArtists,
         )
     }

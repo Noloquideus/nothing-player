@@ -67,6 +67,13 @@ class LibraryViewModel(
             if (artist != null) _message.value = "Artist created: ${artist.name}"
         }
     }
+    fun deleteArtist(id: Long) {
+        scope.launch {
+            repository.deleteArtist(id)
+            if (_selectedArtistId.value == id) _selectedArtistId.value = null
+            _message.value = "Artist deleted; songs were kept"
+        }
+    }
 
     fun openMetadataSearch() {
         _metadataResults.value = emptyList()

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,6 +35,7 @@ fun ArtistSheet(
     selectedId: Long?,
     onSelect: (Long?) -> Unit,
     onCreate: (String) -> Unit,
+    onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
@@ -58,8 +60,11 @@ fun ArtistSheet(
             Button(onClick = { onSelect(null); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("ALL ARTISTS") }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(artists.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }, key = { it.id }) { artist ->
-                    Button(onClick = { onSelect(artist.id); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (selectedId == artist.id) "✓ ${artist.name}" else artist.name)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onSelect(artist.id); onDismiss() }, modifier = Modifier.weight(1f)) {
+                            Text(if (selectedId == artist.id) "✓ ${artist.name}" else artist.name)
+                        }
+                        IconButton(onClick = { onDelete(artist.id) }) { Icon(Icons.Default.Delete, "Delete artist") }
                     }
                 }
             }

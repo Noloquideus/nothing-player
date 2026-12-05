@@ -34,6 +34,12 @@ class TrackRepository(
         ensureArtist(clean)?.let { artistDao.findByNormalized(clean.lowercase()) }
     }
 
+    suspend fun deleteArtist(id: Long) = withContext(Dispatchers.IO) {
+        trackArtistDao.deleteForArtist(id)
+        dao.clearPrimaryArtist(id)
+        artistDao.deleteById(id)
+    }
+
     suspend fun searchMetadata(query: String): List<MetadataResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         lyricsLookup.search(query).map { candidate ->
