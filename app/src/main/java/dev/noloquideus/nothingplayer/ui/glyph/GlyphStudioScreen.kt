@@ -66,21 +66,21 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     ScreenChrome("GLYPH.", "LIGHT ENGINE / ${statusLabel(glyphStatus)}", onBack) {
     Column(Modifier.fillMaxWidth().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 360.dp), settings.intensity)
+        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 260.dp), settings.intensity)
         SectionCard {
         Text("VISUALIZATION", style = MaterialTheme.typography.labelLarge)
-        GlyphMode.entries.chunked(2).forEach { rowModes ->
+        GlyphMode.entries.chunked(3).forEach { rowModes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowModes.forEach { mode ->
                     Button(
                         onClick = { viewModel.setMode(mode) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (settings.mode == mode) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface,
-                            contentColor = if (settings.mode == mode) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                            containerColor = if (settings.mode == mode) NothingRed else MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
-                    ) { Text(mode.name) }
+                    ) { Text(mode.name.replace('_', ' '), style = MaterialTheme.typography.labelLarge) }
                 }
             }
             Spacer(Modifier.height(8.dp))

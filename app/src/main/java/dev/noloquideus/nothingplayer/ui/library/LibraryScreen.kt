@@ -91,6 +91,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
+    var selectedTab by remember { mutableStateOf("TRACKS") }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
@@ -106,37 +107,55 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("LIBRARY.", style = MaterialTheme.typography.displayLarge)
                     Text(
-                        "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL",
+                        "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL STORAGE",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                IconButton(onClick = viewModel::openArtists) {
-                    Icon(Icons.Default.People, "Artists", modifier = Modifier.size(26.dp))
-                }
                 Spacer(Modifier.width(2.dp))
                 IconButton(
                     onClick = viewModel::openCreateSong,
                     modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
                 ) { Icon(Icons.Default.Add, "Import MP3 files", modifier = Modifier.size(30.dp)) }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::setSearchQuery,
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                placeholder = { Text("Search music") },
+                placeholder = { Text("Search your music") },
                 singleLine = true,
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("TRACKS", "ARTISTS", "ALBUMS", "PLAYLISTS").forEach { tab ->
+                    val active = selectedTab == tab
+                    Text(
+                        tab,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.background)
+                            .clickable {
+                                selectedTab = tab
+                                if (tab == "ARTISTS") viewModel.openArtists()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("ALL TRACKS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("⇵  TITLE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (allTracks.isEmpty()) {
                 EmptyLibrary(onImport = viewModel::openCreateSong)
             } else {
@@ -278,7 +297,7 @@ private fun TrackRow(
         label = "track-drag-offset",
     )
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (isDragging || selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer { translationY = animatedOffset }
             .pointerInput(track.uri) {
@@ -289,7 +308,7 @@ private fun TrackRow(
                     onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
                 )
             }
-            .clickable(enabled = track.isAvailable, onClick = onClick).padding(8.dp),
+            .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackArtwork(track)

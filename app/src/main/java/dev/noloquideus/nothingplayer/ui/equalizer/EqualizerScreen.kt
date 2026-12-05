@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -22,6 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.components.SectionCard
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
@@ -49,6 +54,24 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 }
             }
         }
+        }
+        SectionCard {
+            Text("FREQUENCY RESPONSE", style = MaterialTheme.typography.labelLarge)
+            Canvas(Modifier.fillMaxWidth().height(132.dp)) {
+                val values = settings.gains
+                val step = if (values.size > 1) size.width / (values.size - 1) else size.width
+                val path = Path()
+                values.forEachIndexed { index, gain ->
+                    val x = index * step
+                    val y = size.height / 2f - gain * size.height * 0.34f
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawLine(Color(0xFF484848), androidx.compose.ui.geometry.Offset(0f, size.height / 2f), androidx.compose.ui.geometry.Offset(size.width, size.height / 2f), 1f)
+                drawPath(path, color = dev.noloquideus.nothingplayer.ui.theme.NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f, cap = StrokeCap.Round))
+                values.forEachIndexed { index, gain ->
+                    drawCircle(dev.noloquideus.nothingplayer.ui.theme.NothingRed, radius = 5f, center = androidx.compose.ui.geometry.Offset(index * step, size.height / 2f - gain * size.height * 0.34f))
+                }
+            }
         }
         SectionCard {
             Text("BANDS", style = MaterialTheme.typography.labelLarge)

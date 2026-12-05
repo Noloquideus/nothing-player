@@ -1,5 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,6 +83,7 @@ fun NowPlayingScreen(
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(true) }
+    var showArtwork by remember { mutableStateOf(false) }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(showLyrics, track?.uri) {
         if (showLyrics) viewModel.fetchLyricsIfMissing(track)
@@ -104,14 +110,19 @@ fun NowPlayingScreen(
         Text("GLYPH / ${glyphStatusText(glyphStatus)}", color = NothingRed, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            TextButton(onClick = { showLyrics = true }) {
-                Text("LYRICS", color = if (showLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { showArtwork = true; showLyrics = false }) {
+                Text("ARTWORK", color = if (showArtwork) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = { showLyrics = false }) {
-                Text("GLYPH", color = if (!showLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { showArtwork = false; showLyrics = true }) {
+                Text("LYRICS", color = if (showLyrics && !showArtwork) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { showArtwork = false; showLyrics = false }) {
+                Text("GLYPH", color = if (!showLyrics && !showArtwork) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (showLyrics) {
+        if (showArtwork) {
+            ArtworkCard(track)
+        } else if (showLyrics) {
             Column(
                 Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(18.dp))
                     .padding(18.dp),
@@ -217,4 +228,26 @@ private fun glyphStatusText(status: GlyphStatus): String = when (status) {
     GlyphStatus.UnsupportedDevice -> "UNSUPPORTED DEVICE"
     GlyphStatus.UpdateRequired -> "UPDATE REQUIRED"
     is GlyphStatus.Error -> status.message.uppercase()
+}
+
+@Composable
+private fun ArtworkCard(track: dev.noloquideus.nothingplayer.model.Track?) {
+    val bitmap = androidx.compose.runtime.remember(track?.uri, track?.artwork) {
+        track?.artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }
+    Box(
+        Modifier.fillMaxWidth().height(360.dp).background(NothingSurface, RoundedCornerShape(18.dp)).padding(18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap.asImageBitmap(),
+                contentDescription = "Album artwork",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
+            )
+        } else {
+            Text("NO ARTWORK", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
