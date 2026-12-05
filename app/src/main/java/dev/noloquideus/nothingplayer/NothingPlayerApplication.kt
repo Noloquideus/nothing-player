@@ -67,6 +67,7 @@ class NothingPlayerApplication : Application() {
         glyphViewModel = GlyphViewModel(glyphSettings, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.refreshAvailability() }
+        applicationScope.launch { trackRepository.refreshArtistLinks() }
         combine(trackRepository.tracks, playback.controller) { tracks, controller -> tracks to controller }
             .collectIn(applicationScope) { (tracks, controller) ->
                 if (controller != null) playback.setQueue(tracks)

@@ -23,6 +23,7 @@ class TrackRepository(
     private val dao: TrackDao = AppDatabase.get(context).trackDao(),
 ) {
     private val artistDao = AppDatabase.get(context).artistDao()
+    private val trackArtistDao = AppDatabase.get(context).trackArtistDao()
     private val artworkLookup = ArtworkLookup()
     private val lyricsLookup = GeniusLyricsRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
@@ -60,9 +61,10 @@ class TrackRepository(
             lyrics = result.lyrics,
             sourceUrl = "metadata:$key",
             sortOrder = System.currentTimeMillis(),
-            artistId = ensureArtist(result.artist),
+            artistId = ensureArtistIds(result.artist).firstOrNull(),
         )
         dao.upsert(row)
+        linkArtists(row.uri, result.artist)
         row.asExternalModel()
     }
 
@@ -87,10 +89,11 @@ class TrackRepository(
             importedAt = placeholder.importedAt,
             lyrics = placeholder.lyrics,
             sortOrder = placeholder.sortOrder,
-            artistId = placeholder.artistId ?: ensureArtist(placeholder.artist),
+            artistId = placeholder.artistId ?: ensureArtistIds(placeholder.artist).firstOrNull(),
             audioHash = hash,
         )
         dao.upsert(row)
+        linkArtists(row.uri, row.artist)
         row.asExternalModel()
     }
 
@@ -104,7 +107,7 @@ class TrackRepository(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
                 val metadata = readMetadata(uri)
-                val artistId = ensureArtist(metadata.artist)
+                val artistId = ensureArtistIds(metadata.artist).firstOrNull()
                 val artwork = metadata.artwork ?: normalizeArtwork(artworkLookup.find(metadata.artist, metadata.title))
                 val lyrics = lookupLyrics(metadata.artist, metadata.title)
                 val hash = hashUri(uri)
@@ -127,9 +130,11 @@ class TrackRepository(
                         artistId = artistId,
                         audioHash = hash,
                     ))
+                    linkArtists(uri.toString(), metadata.artist)
                 } else {
                     dao.refreshImportedFile(existing.uri, metadata.durationMs)
                     hash?.let { dao.updateAudioHash(existing.uri, it) }
+                    linkArtists(existing.uri, metadata.artist)
                 }
                 imported++
             }.onFailure { error -> errors += (error.message ?: uri.toString()) }
@@ -169,7 +174,8 @@ class TrackRepository(
         artwork: ByteArray?,
     ) = withContext(Dispatchers.IO) {
         dao.updateMetadata(uri, title, artist, lyrics, artwork)
-        dao.updateArtist(uri, artist, ensureArtist(artist))
+        dao.updateArtist(uri, artist, ensureArtistIds(artist).firstOrNull())
+        linkArtists(uri, artist)
     }
 
     suspend fun updateLyrics(uri: String, lyrics: String) = withContext(Dispatchers.IO) {
@@ -178,7 +184,8 @@ class TrackRepository(
 
     suspend fun updateArtist(uri: String, artist: String) = withContext(Dispatchers.IO) {
         val clean = artist.trim().ifBlank { "Unknown artist" }
-        dao.updateArtist(uri, clean, ensureArtist(clean))
+        dao.updateArtist(uri, clean, ensureArtistIds(clean).firstOrNull())
+        linkArtists(uri, clean)
     }
 
     suspend fun updateGlyphOverride(uri: String, mode: String?, intensity: Float?, enabled: Boolean?) = withContext(Dispatchers.IO) {
@@ -212,6 +219,7 @@ class TrackRepository(
             if (existing.localFilePath?.let(::File)?.isFile == true) {
                 val refreshed = readMetadata(Uri.fromFile(file))
                 dao.refreshImportedFile(existing.uri, refreshed.durationMs)
+                linkArtists(existing.uri, existing.artist)
                 return@withContext existing.copy(durationMs = refreshed.durationMs, isAvailable = true).asExternalModel()
             }
             dao.deleteByUri(existing.uri)
@@ -240,10 +248,11 @@ class TrackRepository(
             sourceUrl = sourceUrl,
             localFilePath = file.absolutePath,
             sortOrder = System.currentTimeMillis(),
-            artistId = ensureArtist(cleanArtist),
+            artistId = ensureArtistIds(cleanArtist).firstOrNull(),
             audioHash = audioHash,
         )
         dao.upsert(row)
+        linkArtists(row.uri, row.artist)
         row.asExternalModel()
     }
 
@@ -273,6 +282,24 @@ class TrackRepository(
         return artistDao.findByNormalized(normalized)?.id
             ?: artistDao.insert(ArtistEntity(name = clean, normalizedName = normalized)).takeIf { it > 0 }
             ?: artistDao.findByNormalized(normalized)?.id
+    }
+
+    private fun artistParts(value: String): List<String> = value
+        .split(Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+|\\s+[&xX]\\s+|\\s*,\\s*"))
+        .map(String::trim)
+        .filter { it.isNotBlank() }
+        .ifEmpty { listOf(value.trim().ifBlank { "Unknown artist" }) }
+
+    private suspend fun ensureArtistIds(value: String): List<Long> = artistParts(value).mapNotNull { ensureArtist(it) }
+
+    private suspend fun linkArtists(trackUri: String, value: String) {
+        val ids = ensureArtistIds(value)
+        trackArtistDao.deleteForTrack(trackUri)
+        trackArtistDao.insertAll(ids.map { TrackArtistCrossRef(trackUri, it) })
+    }
+
+    suspend fun refreshArtistLinks() = withContext(Dispatchers.IO) {
+        dao.getAll().forEach { row -> linkArtists(row.uri, row.artist) }
     }
 
     private suspend fun lookupLyrics(artist: String, title: String): String? = runCatching {

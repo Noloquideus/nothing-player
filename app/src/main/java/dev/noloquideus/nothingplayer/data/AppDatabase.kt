@@ -7,10 +7,11 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class], version = 4, exportSchema = false)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
+    abstract fun trackArtistDao(): TrackArtistDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -20,7 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -48,6 +49,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN glyphEnabled INTEGER")
                 db.execSQL("INSERT OR IGNORE INTO artists(name, normalizedName) SELECT artist, lower(trim(artist)) FROM tracks WHERE trim(artist) <> '' GROUP BY lower(trim(artist))")
                 db.execSQL("UPDATE tracks SET artistId = (SELECT id FROM artists WHERE normalizedName = lower(trim(tracks.artist))) WHERE trim(artist) <> ''")
+            }
+        }
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS track_artists (trackUri TEXT NOT NULL, artistId INTEGER NOT NULL, PRIMARY KEY(trackUri, artistId), FOREIGN KEY(trackUri) REFERENCES tracks(uri) ON DELETE CASCADE, FOREIGN KEY(artistId) REFERENCES artists(id) ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_track_artists_artistId ON track_artists(artistId)")
+                db.execSQL("INSERT OR IGNORE INTO track_artists(trackUri, artistId) SELECT uri, artistId FROM tracks WHERE artistId IS NOT NULL")
             }
         }
     }
