@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
 class NothingPlayerApplication : Application() {
@@ -73,6 +74,9 @@ class NothingPlayerApplication : Application() {
                 if (controller != null) playback.setQueue(tracks)
             }
         combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } }
+            .distinctUntilChangedBy { track ->
+                track?.let { listOf(it.uri, it.glyphMode, it.glyphIntensity, it.glyphEnabled) }
+            }
             .collectIn(applicationScope) { track ->
                 glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphEnabled)
                 if (track != null) glyphCoordinator.triggerTrackEvent()

@@ -35,7 +35,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.WaveformSeekBar
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -80,8 +80,6 @@ fun NowPlayingScreen(
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(true) }
     var showArtwork by remember { mutableStateOf(false) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekPosition by remember(state.currentMediaId) { mutableStateOf(state.positionMs.toFloat()) }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(showLyrics, track?.uri) {
         if (showLyrics) viewModel.fetchLyricsIfMissing(track)
@@ -173,19 +171,12 @@ fun NowPlayingScreen(
         }
         Spacer(Modifier.height(20.dp))
         Spacer(Modifier.height(14.dp))
-        Slider(
-            value = (if (isSeeking) seekPosition else state.positionMs.toFloat())
-                .coerceAtMost(state.durationMs.toFloat().coerceAtLeast(1f)),
-            onValueChange = {
-                isSeeking = true
-                seekPosition = it
-            },
-            onValueChangeFinished = {
-                if (isSeeking) viewModel.seekTo(seekPosition.toLong())
-                isSeeking = false
-            },
-            valueRange = 0f..state.durationMs.toFloat().coerceAtLeast(1f),
+        WaveformSeekBar(
+            trackKey = track?.uri,
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
             enabled = track != null,
+            onSeekFinished = viewModel::seekTo,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelLarge)
