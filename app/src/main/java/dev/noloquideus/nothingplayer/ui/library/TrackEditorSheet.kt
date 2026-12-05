@@ -118,12 +118,20 @@ fun TrackEditorSheet(
                 Icon(Icons.Default.AudioFile, null)
                 Text(if (track.isAvailable) "REPLACE MP3 FILE" else "ATTACH MP3 FILE")
             }
+            Text("METADATA", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                artist,
+                { artist = it },
+                label = { Text("Artist / create or assign artist") },
+                supportingText = { Text("Saving creates the artist automatically and links this song to it.") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             OutlinedTextField(
                 lyrics,
                 { lyrics = it },
-                label = { Text("Lyrics") },
+                label = { Text("Lyrics / LRC") },
                 minLines = 6,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
             )
@@ -159,7 +167,12 @@ fun TrackEditorSheet(
                 },
                 enabled = !lyricsLoading && title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS ONLINE") }
+            ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS / LRC ONLINE") }
+            Text(
+                if (dev.noloquideus.nothingplayer.lyrics.LrcParser.isLrc(lyrics)) "SYNCED LRC DETECTED" else "Plain lyrics — paste or find an LRC to sync",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlyphMode.entries.forEach { mode ->
