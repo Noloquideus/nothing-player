@@ -80,6 +80,8 @@ fun NowPlayingScreen(
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(true) }
     var showArtwork by remember { mutableStateOf(false) }
+    var isSeeking by remember { mutableStateOf(false) }
+    var seekPosition by remember(state.currentMediaId) { mutableStateOf(state.positionMs.toFloat()) }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(showLyrics, track?.uri) {
         if (showLyrics) viewModel.fetchLyricsIfMissing(track)
@@ -172,8 +174,16 @@ fun NowPlayingScreen(
         Spacer(Modifier.height(20.dp))
         Spacer(Modifier.height(14.dp))
         Slider(
-            value = state.positionMs.toFloat().coerceAtMost(state.durationMs.toFloat().coerceAtLeast(1f)),
-            onValueChange = { viewModel.seekTo(it.toLong()) },
+            value = (if (isSeeking) seekPosition else state.positionMs.toFloat())
+                .coerceAtMost(state.durationMs.toFloat().coerceAtLeast(1f)),
+            onValueChange = {
+                isSeeking = true
+                seekPosition = it
+            },
+            onValueChangeFinished = {
+                if (isSeeking) viewModel.seekTo(seekPosition.toLong())
+                isSeeking = false
+            },
             valueRange = 0f..state.durationMs.toFloat().coerceAtLeast(1f),
             enabled = track != null,
         )

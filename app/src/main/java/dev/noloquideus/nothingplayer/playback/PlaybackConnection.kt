@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -44,6 +45,10 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     val serviceIsPlaying = PlaybackService.isPlaying
     private var positionJob: Job? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var persistedMediaId: String? = null
+    private var persistedPosition = -1L
+    private var persistedPlaying = false
+    private var persistedRepeatMode = Player.REPEAT_MODE_OFF
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
@@ -161,13 +166,19 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     private fun publish(player: Player) {
-        player.currentMediaItem?.mediaId?.let { mediaId ->
+        val mediaId = player.currentMediaItem?.mediaId
+        val position = player.currentPosition.coerceAtLeast(0L)
+        if (mediaId != null && (mediaId != persistedMediaId || abs(position - persistedPosition) >= 1_000L || player.isPlaying != persistedPlaying || player.repeatMode != persistedRepeatMode)) {
             resumePrefs.edit()
                 .putString(KEY_MEDIA_ID, mediaId)
-                .putLong(KEY_POSITION, player.currentPosition.coerceAtLeast(0L))
+                .putLong(KEY_POSITION, position)
                 .putBoolean(KEY_PLAYING, player.isPlaying)
                 .putInt(KEY_REPEAT, player.repeatMode)
                 .apply()
+            persistedMediaId = mediaId
+            persistedPosition = position
+            persistedPlaying = player.isPlaying
+            persistedRepeatMode = player.repeatMode
         }
         _state.value = PlaybackState(
             isConnected = true,
