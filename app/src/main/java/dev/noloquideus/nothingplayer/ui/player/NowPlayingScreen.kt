@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.activity.compose.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
@@ -68,6 +69,7 @@ fun NowPlayingScreen(
     onOpenGlyph: () -> Unit,
     onEditTrack: (dev.noloquideus.nothingplayer.model.Track) -> Unit,
 ) {
+    BackHandler(onBack = onBack)
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
@@ -88,8 +90,19 @@ fun NowPlayingScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to library") }
             Text("NOW PLAYING", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = viewModel::cycleRepeatMode, enabled = track != null) {
+                Icon(
+                    if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    "Repeat mode",
+                    tint = if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else NothingRed,
+                )
+            }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track?.artist ?: "Import a track from Library", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("GLYPH / ${glyphStatusText(glyphStatus)}", color = NothingRed, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(onClick = { showLyrics = true }) {
                 Text("LYRICS", color = if (showLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -99,13 +112,13 @@ fun NowPlayingScreen(
             }
         }
         if (showLyrics) {
-            Box(
+            Column(
                 Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(18.dp))
                     .padding(18.dp),
             ) {
                 val current = track
                 if (current?.lyrics.isNullOrBlank()) {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(if (lyricsLoading) "Searching LRCLIB…" else lyricsError ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (current != null) {
                             TextButton(onClick = { onEditTrack(current) }) { Text("EDIT TRACK") }
@@ -129,30 +142,18 @@ fun NowPlayingScreen(
                                 Text("PLAIN TEXT", color = if (!syncedLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (!syncedLyrics) {
-                            Text(
-                                lrcLines.joinToString("\n") { it.text },
-                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).animateContentSize(),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            return@Box
-                        }
-                        val lyricsListState = rememberLazyListState()
-                        LaunchedEffect(activeLine, lrcLines.size) {
-                            if (activeLine >= 0) lyricsListState.animateScrollToItem(activeLine)
-                        }
-                        LazyColumn(state = lyricsListState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            itemsIndexed(lrcLines) { index, line ->
-                                val color by animateColorAsState(
-                                    targetValue = if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground,
-                                    label = "lyrics-line-color",
-                                )
-                                Text(
-                                    line.text,
-                                    color = color,
-                                    style = if (index == activeLine) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.animateContentSize(),
-                                )
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            if (!syncedLyrics) {
+                                Text(lrcLines.joinToString("\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).animateContentSize(), style = MaterialTheme.typography.bodyLarge)
+                            } else {
+                                val lyricsListState = rememberLazyListState()
+                                LaunchedEffect(activeLine, lrcLines.size) { if (activeLine >= 0) lyricsListState.animateScrollToItem(activeLine) }
+                                LazyColumn(state = lyricsListState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    itemsIndexed(lrcLines) { index, line ->
+                                        val color by animateColorAsState(if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground, label = "lyrics-line-color")
+                                        Text(line.text, color = color, style = if (index == activeLine) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge, modifier = Modifier.animateContentSize())
+                                    }
+                                }
                             }
                         }
                     }
@@ -162,18 +163,6 @@ fun NowPlayingScreen(
             MatrixPreview(frame, Modifier.fillMaxWidth().weight(1f), glyphSettings.intensity)
         }
         Spacer(Modifier.height(20.dp))
-        Text(
-            track?.title ?: "Nothing playing",
-            style = MaterialTheme.typography.headlineLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(track?.artist ?: "Import a track from Library", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            "GLYPH / ${glyphStatusText(glyphStatus)}",
-            color = NothingRed,
-            style = MaterialTheme.typography.labelLarge,
-        )
         Spacer(Modifier.height(14.dp))
         Slider(
             value = state.positionMs.toFloat().coerceAtMost(state.durationMs.toFloat().coerceAtLeast(1f)),
@@ -192,13 +181,6 @@ fun NowPlayingScreen(
         ) {
             IconButton(onClick = viewModel::previous, enabled = track != null) {
                 Icon(Icons.Default.SkipPrevious, "Previous track", modifier = Modifier.size(42.dp))
-            }
-            IconButton(onClick = viewModel::cycleRepeatMode, enabled = track != null) {
-                Icon(
-                    if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                    "Repeat mode",
-                    tint = if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant else NothingRed,
-                )
             }
             IconButton(
                 onClick = viewModel::togglePlayPause,

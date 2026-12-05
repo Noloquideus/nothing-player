@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.ui.glyph
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 
 @Composable
 fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val frame by viewModel.frame.collectAsStateWithLifecycle()
