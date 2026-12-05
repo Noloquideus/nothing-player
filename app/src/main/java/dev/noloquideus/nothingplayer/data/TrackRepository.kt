@@ -301,11 +301,7 @@ class TrackRepository(
             ?: artistDao.findByNormalized(normalized)?.id
     }
 
-    private fun artistParts(value: String): List<String> = value
-        .split(Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+|\\s+[&xX]\\s+|\\s*,\\s*"))
-        .map(String::trim)
-        .filter { it.isNotBlank() }
-        .ifEmpty { listOf(value.trim().ifBlank { "Unknown artist" }) }
+    private fun artistParts(value: String): List<String> = ArtistNameParser.split(value)
 
     private suspend fun ensureArtistIds(value: String): List<Long> = artistParts(value).mapNotNull { ensureArtist(it) }
 
