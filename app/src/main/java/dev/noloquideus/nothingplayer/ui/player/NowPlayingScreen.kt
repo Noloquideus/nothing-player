@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -44,10 +45,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
@@ -73,6 +76,7 @@ fun NowPlayingScreen(
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     var showLyrics by remember { mutableStateOf(true) }
+    var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(showLyrics, track?.uri) {
         if (showLyrics) viewModel.fetchLyricsIfMissing(track)
     }
@@ -117,12 +121,37 @@ fun NowPlayingScreen(
                         )
                     } else {
                         val activeLine = LrcParser.lineAt(lrcLines, state.positionMs)
-                        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextButton(onClick = { syncedLyrics = true }) {
+                                Text("SYNCED LRC", color = if (syncedLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { syncedLyrics = false }) {
+                                Text("PLAIN TEXT", color = if (!syncedLyrics) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (!syncedLyrics) {
+                            Text(
+                                lrcLines.joinToString("\n") { it.text },
+                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).animateContentSize(),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            return@Box
+                        }
+                        val lyricsListState = rememberLazyListState()
+                        LaunchedEffect(activeLine, lrcLines.size) {
+                            if (activeLine >= 0) lyricsListState.animateScrollToItem(activeLine)
+                        }
+                        LazyColumn(state = lyricsListState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(lrcLines) { index, line ->
+                                val color by animateColorAsState(
+                                    targetValue = if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground,
+                                    label = "lyrics-line-color",
+                                )
                                 Text(
                                     line.text,
+                                    color = color,
                                     style = if (index == activeLine) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge,
-                                    color = if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.animateContentSize(),
                                 )
                             }
                         }
