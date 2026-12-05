@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -80,7 +80,7 @@ fun CreateSongSheet(
             )
             if (searching) Text("Searching LRCLIB and artwork…")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(results, key = { "${it.artist}:${it.title}" }) { result ->
+                itemsIndexed(results, key = { index, result -> "${result.artist}:${result.title}:$index" }) { _, result ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(result.title)
