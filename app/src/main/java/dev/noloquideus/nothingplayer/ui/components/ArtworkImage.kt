@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
@@ -28,9 +29,11 @@ fun ArtworkImage(
     modifier: Modifier = Modifier,
     size: Dp? = null,
 ) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = bytes) {
+    val density = LocalDensity.current.density
+    val targetPx = (size?.value?.times(density)?.toInt() ?: 512).coerceAtLeast(128)
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = bytes, key2 = targetPx) {
         value = bytes?.let { raw ->
-            withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(raw, 0, raw.size) }
+            withContext(Dispatchers.Default) { decodeArtwork(raw, targetPx) }
         }
     }
     val target = if (size != null) modifier.size(size) else modifier
@@ -47,4 +50,13 @@ fun ArtworkImage(
             contentAlignment = Alignment.Center,
         ) { }
     }
+}
+
+private fun decodeArtwork(raw: ByteArray, targetPx: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+    val largest = maxOf(bounds.outWidth, bounds.outHeight)
+    var sample = 1
+    while (largest / sample > targetPx * 2) sample *= 2
+    return BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }

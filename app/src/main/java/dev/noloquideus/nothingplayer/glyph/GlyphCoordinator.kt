@@ -38,7 +38,11 @@ class GlyphCoordinator(
             settings = state.settings
             active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
             controller.setVisible(state.visible)
-            if (state.visible && state.settings.enabled && state.glyphStatus.canInitialize()) controller.initializeIfSupported()
+            // Do not bind the system Glyph service during a cold Library launch.
+            // It is only needed once playback actually starts.
+            if (state.visible && state.playing && state.settings.enabled && state.glyphStatus.canInitialize()) {
+                controller.initializeIfSupported()
+            }
             when {
                 !state.settings.enabled -> {
                     engine.stop()
