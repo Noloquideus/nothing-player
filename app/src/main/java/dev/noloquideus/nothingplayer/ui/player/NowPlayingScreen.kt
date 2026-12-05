@@ -1,7 +1,5 @@
 package dev.noloquideus.nothingplayer.ui.player
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,9 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -60,6 +55,7 @@ import androidx.activity.compose.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
+import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -232,22 +228,10 @@ private fun glyphStatusText(status: GlyphStatus): String = when (status) {
 
 @Composable
 private fun ArtworkCard(track: dev.noloquideus.nothingplayer.model.Track?) {
-    val bitmap = androidx.compose.runtime.remember(track?.uri, track?.artwork) {
-        track?.artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-    }
     Box(
         Modifier.fillMaxWidth().height(360.dp).background(NothingSurface, RoundedCornerShape(18.dp)).padding(18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap.asImageBitmap(),
-                contentDescription = "Album artwork",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
-            )
-        } else {
-            Text("NO ARTWORK", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        }
+        ArtworkImage(track?.artwork, "Album artwork", Modifier.fillMaxWidth())
     }
 }

@@ -30,15 +30,15 @@ class GlyphCoordinator(
 
     init {
         val baseRuntime = combine(audioSessionId, isPlaying, settingsRepository.settings, visible, audioPermissionGranted) { session, playing, config, appVisible, permission ->
-            RuntimeState(session, playing, config, appVisible, permission)
-        }
+            RuntimeState(session, playing, config, appVisible, permission, GlyphStatus.Disabled)
+        }.combine(controller.status) { runtime, glyphStatus -> runtime.copy(glyphStatus = glyphStatus) }
         jobs += combine(baseRuntime, trackOverride) { state, override ->
             state.copy(settings = resolve(state.settings, override))
         }.onEach { state ->
             settings = state.settings
-            active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted
+            active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
             controller.setVisible(state.visible)
-            if (state.visible && state.settings.enabled) controller.initializeIfSupported()
+            if (state.visible && state.settings.enabled && state.glyphStatus.canInitialize()) controller.initializeIfSupported()
             when {
                 !state.settings.enabled -> {
                     engine.stop()
@@ -101,7 +101,11 @@ class GlyphCoordinator(
         val settings: GlyphSettings,
         val visible: Boolean,
         val permissionGranted: Boolean,
+        val glyphStatus: GlyphStatus,
     )
+
+    private fun GlyphStatus.canRenderFrames(): Boolean = this is GlyphStatus.Ready || this is GlyphStatus.Active
+    private fun GlyphStatus.canInitialize(): Boolean = this is GlyphStatus.Disabled || this is GlyphStatus.Background
 
     private data class TrackGlyphOverride(val mode: String?, val intensity: Float?, val enabled: Boolean?)
 }

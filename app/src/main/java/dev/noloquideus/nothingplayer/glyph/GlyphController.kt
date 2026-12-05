@@ -54,6 +54,7 @@ class GlyphController(context: Context) : AutoCloseable {
 
         override fun onServiceDisconnected(componentName: ComponentName?) {
             connected = false
+            initialized = false
             _status.value = GlyphStatus.Error("Glyph service disconnected")
         }
     }
@@ -109,7 +110,14 @@ class GlyphController(context: Context) : AutoCloseable {
                 lastFrameAt = System.currentTimeMillis()
                 runCatching { manager.setAppMatrixFrame(values) }
                     .onSuccess { _status.value = GlyphStatus.Active }
-                    .onFailure { _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed") }
+                    .onFailure {
+                        // Stop sending immediately when Glyph is disabled by the system or unavailable.
+                        // Otherwise the audio callback keeps posting a failing frame every 33 ms.
+                        connected = false
+                        initialized = false
+                        pendingSend = null
+                        _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed")
+                    }
             }
             val delay = (FRAME_INTERVAL_MS - (System.currentTimeMillis() - lastFrameAt)).coerceAtLeast(0L)
             pendingSend = runnable

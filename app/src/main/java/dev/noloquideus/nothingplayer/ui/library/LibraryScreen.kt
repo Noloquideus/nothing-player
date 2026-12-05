@@ -1,6 +1,5 @@
 package dev.noloquideus.nothingplayer.ui.library
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -67,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
+import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
@@ -355,20 +355,5 @@ private fun TrackRow(
 
 @Composable
 private fun TrackArtwork(track: Track) {
-    val bitmap = remember(track.uri, track.artwork) {
-        track.artwork?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
-        )
-    } else {
-        Box(
-            Modifier.size(52.dp).background(NothingSurfaceHigh, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+    ArtworkImage(track.artwork, "Album artwork", Modifier, 52.dp)
 }
