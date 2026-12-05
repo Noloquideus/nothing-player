@@ -51,6 +51,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.lyrics.GeniusCandidate
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
+import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,6 +69,7 @@ fun TrackEditorSheet(
     var glyphMode by remember(track.uri) { mutableStateOf(track.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() }) }
     var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
     var glyphEnabled by remember(track.uri) { mutableStateOf(track.glyphEnabled ?: true) }
+    var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     var candidates by remember { mutableStateOf<List<GeniusCandidate>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(false) }
@@ -137,18 +139,28 @@ fun TrackEditorSheet(
             )
             TextButton(
                 onClick = {
-                    val lines = lyrics.lines().filter { it.isNotBlank() }
+                    val lines = if (LrcParser.isLrc(lyrics)) LrcParser.parse(lyrics).map { it.text } else lyrics.lines()
+                        .map(String::trim).filter(String::isNotBlank)
                     if (lines.isNotEmpty()) {
-                        val step = if (track.durationMs > 0) track.durationMs / lines.size else 5_000L
+                        val start = (lrcStartDelay * 1_000L).toLong().coerceAtLeast(0L)
+                        val available = (track.durationMs - start).coerceAtLeast(5_000L)
+                        val step = if (lines.size == 1) 0L else available / (lines.size - 1)
                         lyrics = lines.mapIndexed { index, line ->
-                            val totalSeconds = (index * step) / 1_000L
-                            "[%02d:%02d.00] %s".format(totalSeconds / 60, totalSeconds % 60, line.trim())
-                        }.joinToString("\n")
+                            dev.noloquideus.nothingplayer.lyrics.LrcLine(start + index * step, line)
+                        }.let(LrcParser::toLrc)
                     }
                 },
                 enabled = lyrics.lines().any { it.isNotBlank() },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("CREATE TIMED LRC FROM LINES") }
+            ) { Text(if (LrcParser.isLrc(lyrics)) "REBUILD LRC TIMING" else "CREATE TIMED LRC FROM LINES") }
+            Text("START DELAY: ${lrcStartDelay.toInt()}s", style = MaterialTheme.typography.labelSmall)
+            Slider(value = lrcStartDelay, onValueChange = { lrcStartDelay = it }, valueRange = 0f..30f, steps = 29)
+            if (LrcParser.isLrc(lyrics)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { lyrics = LrcParser.shift(lyrics, -500L) }, modifier = Modifier.weight(1f)) { Text("-0.5 SEC") }
+                    TextButton(onClick = { lyrics = LrcParser.shift(lyrics, 500L) }, modifier = Modifier.weight(1f)) { Text("+0.5 SEC") }
+                }
+            }
             Text(
                 "You can fine-tune each [mm:ss.xx] timestamp manually. LRC syncs by line; word-level sync requires word timestamps.",
                 style = MaterialTheme.typography.bodySmall,

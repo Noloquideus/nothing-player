@@ -17,4 +17,14 @@ object LrcParser {
 
     fun lineAt(lines: List<LrcLine>, positionMs: Long): Int =
         lines.indexOfLast { it.timeMs <= positionMs }
+
+    fun toLrc(lines: List<LrcLine>): String = lines.joinToString("\n") { line ->
+        val totalCentiseconds = (line.timeMs.coerceAtLeast(0L) / 10L)
+        val minutes = totalCentiseconds / 6000L
+        val seconds = (totalCentiseconds % 6000L) / 100L
+        val hundredths = totalCentiseconds % 100L
+        "[%02d:%02d.%02d] %s".format(minutes, seconds, hundredths, line.text.trim())
+    }
+
+    fun shift(value: String, deltaMs: Long): String = toLrc(parse(value).map { it.copy(timeMs = it.timeMs + deltaMs) })
 }
