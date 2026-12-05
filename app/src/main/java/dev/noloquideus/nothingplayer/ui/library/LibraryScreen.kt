@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -83,6 +84,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
     val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
     val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
+    val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -113,6 +117,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     )
                 }
                 Spacer(Modifier.width(6.dp))
+                IconButton(onClick = viewModel::openArtists) {
+                    Icon(Icons.Default.People, "Artists", modifier = Modifier.size(26.dp))
+                }
+                Spacer(Modifier.width(2.dp))
                 IconButton(
                     onClick = viewModel::openCreateSong,
                     modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
@@ -217,6 +225,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 viewModel.startDownload(url)
             },
             onDismiss = viewModel::closeCreateSong,
+        )
+    }
+    if (artistSheetOpen) {
+        ArtistSheet(
+            artists = artists,
+            selectedId = selectedArtistId,
+            onSelect = viewModel::selectArtist,
+            onCreate = viewModel::createArtist,
+            onDismiss = viewModel::closeArtists,
         )
     }
 }

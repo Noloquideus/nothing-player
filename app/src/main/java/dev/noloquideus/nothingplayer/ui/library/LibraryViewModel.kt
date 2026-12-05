@@ -39,18 +39,33 @@ class LibraryViewModel(
     val metadataSearching = _metadataSearching.asStateFlow()
     private val _createSongOpen = MutableStateFlow(false)
     val createSongOpen = _createSongOpen.asStateFlow()
+    private val _artistSheetOpen = MutableStateFlow(false)
+    val artistSheetOpen = _artistSheetOpen.asStateFlow()
+    private val _selectedArtistId = MutableStateFlow<Long?>(null)
+    val selectedArtistId = _selectedArtistId.asStateFlow()
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query) { rows, search ->
-        if (search.isBlank()) rows else rows.filter {
-            it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)
+    val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query, _selectedArtistId) { rows, search, artistId ->
+        rows.filter {
+            (search.isBlank() || it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)) &&
+                (artistId == null || it.artistId == artistId)
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val playbackState = playback.state
 
     fun setSearchQuery(value: String) { query.value = value }
+    fun openArtists() { _artistSheetOpen.value = true }
+    fun closeArtists() { _artistSheetOpen.value = false }
+    fun selectArtist(id: Long?) { _selectedArtistId.value = id }
+    fun createArtist(name: String) {
+        scope.launch {
+            val artist = repository.createArtist(name)
+            if (artist != null) _message.value = "Artist created: ${artist.name}"
+        }
+    }
 
     fun openMetadataSearch() {
         _metadataResults.value = emptyList()

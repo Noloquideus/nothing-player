@@ -26,6 +26,12 @@ class TrackRepository(
     private val artworkLookup = ArtworkLookup()
     private val lyricsLookup = GeniusLyricsRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
+
+    suspend fun createArtist(name: String): ArtistEntity? = withContext(Dispatchers.IO) {
+        val clean = name.trim().ifBlank { return@withContext null }
+        ensureArtist(clean)?.let { artistDao.findByNormalized(clean.lowercase()) }
+    }
 
     suspend fun searchMetadata(query: String): List<MetadataResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
