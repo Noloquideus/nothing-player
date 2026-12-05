@@ -14,6 +14,6 @@ interface ArtistDao {
     fun observeAll(): Flow<List<ArtistEntity>>
     @Query("SELECT * FROM artists WHERE normalizedName = :normalized LIMIT 1")
     suspend fun findByNormalized(normalized: String): ArtistEntity?
-    @Query("SELECT * FROM artists WHERE name LIKE '%' || :query || '%' ORDER BY name")
+    @Query("SELECT * FROM artists WHERE lower(name) LIKE '%' || lower(:query) || '%' ORDER BY name COLLATE NOCASE")
     suspend fun search(query: String): List<ArtistEntity>
 }

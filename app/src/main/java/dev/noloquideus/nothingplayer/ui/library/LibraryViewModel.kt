@@ -49,9 +49,10 @@ class LibraryViewModel(
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val tracks: StateFlow<List<Track>> = combine(repository.tracks, query, _selectedArtistId) { rows, search, artistId ->
+        val selectedName = artists.value.firstOrNull { it.id == artistId }?.name
         rows.filter {
             (search.isBlank() || it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)) &&
-                (artistId == null || it.artistId == artistId)
+                (artistId == null || it.artistId == artistId || selectedName?.let { name -> it.artist.contains(name, ignoreCase = true) } == true)
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val playbackState = playback.state

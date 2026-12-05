@@ -47,9 +47,17 @@ fun ArtistSheet(
                 OutlinedTextField(name, { name = it }, label = { Text("New artist") }, singleLine = true, modifier = Modifier.weight(1f))
                 IconButton(onClick = { onCreate(name); name = "" }, enabled = name.isNotBlank()) { Icon(Icons.Default.PersonAdd, "Create artist") }
             }
+            var query by remember { mutableStateOf("") }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search artists") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Button(onClick = { onSelect(null); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("ALL ARTISTS") }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(artists, key = { it.id }) { artist ->
+                items(artists.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }, key = { it.id }) { artist ->
                     Button(onClick = { onSelect(artist.id); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedId == artist.id) "✓ ${artist.name}" else artist.name)
                     }
