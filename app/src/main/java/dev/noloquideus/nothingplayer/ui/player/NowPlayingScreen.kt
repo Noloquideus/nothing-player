@@ -36,11 +36,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +63,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
+import kotlin.math.pow
 
 @Composable
 fun NowPlayingScreen(
@@ -81,6 +84,9 @@ fun NowPlayingScreen(
     var showLyrics by remember { mutableStateOf(true) }
     var showArtwork by remember { mutableStateOf(false) }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
+    var showAudioControls by remember { mutableStateOf(false) }
+    var speedDraft by remember(state.currentMediaId) { mutableFloatStateOf(state.speed) }
+    var pitchDraft by remember(state.currentMediaId) { mutableFloatStateOf(pitchToSemitones(state.pitch)) }
     LaunchedEffect(showLyrics, track?.uri) {
         if (showLyrics) viewModel.fetchLyricsIfMissing(track)
     }
@@ -182,6 +188,56 @@ fun NowPlayingScreen(
             Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelLarge)
             Text(formatDuration(state.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        TextButton(
+            onClick = { showAudioControls = !showAudioControls },
+            enabled = track != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                "AUDIO  /  ${formatSpeed(state.speed)}  /  ${formatPitch(state.pitch)}",
+                color = if (showAudioControls) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (showAudioControls) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = NothingSurface,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("SPEED", style = MaterialTheme.typography.labelLarge)
+                        Text(formatSpeed(speedDraft), color = NothingRed, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(
+                        value = speedDraft,
+                        onValueChange = { speedDraft = it },
+                        onValueChangeFinished = { viewModel.setPlaybackSpeed(speedDraft) },
+                        valueRange = 0.5f..2f,
+                        steps = 5,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("PITCH", style = MaterialTheme.typography.labelLarge)
+                        Text(formatPitchSemitones(pitchDraft), color = NothingRed, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(
+                        value = pitchDraft,
+                        onValueChange = { pitchDraft = it },
+                        onValueChangeFinished = { viewModel.setPlaybackPitch(semitonesToPitch(pitchDraft)) },
+                        valueRange = -6f..6f,
+                        steps = 11,
+                    )
+                    TextButton(
+                        onClick = {
+                            speedDraft = 1f
+                            pitchDraft = 0f
+                            viewModel.resetPlaybackParameters()
+                        },
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text("RESET") }
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -226,6 +282,19 @@ private fun glyphStatusText(status: GlyphStatus): String = when (status) {
     GlyphStatus.UpdateRequired -> "UPDATE REQUIRED"
     is GlyphStatus.Error -> status.message.uppercase()
 }
+
+private fun semitonesToPitch(semitones: Float): Float =
+    2.0.pow(semitones.toDouble() / 12.0).toFloat()
+
+private fun pitchToSemitones(pitch: Float): Float =
+    (12.0 * kotlin.math.log2(pitch.coerceIn(0.7071f, 1.4142f).toDouble())).toFloat()
+
+private fun formatSpeed(speed: Float): String = "%.2f×".format(java.util.Locale.US, speed)
+
+private fun formatPitch(pitch: Float): String = formatPitchSemitones(pitchToSemitones(pitch))
+
+private fun formatPitchSemitones(semitones: Float): String =
+    "${if (semitones > 0.05f) "+" else ""}${semitones.toInt()} st"
 
 @Composable
 private fun ArtworkCard(track: dev.noloquideus.nothingplayer.model.Track?) {

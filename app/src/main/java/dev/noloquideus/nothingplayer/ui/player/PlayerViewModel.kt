@@ -30,6 +30,9 @@ class PlayerViewModel(
 
     fun togglePlayPause() = playback.togglePlayPause()
     fun seekTo(positionMs: Long) = playback.seekTo(positionMs)
+    fun setPlaybackSpeed(speed: Float) = playback.setPlaybackSpeed(speed)
+    fun setPlaybackPitch(pitch: Float) = playback.setPlaybackPitch(pitch)
+    fun resetPlaybackParameters() = playback.resetPlaybackParameters()
     fun previous() = playback.previous()
     fun next() = playback.next()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
