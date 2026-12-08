@@ -6,6 +6,9 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 
 - Import multiple MP3 files through Android's system document picker.
 - Download permitted YouTube audio in-app through the embedded yt-dlp/FFmpeg runtime and import the resulting MP3 automatically.
+- Import public MP3Party links when the page exposes a direct audio file; access-controlled or unavailable pages are rejected.
+- Edit per-track Glyph mode, intensity, and enabled state; automatic artwork and lyrics enrichment are attempted for imported audio.
+- Artist identities and audio hashes are stored for artist search and duplicate detection.
 - Edit a track's title, artist, artwork crop, and lyrics.
 - Persist file access and track metadata between launches.
 - Background playback through Media3 with play, pause, seek, previous, and next controls.

@@ -33,6 +33,7 @@ import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import kotlin.math.pow
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 
@@ -58,7 +59,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
                 PlayerPanel.LYRICS -> LyricsContent(track, lyricsLoading, lyricsError, onEditTrack, Modifier.weight(1f))
-                PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackParameters(it, pitch) }, { pitch = it; viewModel.setPlaybackParameters(speed, it) }, Modifier.weight(1f))
+                PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
             }

@@ -36,7 +36,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.DownloadStage
 import dev.noloquideus.nothingplayer.download.DownloadUiState
-import dev.noloquideus.nothingplayer.download.YoutubeUrl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,14 +76,21 @@ fun DownloadTrackSheet(
 @Composable
 private fun DownloadForm(onStart: (String) -> Unit) {
     var url by remember { mutableStateOf("") }
-    val isValid = remember(url) { YoutubeUrl.parse(url).isSuccess }
+    val isValid = remember(url) {
+        val value = url.trim()
+        value.startsWith("https://www.youtube.com/", ignoreCase = true) ||
+            value.startsWith("https://youtube.com/", ignoreCase = true) ||
+            value.startsWith("https://youtu.be/", ignoreCase = true) ||
+            value.startsWith("https://mp3party.net/", ignoreCase = true) ||
+            value.startsWith("https://www.mp3party.net/", ignoreCase = true)
+    }
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text("YouTube link") },
+        label = { Text("YouTube or MP3Party link") },
         placeholder = { Text("https://www.youtube.com/watch?v=…") },
         supportingText = {
-            if (url.isNotBlank() && !isValid) Text("Use a regular youtube.com or youtu.be video link")
+            if (url.isNotBlank() && !isValid) Text("Use a YouTube or public mp3party.net link")
         },
         isError = url.isNotBlank() && !isValid,
         singleLine = true,

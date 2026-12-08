@@ -47,8 +47,9 @@ class DownloadCoordinator(context: Context) {
     private val workManager = WorkManager.getInstance(context.applicationContext)
 
     fun enqueue(url: String): UUID {
-        val videoId = YoutubeUrl.parse(url).getOrElse { throw it }
-        val normalized = YoutubeUrl.canonical(videoId)
+        val normalized = YoutubeUrl.parse(url).map(YoutubeUrl::canonical).getOrElse {
+            if (Mp3PartyProvider().supports(url)) url.trim() else throw it
+        }
         val request = OneTimeWorkRequestBuilder<DownloadTrackWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setInputData(workDataOf(DownloadTrackWorker.KEY_URL to normalized))

@@ -18,6 +18,7 @@ object GlyphFrameRenderer {
         GlyphMode.BASS -> bass(fft, size)
         GlyphMode.WAVE -> wave(waveform, size)
         GlyphMode.SPECTRUM -> spectrum(fft, size)
+        GlyphMode.PULSE -> pulse(fft, size)
         GlyphMode.VU_METER -> vuMeter(fft, size)
         GlyphMode.RIPPLE -> ripple(fft, size)
         GlyphMode.STARFIELD -> starfield(fft, size)
@@ -63,6 +64,16 @@ object GlyphFrameRenderer {
         return frame(size) { x, y ->
             val litRows = (bars[x] * size).roundToInt()
             if (y >= size - litRows) bars[x] else 0f
+        }
+    }
+
+    private fun pulse(fft: ByteArray?, size: Int): GlyphFrame {
+        val energy = frequencyEnergy(fft, 1, 24)
+        val center = (size - 1) / 2f
+        val radius = 1f + energy * center
+        return frame(size) { x, y ->
+            val distance = hypot(x - center, y - center)
+            (1f - abs(distance - radius) / 1.4f).coerceIn(0f, 1f) * (0.35f + energy * 0.65f)
         }
     }
 

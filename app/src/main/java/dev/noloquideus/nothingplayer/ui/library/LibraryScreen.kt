@@ -1,6 +1,5 @@
 package dev.noloquideus.nothingplayer.ui.library
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
+import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
@@ -80,12 +81,25 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
+    val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
+    val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
+    val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
+    val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
+    var selectedTab by remember { mutableStateOf("TRACKS") }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
+    }
+    var pendingAttach by remember { mutableStateOf<Track?>(null) }
+    val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val track = pendingAttach
+        pendingAttach = null
+        if (uri != null && track != null) viewModel.attachAudio(track, uri)
     }
     LaunchedEffect(message) {
         message?.let { snackbars.showSnackbar(it); viewModel.clearMessage() }
@@ -93,38 +107,57 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("LIBRARY.", style = MaterialTheme.typography.displayLarge)
                     Text(
-                        "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL",
+                        "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL STORAGE",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = viewModel::openDownload) {
-                    Icon(Icons.Default.Link, "Download from YouTube", modifier = Modifier.size(28.dp))
-                }
                 Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(2.dp))
                 IconButton(
-                    onClick = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                    onClick = viewModel::openCreateSong,
                     modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
                 ) { Icon(Icons.Default.Add, "Import MP3 files", modifier = Modifier.size(30.dp)) }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::setSearchQuery,
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                placeholder = { Text("Search music") },
+                placeholder = { Text("Search your music") },
                 singleLine = true,
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("TRACKS", "ARTISTS", "ALBUMS", "PLAYLISTS").forEach { tab ->
+                    val active = selectedTab == tab
+                    Text(
+                        tab,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.background)
+                            .clickable {
+                                selectedTab = tab
+                                if (tab == "ARTISTS") viewModel.openArtists()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("ALL TRACKS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("⇵  TITLE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (allTracks.isEmpty()) {
-                EmptyLibrary(onImport = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) })
+                EmptyLibrary(onImport = viewModel::openCreateSong)
             } else {
                 LazyColumn(
                     state = listState,
@@ -141,6 +174,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             onEdit = { viewModel.beginEdit(track) },
                             onPlayNext = { viewModel.playNext(track) },
                             onAddToQueue = { viewModel.addToQueue(track) },
+                            onAttach = { pendingAttach = track; attachLauncher.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
                             isDragging = draggingUri == track.uri,
                             dragOffset = if (draggingUri == track.uri) dragOffset else 0f,
                             onDragStart = { draggingUri = track.uri; dragOffset = 0f },
@@ -177,6 +211,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         TrackEditorSheet(
             track = track,
             onDismiss = viewModel::cancelEdit,
+            onReplaceAudio = { uri ->
+                viewModel.attachAudio(track, uri)
+                viewModel.cancelEdit()
+            },
             onSave = viewModel::saveEdits,
         )
     }
@@ -189,6 +227,35 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             },
             onCancel = viewModel::cancelDownload,
             onRetry = viewModel::retryDownload,
+        )
+    }
+    if (createSongOpen) {
+        CreateSongSheet(
+            results = metadataResults,
+            searching = metadataSearching,
+            onSearch = viewModel::searchMetadata,
+            onSaveMetadata = viewModel::saveMetadata,
+            onPickMp3 = {
+                viewModel.closeCreateSong()
+                importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*"))
+            },
+            onYouTube = { url ->
+                viewModel.closeCreateSong()
+                viewModel.startDownload(url)
+            },
+            onDismiss = viewModel::closeCreateSong,
+        )
+    }
+    if (artistSheetOpen) {
+        ArtistSheet(
+            artists = artists,
+            tracks = allTracks,
+            selectedId = selectedArtistId,
+            onSelect = viewModel::selectArtist,
+            onCreate = viewModel::createArtist,
+            onDelete = viewModel::deleteArtist,
+            onAttachSong = viewModel::attachTrackToArtist,
+            onDismiss = viewModel::closeArtists,
         )
     }
 }
@@ -216,6 +283,7 @@ private fun TrackRow(
     onEdit: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onAttach: () -> Unit,
     isDragging: Boolean,
     dragOffset: Float,
     onDragStart: () -> Unit,
@@ -229,7 +297,7 @@ private fun TrackRow(
         label = "track-drag-offset",
     )
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (isDragging || selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer { translationY = animatedOffset }
             .pointerInput(track.uri) {
@@ -240,7 +308,7 @@ private fun TrackRow(
                     onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
                 )
             }
-            .clickable(enabled = track.isAvailable, onClick = onClick).padding(8.dp),
+            .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackArtwork(track)
@@ -279,6 +347,7 @@ private fun TrackRow(
                 }
             }
         } else {
+            IconButton(onClick = onAttach) { Icon(Icons.Default.Link, "Attach MP3") }
             IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Remove unavailable track") }
         }
     }
@@ -286,20 +355,5 @@ private fun TrackRow(
 
 @Composable
 private fun TrackArtwork(track: Track) {
-    val bitmap = remember(track.uri, track.artwork) {
-        track.artwork?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
-        )
-    } else {
-        Box(
-            Modifier.size(52.dp).background(NothingSurfaceHigh, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+    ArtworkImage(track.artwork, "Album artwork", Modifier, 52.dp)
 }

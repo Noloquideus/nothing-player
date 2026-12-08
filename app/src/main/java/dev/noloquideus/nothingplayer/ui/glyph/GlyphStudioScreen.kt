@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.ui.glyph
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,9 +45,12 @@ import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import dev.noloquideus.nothingplayer.ui.components.SectionCard
 
 @Composable
 fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val frame by viewModel.frame.collectAsStateWithLifecycle()
@@ -60,42 +64,50 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     val scrollState = rememberScrollState()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-    Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(scrollState)
-            .padding(horizontal = 22.dp, vertical = 18.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text("GLYPH.", style = MaterialTheme.typography.displayLarge)
-                Text("LIGHT ENGINE / ${statusLabel(glyphStatus)}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 360.dp), settings.intensity)
-        Spacer(Modifier.height(16.dp))
-        GlyphMode.entries.chunked(2).forEach { rowModes ->
+    ScreenChrome("GLYPH.", "LIGHT ENGINE / ${statusLabel(glyphStatus)}", onBack) {
+    Column(Modifier.fillMaxWidth().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 260.dp), settings.intensity)
+        SectionCard {
+        Text("VISUALIZATION", style = MaterialTheme.typography.labelLarge)
+        GlyphMode.entries.chunked(3).forEach { rowModes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowModes.forEach { mode ->
                     Button(
                         onClick = { viewModel.setMode(mode) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (settings.mode == mode) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface,
-                            contentColor = if (settings.mode == mode) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                            containerColor = if (settings.mode == mode) NothingRed else MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
-                    ) { Text(mode.name) }
+                    ) { Text(mode.name.replace('_', ' '), style = MaterialTheme.typography.labelLarge) }
                 }
             }
             Spacer(Modifier.height(8.dp))
         }
+        }
+        SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("INTENSITY", style = MaterialTheme.typography.labelLarge)
             Text("${(settings.intensity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
         }
         Slider(value = settings.intensity, onValueChange = viewModel::setIntensity, valueRange = 0f..1f)
+        }
+        SectionCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Battery saver", style = MaterialTheme.typography.titleMedium)
+                Text("Reduce Glyph brightness in Android power-save mode", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = settings.batterySaver, onCheckedChange = viewModel::setBatterySaver)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Night brightness", style = MaterialTheme.typography.titleMedium)
+                Text("Automatically dim Glyph from 23:00 to 07:00", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = settings.nightMode, onCheckedChange = viewModel::setNightMode)
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Glyph enabled", style = MaterialTheme.typography.titleLarge)
@@ -116,6 +128,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
                     }
                 },
             )
+        }
         }
         if (glyphStatus is GlyphStatus.Error) {
             Text(
@@ -138,7 +151,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
             ) { Text("ALLOW AUDIO REACTION") }
         }
-        Spacer(Modifier.height(18.dp))
+    }
     }
     }
 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
 class NothingPlayerApplication : Application() {
@@ -54,6 +55,7 @@ class NothingPlayerApplication : Application() {
         equalizerSettings = EqualizerSettingsRepository(this)
         equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
         glyphCoordinator = GlyphCoordinator(
+            context = this,
             scope = applicationScope,
             audioSessionId = playback.audioSessionId,
             isPlaying = playback.serviceIsPlaying,
@@ -66,9 +68,18 @@ class NothingPlayerApplication : Application() {
         glyphViewModel = GlyphViewModel(glyphSettings, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.refreshAvailability() }
+        applicationScope.launch { trackRepository.refreshArtistLinks() }
         combine(trackRepository.tracks, playback.controller) { tracks, controller -> tracks to controller }
             .collectIn(applicationScope) { (tracks, controller) ->
                 if (controller != null) playback.setQueue(tracks)
+            }
+        combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } }
+            .distinctUntilChangedBy { track ->
+                track?.let { listOf(it.uri, it.glyphMode, it.glyphIntensity, it.glyphEnabled) }
+            }
+            .collectIn(applicationScope) { track ->
+                glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphEnabled)
+                if (track != null) glyphCoordinator.triggerTrackEvent()
             }
     }
 

@@ -18,6 +18,7 @@ data class GeniusCandidate(
     val url: String,
     val thumbnailUrl: String? = null,
     val lyrics: String? = null,
+    val syncedLyrics: String? = null,
 )
 
 /** Compatibility-named repository; automatic lookup now uses the free LRCLIB API. */
@@ -39,18 +40,22 @@ class GeniusLyricsRepository(
                     artist = artist,
                     url = "https://lrclib.net/api/get/${json["id"]?.jsonPrimitive?.content.orEmpty()}",
                     lyrics = json["plainLyrics"]?.jsonPrimitive?.contentOrNull,
+                    syncedLyrics = json["syncedLyrics"]?.jsonPrimitive?.contentOrNull,
                 )
             }.take(10)
         }
     }
 
     suspend fun fetch(candidate: GeniusCandidate): String = withContext(Dispatchers.IO) {
+        candidate.syncedLyrics?.takeIf(String::isNotBlank)?.trim()?.let { return@withContext it }
         candidate.lyrics?.takeIf(String::isNotBlank)?.trim()?.let { return@withContext it }
         val request = Request.Builder().url(candidate.url).header("User-Agent", USER_AGENT).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("Lyrics unavailable (${response.code})")
-            JSON.parseToJsonElement(response.body?.string().orEmpty()).jsonObject["plainLyrics"]?.jsonPrimitive?.content
-                ?.trim()?.takeIf(String::isNotBlank) ?: error("Lyrics were not found")
+            val json = JSON.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
+            json["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+                ?: json["plainLyrics"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+                ?: error("Lyrics were not found")
         }
     }
 
