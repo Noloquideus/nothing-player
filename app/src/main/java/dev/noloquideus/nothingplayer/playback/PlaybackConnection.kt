@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -120,6 +121,9 @@ class PlaybackConnection(context: Context) : AutoCloseable {
 
     fun togglePlayPause() = _controller.value?.let { if (it.isPlaying) it.pause() else it.play() } ?: Unit
     fun seekTo(positionMs: Long) = _controller.value?.seekTo(positionMs) ?: Unit
+    fun setPlaybackParameters(speed: Float, pitch: Float) {
+        _controller.value?.playbackParameters = PlaybackParameters(speed, pitch)
+    }
     fun previous() = _controller.value?.seekToPreviousMediaItem() ?: Unit
     fun next() = _controller.value?.seekToNextMediaItem() ?: Unit
     fun playNext(track: Track) {

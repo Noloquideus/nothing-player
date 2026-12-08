@@ -41,6 +41,7 @@ fun NothingPlayerApp(
             NowPlayingScreen(
                 viewModel = playerViewModel,
                 glyphViewModel = glyphViewModel,
+                equalizerViewModel = equalizerViewModel,
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onEditTrack = { track ->
