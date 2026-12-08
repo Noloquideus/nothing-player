@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -31,6 +32,8 @@ data class PlaybackState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val speed: Float = 1f,
+    val pitch: Float = 1f,
 )
 
 class PlaybackConnection(context: Context) : AutoCloseable {
@@ -45,6 +48,10 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     val serviceIsPlaying = PlaybackService.isPlaying
     private var positionJob: Job? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var persistedMediaId: String? = null
+    private var persistedPosition = -1L
+    private var persistedPlaying = false
+    private var persistedRepeatMode = Player.REPEAT_MODE_OFF
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
@@ -104,6 +111,12 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         val restorePosition = if (currentUri != null) player.currentPosition else resumePrefs.getLong(KEY_POSITION, 0L)
         player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
         player.repeatMode = resumePrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
+        player.setPlaybackParameters(
+            PlaybackParameters(
+                resumePrefs.getFloat(KEY_SPEED, 1f).coerceIn(0.5f, 2f),
+                resumePrefs.getFloat(KEY_PITCH, 1f).coerceIn(0.7071f, 1.4142f),
+            ),
+        )
         player.prepare()
         if (resumePrefs.getBoolean(KEY_PLAYING, false)) player.play()
     }
@@ -121,9 +134,9 @@ class PlaybackConnection(context: Context) : AutoCloseable {
 
     fun togglePlayPause() = _controller.value?.let { if (it.isPlaying) it.pause() else it.play() } ?: Unit
     fun seekTo(positionMs: Long) = _controller.value?.seekTo(positionMs) ?: Unit
-    fun setPlaybackParameters(speed: Float, pitch: Float) {
-        _controller.value?.playbackParameters = PlaybackParameters(speed, pitch)
-    }
+    fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(speed = speed)
+    fun setPlaybackPitch(pitch: Float) = setPlaybackParameters(pitch = pitch)
+    fun resetPlaybackParameters() = setPlaybackParameters(speed = 1f, pitch = 1f)
     fun previous() = _controller.value?.seekToPreviousMediaItem() ?: Unit
     fun next() = _controller.value?.seekToNextMediaItem() ?: Unit
     fun playNext(track: Track) {
@@ -165,13 +178,19 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     private fun publish(player: Player) {
-        player.currentMediaItem?.mediaId?.let { mediaId ->
+        val mediaId = player.currentMediaItem?.mediaId
+        val position = player.currentPosition.coerceAtLeast(0L)
+        if (mediaId != null && (mediaId != persistedMediaId || abs(position - persistedPosition) >= 1_000L || player.isPlaying != persistedPlaying || player.repeatMode != persistedRepeatMode)) {
             resumePrefs.edit()
                 .putString(KEY_MEDIA_ID, mediaId)
-                .putLong(KEY_POSITION, player.currentPosition.coerceAtLeast(0L))
+                .putLong(KEY_POSITION, position)
                 .putBoolean(KEY_PLAYING, player.isPlaying)
                 .putInt(KEY_REPEAT, player.repeatMode)
                 .apply()
+            persistedMediaId = mediaId
+            persistedPosition = position
+            persistedPlaying = player.isPlaying
+            persistedRepeatMode = player.repeatMode
         }
         _state.value = PlaybackState(
             isConnected = true,
@@ -181,7 +200,24 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.takeIf { it > 0 } ?: 0L,
             repeatMode = player.repeatMode,
+            speed = player.playbackParameters.speed,
+            pitch = player.playbackParameters.pitch,
         )
+    }
+
+    private fun setPlaybackParameters(speed: Float? = null, pitch: Float? = null) {
+        val player = _controller.value ?: return
+        val current = player.playbackParameters
+        val next = PlaybackParameters(
+            (speed ?: current.speed).coerceIn(0.5f, 2f),
+            (pitch ?: current.pitch).coerceIn(0.7071f, 1.4142f),
+        )
+        player.setPlaybackParameters(next)
+        resumePrefs.edit()
+            .putFloat(KEY_SPEED, next.speed)
+            .putFloat(KEY_PITCH, next.pitch)
+            .apply()
+        publish(player)
     }
 
     override fun close() {
@@ -214,5 +250,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         const val KEY_POSITION = "position_ms"
         const val KEY_PLAYING = "playing"
         const val KEY_REPEAT = "repeat_mode"
+        const val KEY_SPEED = "playback_speed"
+        const val KEY_PITCH = "playback_pitch"
     }
 }

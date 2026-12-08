@@ -23,6 +23,31 @@ class AudioStreamDownloader(
         .followRedirects(false)
         .build(),
 ) {
+    suspend fun downloadDirect(url: String, destination: File, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).header("User-Agent", "NothingPlayer/0.4 (Android)").build()
+        client.newCall(request).useCancellable { response ->
+            if (!response.isSuccessful) throw DownloadFailure.Network(IOException("HTTP ${response.code}"))
+            val body = response.body ?: throw DownloadFailure.Network()
+            val total = body.contentLength().takeIf { it > 0 }
+            var written = 0L
+            destination.parentFile?.mkdirs()
+            body.byteStream().use { input -> FileOutputStream(destination).use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    written += count
+                    if (written > MAX_AUDIO_BYTES) throw DownloadFailure.Storage()
+                    output.write(buffer, 0, count)
+                    total?.let { onProgress((written * 100 / it).toInt().coerceIn(0, 100)) }
+                }
+                output.fd.sync()
+            } }
+            if (written < 1024) throw DownloadFailure.Network()
+            onProgress(100)
+        }
+    }
     suspend fun download(
         audio: ExtractedAudio,
         destination: File,

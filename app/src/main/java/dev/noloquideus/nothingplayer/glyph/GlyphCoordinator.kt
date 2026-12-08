@@ -1,5 +1,8 @@
 package dev.noloquideus.nothingplayer.glyph
 
+import android.content.Context
+import android.os.PowerManager
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +12,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
 class GlyphCoordinator(
+    context: Context,
     private val scope: CoroutineScope,
     audioSessionId: StateFlow<Int>,
     isPlaying: StateFlow<Boolean>,
@@ -16,20 +20,29 @@ class GlyphCoordinator(
     val engine: AudioReactiveEngine,
     val controller: GlyphController,
 ) : AutoCloseable {
+    private val powerManager = context.applicationContext.getSystemService(PowerManager::class.java)
     private val visible = MutableStateFlow(false)
     private val audioPermissionGranted = MutableStateFlow(false)
+    private val trackOverride = MutableStateFlow<TrackGlyphOverride?>(null)
     private var settings = GlyphSettings()
     private var active = false
     private val jobs = mutableListOf<Job>()
 
     init {
-        jobs += combine(audioSessionId, isPlaying, settingsRepository.settings, visible, audioPermissionGranted) { session, playing, config, appVisible, permission ->
-            RuntimeState(session, playing, config, appVisible, permission)
+        val baseRuntime = combine(audioSessionId, isPlaying, settingsRepository.settings, visible, audioPermissionGranted) { session, playing, config, appVisible, permission ->
+            RuntimeState(session, playing, config, appVisible, permission, GlyphStatus.Disabled)
+        }.combine(controller.status) { runtime, glyphStatus -> runtime.copy(glyphStatus = glyphStatus) }
+        jobs += combine(baseRuntime, trackOverride) { state, override ->
+            state.copy(settings = resolve(state.settings, override))
         }.onEach { state ->
             settings = state.settings
-            active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted
+            active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
             controller.setVisible(state.visible)
-            if (state.visible && state.settings.enabled) controller.initializeIfSupported()
+            // Do not bind the system Glyph service during a cold Library launch.
+            // It is only needed once playback actually starts.
+            if (state.visible && state.playing && state.settings.enabled && state.glyphStatus.canInitialize()) {
+                controller.initializeIfSupported()
+            }
             when {
                 !state.settings.enabled -> {
                     engine.stop()
@@ -43,8 +56,8 @@ class GlyphCoordinator(
             }
         }.launchIn(scope)
 
-        jobs += combine(engine.frames, settingsRepository.settings) { frame, config -> frame to config }.onEach { (frame, config) ->
-            if (active) controller.send(frame, config.intensity)
+        jobs += combine(engine.frames, settingsRepository.settings, trackOverride) { frame, config, override -> frame to resolve(config, override) }.onEach { (frame, config) ->
+            if (active) controller.send(frame, config.intensity * policyMultiplier(config))
         }.launchIn(scope)
     }
 
@@ -54,6 +67,30 @@ class GlyphCoordinator(
 
     fun setAudioPermissionGranted(value: Boolean) {
         audioPermissionGranted.value = value
+    }
+
+    fun setTrackOverride(mode: String?, intensity: Float?, enabled: Boolean?) {
+        trackOverride.value = if (mode == null && intensity == null && enabled == null) null else TrackGlyphOverride(mode, intensity, enabled)
+    }
+
+    fun triggerTrackEvent() {
+        val config = resolve(settings, trackOverride.value)
+        if (config.enabled) controller.send(GlyphFrame.eventPulse(), config.intensity * policyMultiplier(config))
+    }
+
+    private fun resolve(global: GlyphSettings, override: TrackGlyphOverride?): GlyphSettings = override?.let {
+        global.copy(
+            mode = it.mode?.let { value -> runCatching { GlyphMode.valueOf(value) }.getOrNull() } ?: global.mode,
+            intensity = it.intensity ?: global.intensity,
+            enabled = it.enabled ?: global.enabled,
+        )
+    } ?: global
+
+    private fun policyMultiplier(config: GlyphSettings): Float {
+        val powerMultiplier = if (config.batterySaver && powerManager.isPowerSaveMode) 0.45f else 1f
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val night = config.nightMode && (hour >= 23 || hour < 7)
+        return powerMultiplier * if (night) config.nightIntensity else 1f
     }
 
     override fun close() {
@@ -68,5 +105,11 @@ class GlyphCoordinator(
         val settings: GlyphSettings,
         val visible: Boolean,
         val permissionGranted: Boolean,
+        val glyphStatus: GlyphStatus,
     )
+
+    private fun GlyphStatus.canRenderFrames(): Boolean = this is GlyphStatus.Ready || this is GlyphStatus.Active
+    private fun GlyphStatus.canInitialize(): Boolean = this is GlyphStatus.Disabled || this is GlyphStatus.Background
+
+    private data class TrackGlyphOverride(val mode: String?, val intensity: Float?, val enabled: Boolean?)
 }

@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.MetadataResult
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.model.Track
@@ -30,18 +31,81 @@ class LibraryViewModel(
     private val dismissedDownload = MutableStateFlow<java.util.UUID?>(null)
     private val _downloadSheetOpen = MutableStateFlow(false)
     val downloadSheetOpen = _downloadSheetOpen.asStateFlow()
+    private val _metadataSearchOpen = MutableStateFlow(false)
+    val metadataSearchOpen = _metadataSearchOpen.asStateFlow()
+    private val _metadataResults = MutableStateFlow<List<MetadataResult>>(emptyList())
+    val metadataResults = _metadataResults.asStateFlow()
+    private val _metadataSearching = MutableStateFlow(false)
+    val metadataSearching = _metadataSearching.asStateFlow()
+    private val _createSongOpen = MutableStateFlow(false)
+    val createSongOpen = _createSongOpen.asStateFlow()
+    private val _artistSheetOpen = MutableStateFlow(false)
+    val artistSheetOpen = _artistSheetOpen.asStateFlow()
+    private val _selectedArtistId = MutableStateFlow<Long?>(null)
+    val selectedArtistId = _selectedArtistId.asStateFlow()
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query) { rows, search ->
-        if (search.isBlank()) rows else rows.filter {
-            it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)
+    val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query, _selectedArtistId) { rows, search, artistId ->
+        val selectedName = artists.value.firstOrNull { it.id == artistId }?.name
+        rows.filter {
+            (search.isBlank() || it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)) &&
+                (artistId == null || it.artistId == artistId || selectedName?.let { name -> it.artist.contains(name, ignoreCase = true) } == true)
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val playbackState = playback.state
 
     fun setSearchQuery(value: String) { query.value = value }
+    fun openArtists() { _artistSheetOpen.value = true }
+    fun closeArtists() { _artistSheetOpen.value = false }
+    fun selectArtist(id: Long?) { _selectedArtistId.value = id }
+    fun createArtist(name: String) {
+        scope.launch {
+            val artist = repository.createArtist(name)
+            if (artist != null) _message.value = "Artist created: ${artist.name}"
+        }
+    }
+    fun deleteArtist(id: Long) {
+        scope.launch {
+            repository.deleteArtist(id)
+            if (_selectedArtistId.value == id) _selectedArtistId.value = null
+            _message.value = "Artist deleted; songs were kept"
+        }
+    }
+    fun attachTrackToArtist(track: Track, artistId: Long) {
+        scope.launch {
+            repository.attachTrackToArtist(track.uri, artistId)
+            _message.value = "Song attached to artist"
+        }
+    }
+
+    fun openMetadataSearch() {
+        _metadataResults.value = emptyList()
+        _metadataSearchOpen.value = true
+    }
+    fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
+    fun closeCreateSong() { _createSongOpen.value = false }
+    fun closeMetadataSearch() { _metadataSearchOpen.value = false }
+    fun searchMetadata(value: String) {
+        if (value.isBlank()) return
+        scope.launch {
+            _metadataSearching.value = true
+            _metadataResults.value = runCatching { repository.searchMetadata(value.trim()) }
+                .onFailure { _message.value = it.message ?: "Metadata search failed" }
+                .getOrDefault(emptyList())
+            _metadataSearching.value = false
+        }
+    }
+    fun saveMetadata(result: MetadataResult) {
+        scope.launch {
+            repository.saveMetadata(result)
+            _metadataSearchOpen.value = false
+            _createSongOpen.value = false
+            _message.value = "Saved cover and lyrics. Attach an MP3 from the library later."
+        }
+    }
 
     fun import(uris: List<Uri>) {
         scope.launch {
@@ -60,11 +124,19 @@ class LibraryViewModel(
         playback.removeMediaItem(track.uri)
         scope.launch { repository.remove(track.uri) }
     }
+    fun attachAudio(track: Track, uri: Uri) {
+        scope.launch {
+            val attached = runCatching { repository.attachAudio(track.uri, uri) }
+                .onFailure { _message.value = it.message ?: "Could not attach MP3" }
+                .getOrNull()
+            if (attached != null) _message.value = "MP3 attached to ${attached.title}"
+        }
+    }
     fun moveUp(track: Track) = scope.launch { repository.move(track.uri, -1) }
     fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
     fun beginEdit(track: Track) { _editingTrack.value = track }
     fun cancelEdit() { _editingTrack.value = null }
-    fun saveEdits(title: String, artist: String, lyrics: String, artwork: ByteArray?) {
+    fun saveEdits(title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
         val track = _editingTrack.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
@@ -79,6 +151,7 @@ class LibraryViewModel(
                 lyrics = lyrics.trim(),
                 artwork = artwork,
             )
+            repository.updateGlyphOverride(track.uri, glyphMode, glyphIntensity, glyphEnabled)
             _editingTrack.value = null
             _message.value = "Track updated"
         }

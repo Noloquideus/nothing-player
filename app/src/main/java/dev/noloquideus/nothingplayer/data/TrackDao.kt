@@ -46,4 +46,19 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET sortOrder = CASE WHEN uri = :firstUri THEN :secondOrder WHEN uri = :secondUri THEN :firstOrder ELSE sortOrder END WHERE uri IN (:firstUri, :secondUri)")
     suspend fun swapSortOrder(firstUri: String, firstOrder: Long, secondUri: String, secondOrder: Long)
+
+    @Query("SELECT * FROM tracks WHERE audioHash = :audioHash LIMIT 1")
+    suspend fun findByAudioHash(audioHash: String): TrackEntity?
+
+    @Query("UPDATE tracks SET artist = :artist, artistId = :artistId WHERE uri = :uri")
+    suspend fun updateArtist(uri: String, artist: String, artistId: Long?)
+
+    @Query("UPDATE tracks SET artistId = NULL WHERE artistId = :artistId")
+    suspend fun clearPrimaryArtist(artistId: Long)
+
+    @Query("UPDATE tracks SET glyphMode = :mode, glyphIntensity = :intensity, glyphEnabled = :enabled WHERE uri = :uri")
+    suspend fun updateGlyphOverride(uri: String, mode: String?, intensity: Float?, enabled: Boolean?)
+
+    @Query("UPDATE tracks SET audioHash = :audioHash WHERE uri = :uri")
+    suspend fun updateAudioHash(uri: String, audioHash: String)
 }

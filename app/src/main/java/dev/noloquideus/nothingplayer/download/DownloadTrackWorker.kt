@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class DownloadTrackWorker(
     appContext: Context,
@@ -36,7 +38,11 @@ class DownloadTrackWorker(
 
     override suspend fun doWork(): Result {
         val rawUrl = inputData.getString(KEY_URL).orEmpty()
-        val videoId = YoutubeUrl.parse(rawUrl).getOrElse { return failure(it) }
+        val parsedVideoId = YoutubeUrl.parse(rawUrl).getOrNull()
+        if (parsedVideoId == null) {
+            return if (Mp3PartyProvider().supports(rawUrl)) externalProviderWork(rawUrl) else failure(DownloadFailure.InvalidUrl())
+        }
+        val videoId = parsedVideoId
         val normalizedUrl = YoutubeUrl.canonical(videoId)
         val workingDir = File(applicationContext.filesDir, "download-staging/$id")
         var title = ""
@@ -90,6 +96,35 @@ class DownloadTrackWorker(
             workingDir.deleteRecursively()
         }
     }
+
+    private suspend fun externalProviderWork(sourceUrl: String): Result {
+        val workingDir = File(applicationContext.filesDir, "download-staging/$id")
+        var title = ""
+        try {
+            publish(DownloadStage.PREPARING, normalizedUrl = sourceUrl)
+            val providerTrack = Mp3PartyProvider().resolve(sourceUrl)
+            title = providerTrack.title
+            check(workingDir.mkdirs()) { "Could not create download directory" }
+            val staged = File(workingDir, "source.mp3")
+            publish(DownloadStage.DOWNLOADING, 0, title, sourceUrl)
+            downloader.downloadDirect(providerTrack.audioUrl, staged) { progress -> reportProgress(DownloadStage.DOWNLOADING, progress, title, sourceUrl) }
+            validateMp3(staged)
+            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(providerTrack.thumbnailUrl?.toHttpUrlOrNull()))
+            val target = File(applicationContext.filesDir, "music/${hashSource(sourceUrl)}.mp3").apply { parentFile?.mkdirs() }
+            publish(DownloadStage.IMPORTING, title = title, normalizedUrl = sourceUrl)
+            moveAtomically(staged, target)
+            importAtomically(target, sourceUrl, providerTrack.title, providerTrack.artist, artwork)
+            return success(title, sourceUrl, "Saved to your library")
+        } catch (failure: DownloadFailure) {
+            return failure(failure, title, sourceUrl)
+        } catch (error: Exception) {
+            return failure(DownloadFailure.Import(), title, sourceUrl, error.message)
+        } finally {
+            workingDir.deleteRecursively()
+        }
+    }
+
+    private fun hashSource(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
     private suspend fun importAtomically(
         finalFile: File,

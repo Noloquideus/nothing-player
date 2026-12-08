@@ -20,6 +20,11 @@ data class TrackEntity(
     val sourceUrl: String? = null,
     val localFilePath: String? = null,
     @ColumnInfo(defaultValue = "0") val sortOrder: Long = 0L,
+    val artistId: Long? = null,
+    val audioHash: String? = null,
+    val glyphMode: String? = null,
+    val glyphIntensity: Float? = null,
+    val glyphEnabled: Boolean? = null,
 ) {
     fun asExternalModel() = Track(
         uri = uri,
@@ -33,5 +38,10 @@ data class TrackEntity(
         sourceUrl = sourceUrl,
         localFilePath = localFilePath,
         sortOrder = sortOrder,
+        artistId = artistId,
+        audioHash = audioHash,
+        glyphMode = glyphMode,
+        glyphIntensity = glyphIntensity,
+        glyphEnabled = glyphEnabled,
     )
 }

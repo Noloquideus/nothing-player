@@ -12,6 +12,11 @@ data class Track(
     val sourceUrl: String? = null,
     val localFilePath: String? = null,
     val sortOrder: Long = 0L,
+    val artistId: Long? = null,
+    val audioHash: String? = null,
+    val glyphMode: String? = null,
+    val glyphIntensity: Float? = null,
+    val glyphEnabled: Boolean? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         other is Track && uri == other.uri && title == other.title && artist == other.artist &&

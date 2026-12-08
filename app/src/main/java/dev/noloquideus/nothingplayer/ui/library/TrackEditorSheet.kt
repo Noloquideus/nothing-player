@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +50,8 @@ import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.lyrics.GeniusCandidate
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import dev.noloquideus.nothingplayer.glyph.GlyphMode
+import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,12 +59,17 @@ import kotlinx.coroutines.launch
 fun TrackEditorSheet(
     track: Track,
     onDismiss: () -> Unit,
-    onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?) -> Unit,
+    onReplaceAudio: (Uri) -> Unit,
+    onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
     var artist by remember(track.uri) { mutableStateOf(track.artist) }
     var lyrics by remember(track.uri) { mutableStateOf(track.lyrics) }
     var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
+    var glyphMode by remember(track.uri) { mutableStateOf(track.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() }) }
+    var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
+    var glyphEnabled by remember(track.uri) { mutableStateOf(track.glyphEnabled ?: true) }
+    var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     var candidates by remember { mutableStateOf<List<GeniusCandidate>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(false) }
@@ -66,6 +78,9 @@ fun TrackEditorSheet(
     val genius = remember { GeniusLyricsRepository() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) cropUri = uri
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onReplaceAudio(uri)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -98,14 +113,58 @@ fun TrackEditorSheet(
                 )
             }
             Text("Tap artwork to crop or replace", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(
+                onClick = { audioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.AudioFile, null)
+                Text(if (track.isAvailable) "REPLACE MP3 FILE" else "ATTACH MP3 FILE")
+            }
+            Text("METADATA", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                artist,
+                { artist = it },
+                label = { Text("Artist / create or assign artist") },
+                supportingText = { Text("Saving creates the artist automatically and links this song to it.") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             OutlinedTextField(
                 lyrics,
                 { lyrics = it },
-                label = { Text("Lyrics") },
+                label = { Text("Lyrics / LRC") },
                 minLines = 6,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+            )
+            TextButton(
+                onClick = {
+                    val lines = if (LrcParser.isLrc(lyrics)) LrcParser.parse(lyrics).map { it.text } else lyrics.lines()
+                        .map(String::trim).filter(String::isNotBlank)
+                    if (lines.isNotEmpty()) {
+                        val start = (lrcStartDelay * 1_000L).toLong().coerceAtLeast(0L)
+                        val available = (track.durationMs - start).coerceAtLeast(5_000L)
+                        val step = if (lines.size == 1) 0L else available / (lines.size - 1)
+                        lyrics = lines.mapIndexed { index, line ->
+                            dev.noloquideus.nothingplayer.lyrics.LrcLine(start + index * step, line)
+                        }.let(LrcParser::toLrc)
+                    }
+                },
+                enabled = lyrics.lines().any { it.isNotBlank() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (LrcParser.isLrc(lyrics)) "REBUILD LRC TIMING" else "CREATE TIMED LRC FROM LINES") }
+            Text("START DELAY: ${lrcStartDelay.toInt()}s", style = MaterialTheme.typography.labelSmall)
+            Slider(value = lrcStartDelay, onValueChange = { lrcStartDelay = it }, valueRange = 0f..30f, steps = 29)
+            if (LrcParser.isLrc(lyrics)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { lyrics = LrcParser.shift(lyrics, -500L) }, modifier = Modifier.weight(1f)) { Text("-0.5 SEC") }
+                    TextButton(onClick = { lyrics = LrcParser.shift(lyrics, 500L) }, modifier = Modifier.weight(1f)) { Text("+0.5 SEC") }
+                }
+            }
+            Text(
+                "You can fine-tune each [mm:ss.xx] timestamp manually. LRC syncs by line; word-level sync requires word timestamps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(
                 onClick = {
@@ -120,10 +179,26 @@ fun TrackEditorSheet(
                 },
                 enabled = !lyricsLoading && title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS ONLINE") }
+            ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS / LRC ONLINE") }
+            Text(
+                if (dev.noloquideus.nothingplayer.lyrics.LrcParser.isLrc(lyrics)) "SYNCED LRC DETECTED" else "Plain lyrics — paste or find an LRC to sync",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlyphMode.entries.forEach { mode ->
+                    FilterChip(selected = glyphMode == mode, onClick = { glyphMode = if (glyphMode == mode) null else mode }, label = { Text(mode.name) })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Enabled", modifier = Modifier.weight(1f))
+                Switch(checked = glyphEnabled, onCheckedChange = { glyphEnabled = it })
+            }
+            Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL") }
-                Button(onClick = { onSave(title, artist, lyrics, artwork) }, enabled = title.isNotBlank()) { Text("SAVE") }
+                Button(onClick = { onSave(title, artist, lyrics, artwork, glyphMode?.name, glyphIntensity, glyphEnabled) }, enabled = title.isNotBlank()) { Text("SAVE") }
             }
         }
     }

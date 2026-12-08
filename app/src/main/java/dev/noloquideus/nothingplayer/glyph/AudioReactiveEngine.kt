@@ -24,6 +24,7 @@ class AudioReactiveEngine : AutoCloseable {
     private var generation = 0
     private var waveform: ByteArray? = null
     private var fft: ByteArray? = null
+    @Volatile private var lastFrameAtMs = 0L
 
     @Synchronized
     fun start(audioSessionId: Int, mode: GlyphMode) {
@@ -36,6 +37,7 @@ class AudioReactiveEngine : AutoCloseable {
         releaseVisualizer()
         waveform = null
         fft = null
+        lastFrameAtMs = 0L
         val callbackGeneration = generation
         try {
             val created = Visualizer(audioSessionId)
@@ -85,11 +87,15 @@ class AudioReactiveEngine : AutoCloseable {
         releaseVisualizer()
         waveform = null
         fft = null
+        lastFrameAtMs = 0L
         _frames.value = GlyphFrame.blank()
         _status.value = AudioAnalysisStatus.Idle
     }
 
     private fun emitFrame() {
+        val now = System.currentTimeMillis()
+        if (now - lastFrameAtMs < FRAME_INTERVAL_MS) return
+        lastFrameAtMs = now
         _frames.value = GlyphFrameRenderer.render(mode, waveform, fft)
     }
 
@@ -103,7 +109,12 @@ class AudioReactiveEngine : AutoCloseable {
         activeSessionId = 0
         waveform = null
         fft = null
+        lastFrameAtMs = 0L
     }
 
     override fun close() = stop()
+
+    private companion object {
+        const val FRAME_INTERVAL_MS = 33L
+    }
 }
