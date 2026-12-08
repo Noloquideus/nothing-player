@@ -61,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
@@ -181,8 +183,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             onDrag = { delta ->
                                 if (draggingUri == track.uri) {
                                     dragOffset += delta
-                                    if (dragOffset <= -56f) { viewModel.moveUp(track); dragOffset += 56f }
-                                    if (dragOffset >= 56f) { viewModel.moveDown(track); dragOffset -= 56f }
+                                    if (dragOffset <= -64f) { viewModel.moveUp(track); dragOffset += 64f }
+                                    if (dragOffset >= 64f) { viewModel.moveDown(track); dragOffset -= 64f }
                                 }
                             },
                             onDragEnd = { draggingUri = null; dragOffset = 0f },
@@ -293,13 +295,23 @@ private fun TrackRow(
     var menuOpen by remember { mutableStateOf(false) }
     val animatedOffset by animateFloatAsState(
         targetValue = if (isDragging) dragOffset else 0f,
-        animationSpec = tween(120),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "track-drag-offset",
+    )
+    val lift by animateFloatAsState(
+        targetValue = if (isDragging) 1.025f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "track-drag-lift",
     )
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (isDragging || selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
-            .graphicsLayer { translationY = animatedOffset }
+            .graphicsLayer {
+                translationY = animatedOffset
+                scaleX = lift
+                scaleY = lift
+                shadowElevation = if (isDragging) 12.dp.toPx() else 0f
+            }
             .pointerInput(track.uri) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { onDragStart() },
