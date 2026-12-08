@@ -7,6 +7,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,6 +29,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphFrame
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
+import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
@@ -51,6 +56,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     var panel by remember { mutableStateOf(PlayerPanel.MAIN) }
     var speed by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(0f) }
+    var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(track?.uri) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { panel = PlayerPanel.MAIN }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -59,7 +65,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, lyricsLoading, lyricsError, onEditTrack, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, { syncedLyrics = it }, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -74,7 +80,40 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
 
 @Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, modifier: Modifier) { Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(track?.artist ?: "Import a track from Library", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("GLYPH / ${glyphStatusText(status)}", color = NothingRed, style = MaterialTheme.typography.labelLarge); Box(Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize()) }; TextButton(onClick = onOpenGlyph, modifier = Modifier.align(Alignment.End)) { Text("OPEN GLYPH STUDIO") } } }
 
-@Composable private fun LyricsContent(track: Track?, loading: Boolean, error: String?, onEdit: (Track) -> Unit, modifier: Modifier) { Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Surface(Modifier.fillMaxWidth().weight(1f), color = NothingSurface, shape = RoundedCornerShape(18.dp)) { if (track?.lyrics.isNullOrBlank()) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant); track?.let { TextButton(onClick = { onEdit(it) }) { Text("EDIT TRACK") } } } else Text(track?.lyrics.orEmpty(), Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), style = MaterialTheme.typography.bodyLarge) } } }
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, onSyncedChange: (Boolean) -> Unit, onEdit: (Track) -> Unit, modifier: Modifier) {
+    val value = track?.lyrics.orEmpty()
+    val lrcLines = remember(value) { LrcParser.parse(value) }
+    val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(Modifier.fillMaxWidth().weight(1f), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
+            when {
+                value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    track?.let { TextButton(onClick = { onEdit(it) }) { Text("EDIT TRACK") } }
+                }
+                lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), style = MaterialTheme.typography.bodyLarge)
+                else -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        TextButton(onClick = { onSyncedChange(true) }) { Text("SYNCED LRC", color = if (synced) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant) }
+                        TextButton(onClick = { onSyncedChange(false) }) { Text("PLAIN TEXT", color = if (!synced) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    if (!synced) {
+                        Text(lrcLines.joinToString("\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    } else {
+                        val listState = rememberLazyListState()
+                        LaunchedEffect(activeLine) { if (activeLine >= 0) listState.animateScrollToItem(activeLine) }
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+                            itemsIndexed(lrcLines) { index, line ->
+                                val color by animateColorAsState(if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground, label = "lrc-line-color")
+                                Text(line.text, color = color, style = if (index == activeLine) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable private fun AudioContent(speed: Float, pitch: Float, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Playback controls", style = MaterialTheme.typography.titleMedium); Text("Speed ${(speed * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant); Slider(speed, onSpeed, valueRange = .5f..2f, steps = 5); Text("Pitch ${if (pitch >= 0) "+" else ""}${pitch.toInt()} semitones", color = MaterialTheme.colorScheme.onSurfaceVariant); Slider(pitch, onPitch, valueRange = -6f..6f, steps = 11); Text("Changes apply immediately to the current player.", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
