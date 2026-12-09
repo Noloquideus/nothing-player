@@ -1,7 +1,10 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import android.content.Context
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsSource
+import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
@@ -17,8 +20,14 @@ class PlayerViewModel(
     private val trackRepository: TrackRepository,
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
+    context: Context,
 ) {
     private val lyricsRepository = GeniusLyricsRepository()
+    private val lyricsSourceSettings = LyricsSourceSettings(context)
+    private val _lyricsSource = MutableStateFlow(lyricsSourceSettings.selected())
+    val lyricsSource = _lyricsSource.asStateFlow()
+    private val _lyricsSourceOrder = MutableStateFlow(lyricsSourceSettings.order())
+    val lyricsSourceOrder = _lyricsSourceOrder.asStateFlow()
     private val _lyricsLoading = MutableStateFlow(false)
     val lyricsLoading = _lyricsLoading.asStateFlow()
     private val _lyricsError = MutableStateFlow<String?>(null)
@@ -33,6 +42,14 @@ class PlayerViewModel(
     fun setPlaybackSpeed(speed: Float) = playback.setPlaybackSpeed(speed)
     fun setPlaybackPitch(pitch: Float) = playback.setPlaybackPitch(pitch)
     fun resetPlaybackParameters() = playback.resetPlaybackParameters()
+    fun selectLyricsSource(source: LyricsSource) {
+        lyricsSourceSettings.select(source)
+        _lyricsSource.value = source
+    }
+    fun setLyricsSourceOrder(order: List<LyricsSource>) {
+        lyricsSourceSettings.setOrder(order)
+        _lyricsSourceOrder.value = order
+    }
     fun previous() = playback.previous()
     fun next() = playback.next()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
@@ -41,7 +58,13 @@ class PlayerViewModel(
         scope.launch {
             _lyricsLoading.value = true
             _lyricsError.value = null
-            runCatching { lyricsRepository.search("${track.artist} ${track.title}").firstOrNull()?.let { lyricsRepository.fetch(it) } ?: error("Lyrics not found") }
+            runCatching {
+                val source = _lyricsSource.value
+                if (source != LyricsSource.AUTO && source != LyricsSource.LRCLIB) {
+                    error("${source.title} пока требует отдельной авторизации")
+                }
+                lyricsRepository.search("${track.artist} ${track.title}").firstOrNull()?.let { lyricsRepository.fetch(it) } ?: error("Lyrics not found")
+            }
                 .onSuccess { trackRepository.updateLyrics(track.uri, it) }
                 .onFailure { _lyricsError.value = it.message ?: "Lyrics unavailable" }
             _lyricsLoading.value = false

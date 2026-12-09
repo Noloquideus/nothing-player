@@ -64,7 +64,7 @@ class NothingPlayerApplication : Application() {
             controller = GlyphController(this),
         )
         libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope)
-        playerViewModel = PlayerViewModel(trackRepository, playback, applicationScope)
+        playerViewModel = PlayerViewModel(trackRepository, playback, applicationScope, this)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.refreshAvailability() }
