@@ -316,11 +316,7 @@ private fun TrackRow(
         TrackArtwork(track)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            if (track.title.uppercase().all { it in " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./-" }) {
-                NothingDotTitle(track.title, compact = true, color = if (selected) NothingRed else MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxWidth())
-            } else {
-                Text(track.title, fontWeight = FontWeight.Bold, color = if (selected) NothingRed else MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            NothingDotTitle(track.title, compact = true, color = if (selected) NothingRed else MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxWidth())
             Text(
                 if (track.isAvailable) track.artist else "File unavailable",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
