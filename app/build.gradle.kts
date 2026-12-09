@@ -13,8 +13,8 @@ android {
         applicationId = "dev.noloquideus.nothingplayer"
         minSdk = 33
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 3
+        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

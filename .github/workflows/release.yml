@@ -1,0 +1,62 @@
+name: Release Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish APK
+    runs-on: ubuntu-latest
+    env:
+      VERSION_NAME: ${{ github.ref_name }}
+      VERSION_CODE: ${{ github.run_number }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 cmake;3.22.1 ndk;29.0.14206865"
+
+      - name: Download verified vendor dependencies
+        shell: pwsh
+        run: |
+          ./scripts/download-glyph-sdk.ps1
+          ./scripts/download-lame.ps1
+
+      - name: Build debug APK
+        shell: bash
+        env:
+          APP_VERSION_NAME: ${{ startsWith(github.ref_name, 'v') && github.ref_name || '0.3.0' }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nothing-player-${{ github.ref_name }}
+          path: release/*.apk
+
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release/*.apk
