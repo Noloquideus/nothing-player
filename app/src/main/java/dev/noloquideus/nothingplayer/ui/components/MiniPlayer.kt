@@ -51,8 +51,8 @@ fun MiniPlayer(
                 ArtworkImage(track.artwork, "Album artwork", Modifier, 44.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    NothingDotTitle(track.title, compact = true, modifier = Modifier.fillMaxWidth())
-                    NothingDotTitle(track.artist, compact = true, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}",
                         style = MaterialTheme.typography.bodyMedium,
