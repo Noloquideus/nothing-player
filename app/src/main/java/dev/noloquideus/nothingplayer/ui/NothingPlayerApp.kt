@@ -18,6 +18,8 @@ private object Routes {
     const val Player = "player"
     const val Glyph = "glyph"
     const val Equalizer = "equalizer"
+    const val Studio = "studio"
+    const val PlayerAudio = "player_audio"
 }
 
 @Composable
@@ -33,7 +35,7 @@ fun NothingPlayerApp(
             LibraryScreen(
                 viewModel = libraryViewModel,
                 onOpenPlayer = { navController.navigate(Routes.Player) },
-                onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
             )
         }
@@ -48,6 +50,30 @@ fun NothingPlayerApp(
                     libraryViewModel.beginEdit(track)
                     navController.popBackStack(Routes.Library, inclusive = false)
                 },
+            )
+        }
+        composable(Routes.PlayerAudio) {
+            NowPlayingScreen(
+                viewModel = playerViewModel,
+                glyphViewModel = glyphViewModel,
+                equalizerViewModel = equalizerViewModel,
+                onBack = navController::popBackStack,
+                onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onEditTrack = { track ->
+                    libraryViewModel.beginEdit(track)
+                    navController.popBackStack(Routes.Library, inclusive = false)
+                },
+                openAudioOnStart = true,
+            )
+        }
+        composable(Routes.Studio) {
+            StudioScreen(
+                playerViewModel = playerViewModel,
+                onBack = navController::popBackStack,
+                onOpenPlayer = { navController.navigate(Routes.Player) },
+                onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
+                onOpenAudio = { navController.navigate(Routes.PlayerAudio) },
             )
         }
         composable(Routes.Glyph) {

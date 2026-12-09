@@ -95,6 +95,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
     var selectedTab by remember { mutableStateOf("TRACKS") }
+    var searchOpen by remember { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
@@ -111,42 +112,36 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    NothingDotTitle("LIBRARY.")
-                    NothingLabel(
-                        "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL STORAGE",
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                Spacer(Modifier.width(2.dp))
-                IconButton(
-                    onClick = viewModel::openCreateSong,
-                    modifier = Modifier.background(NothingRed, CircleShape).size(52.dp),
-                ) { Icon(Icons.Default.Add, "Import MP3 files", modifier = Modifier.size(30.dp)) }
+            NothingDotTitle("LIBARY")
+            Text("${allTracks.size} songs · On this device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = viewModel::setSearchQuery,
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    placeholder = { Text("Search songs") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = viewModel::setSearchQuery,
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                placeholder = { Text("Search your music") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            NothingSegmentedControl(
-                options = listOf("TRACKS", "ARTISTS"),
-                selectedIndex = if (selectedTab == "TRACKS") 0 else 1,
-                onSelected = { index ->
-                    selectedTab = if (index == 0) "TRACKS" else "ARTISTS"
-                    if (index == 1) viewModel.openArtists()
-                },
-                modifier = Modifier.padding(vertical = 10.dp),
-            )
-            Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ALL TRACKS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("⇵  TITLE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Songs", "Artists").forEachIndexed { index, label ->
+                    val active = (selectedTab == "TRACKS") == (index == 0)
+                    Text(label, modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(if (active) NothingRed else NothingSurfaceHigh)
+                        .clickable {
+                            selectedTab = if (index == 0) "TRACKS" else "ARTISTS"
+                            if (index == 1) viewModel.openArtists()
+                        }.padding(horizontal = 16.dp, vertical = 9.dp),
+                        color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Recently added  ↓", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("+ Add", modifier = Modifier.clickable(onClick = viewModel::openCreateSong).padding(6.dp), color = NothingRed, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
             }
             if (allTracks.isEmpty()) {
                 EmptyLibrary(onImport = viewModel::openCreateSong)
@@ -155,7 +150,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     state = listState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(tracks, key = { _, track -> track.uri }) { _, track ->
                         TrackRow(
@@ -187,14 +182,11 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 MiniPlayer(current, playback, onOpenPlayer, viewModel::togglePlayPause)
                 Spacer(Modifier.height(10.dp))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("LIBRARY", color = NothingRed, style = MaterialTheme.typography.labelLarge)
-                Text(
-                    "GLYPH",
-                    modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text("EQ", modifier = Modifier.clickable(onClick = onOpenEqualizer).padding(8.dp), style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                Text("⌂\nHome", modifier = Modifier.clickable { searchOpen = false; viewModel.setSearchQuery("") }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                Text("⌕\nSearch", modifier = Modifier.clickable { searchOpen = true }.padding(8.dp), color = if (searchOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                Text("▤\nLibrary", modifier = Modifier.padding(8.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
+                Text("◉\nStudio", modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -295,7 +287,7 @@ private fun TrackRow(
     )
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .background(if (isDragging || selected) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .background(if (isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer {
                 translationY = animatedOffset
                 scaleX = lift
@@ -310,33 +302,33 @@ private fun TrackRow(
                     onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
                 )
             }
-            .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+            .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 0.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackArtwork(track)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(track.title, fontWeight = FontWeight.Bold, color = if (selected) NothingRed else MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             Text(
                 if (track.isAvailable) track.artist else "File unavailable",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         if (track.isAvailable) {
-            Text(dev.noloquideus.nothingplayer.ui.components.formatDuration(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Track actions") }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("Edit track") },
+                        text = { Text("Edit track", style = MaterialTheme.typography.bodyMedium) },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { menuOpen = false; onEdit() },
                     )
-                    DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; onPlayNext() })
-                    DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; onAddToQueue() })
+                    DropdownMenuItem(text = { Text("Play next", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onPlayNext() })
+                    DropdownMenuItem(text = { Text("Add to queue", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onAddToQueue() })
                     DropdownMenuItem(
-                        text = { Text("Remove") },
+                        text = { Text("Remove", style = MaterialTheme.typography.bodyMedium) },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },
                         onClick = { menuOpen = false; onRemove() },
                     )

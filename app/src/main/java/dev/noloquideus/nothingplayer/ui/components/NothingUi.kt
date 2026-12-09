@@ -46,10 +46,10 @@ private val DotTitleStyle = TextStyle(
 fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = NothingWhite) {
     val value = text.uppercase().map { CyrillicDotMap[it] ?: it }.joinToString("")
     if (value.all { it in DotGlyphs }) {
-        BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 28.dp else 42.dp)) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp)) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
                 val rows = 7
-                val columns = value.sumOf { DotGlyphs[it]!!.size + 1 } - 1
+                val columns = value.sumOf { DotGlyphs[it]!!.first().length + 1 } - 1
                 val scale = minOf(size.width / columns, size.height / rows)
                 val dot = (scale * 0.34f).coerceAtLeast(1.2f)
                 var cursor = 0f
@@ -70,7 +70,7 @@ fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolea
                             }
                         }
                     }
-                    cursor += (glyph.size + 1) * scale
+                    cursor += (glyph.first().length + 1) * scale
                 }
             }
         }
