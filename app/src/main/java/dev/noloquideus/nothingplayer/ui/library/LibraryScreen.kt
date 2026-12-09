@@ -67,6 +67,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
+import dev.noloquideus.nothingplayer.ui.components.NothingLabel
+import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
@@ -110,11 +113,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("LIBRARY.", style = MaterialTheme.typography.displayLarge)
-                    Text(
+                    NothingDotTitle("LIBRARY.")
+                    NothingLabel(
                         "${allTracks.size.toString().padStart(2, '0')} TRACKS / LOCAL STORAGE",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -134,24 +135,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("TRACKS", "ARTISTS").forEach { tab ->
-                    val active = selectedTab == tab
-                    Text(
-                        tab,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.background)
-                            .clickable {
-                                selectedTab = tab
-                                if (tab == "ARTISTS") viewModel.openArtists()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
+            NothingSegmentedControl(
+                options = listOf("TRACKS", "ARTISTS"),
+                selectedIndex = if (selectedTab == "TRACKS") 0 else 1,
+                onSelected = { index ->
+                    selectedTab = if (index == 0) "TRACKS" else "ARTISTS"
+                    if (index == 1) viewModel.openArtists()
+                },
+                modifier = Modifier.padding(vertical = 10.dp),
+            )
             Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("ALL TRACKS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("⇵  TITLE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

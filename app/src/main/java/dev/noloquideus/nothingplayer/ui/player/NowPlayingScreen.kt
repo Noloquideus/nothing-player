@@ -35,6 +35,10 @@ import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
+import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
+import dev.noloquideus.nothingplayer.ui.components.NothingLabel
+import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
+import dev.noloquideus.nothingplayer.ui.components.NothingOutlineCard
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -75,10 +79,10 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     }
 }
 
-@Composable private fun PlayerHeader(title: String, onBack: () -> Unit) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)) } }
+@Composable private fun PlayerHeader(title: String, onBack: () -> Unit) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; NothingDotTitle(title, Modifier.weight(1f), compact = true); Icon(Icons.Default.MoreVert, "More") } }
 private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> "LYRICS"; PlayerPanel.AUDIO -> "SPEED / PITCH"; PlayerPanel.EQUALIZER -> "EQUALIZER"; PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> "NOW PLAYING" }
 
-@Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, modifier: Modifier) { Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(track?.artist ?: "Import a track from Library", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("GLYPH / ${glyphStatusText(status)}", color = NothingRed, style = MaterialTheme.typography.labelLarge); Box(Modifier.fillMaxWidth().weight(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize()) }; TextButton(onClick = onOpenGlyph, modifier = Modifier.align(Alignment.End)) { Text("OPEN GLYPH STUDIO") } } }
+@Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, modifier: Modifier) { Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize()) }; Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Column(Modifier.weight(1f)) { NothingDotTitle(track?.title ?: "NOTHING PLAYING", compact = true); NothingLabel(track?.artist ?: "IMPORT A TRACK FROM LIBRARY") }; Icon(Icons.Default.FavoriteBorder, "Favorite", tint = MaterialTheme.colorScheme.onSurfaceVariant) }; NothingLabel("GLYPH / ${glyphStatusText(status)}", color = NothingRed); Spacer(Modifier.weight(1f)); TextButton(onClick = onOpenGlyph, modifier = Modifier.align(Alignment.End)) { Text("OPEN GLYPH STUDIO", color = NothingRed) } } }
 
 @Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, onSyncedChange: (Boolean) -> Unit, onEdit: (Track) -> Unit, modifier: Modifier) {
     val value = track?.lyrics.orEmpty()
@@ -93,10 +97,11 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                 }
                 lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), style = MaterialTheme.typography.bodyLarge)
                 else -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextButton(onClick = { onSyncedChange(true) }) { Text("SYNCED LRC", color = if (synced) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant) }
-                        TextButton(onClick = { onSyncedChange(false) }) { Text("PLAIN TEXT", color = if (!synced) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
+                    NothingSegmentedControl(
+                        options = listOf("SYNCED", "PLAIN TEXT"),
+                        selectedIndex = if (synced) 0 else 1,
+                        onSelected = { onSyncedChange(it == 0) },
+                    )
                     if (!synced) {
                         Text(lrcLines.joinToString("\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp), style = MaterialTheme.typography.bodyLarge)
                     } else {
