@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.DownloadStage
 import dev.noloquideus.nothingplayer.download.DownloadUiState
+import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,21 +47,11 @@ fun DownloadTrackSheet(
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FullScreenOverlay("IMPORT FROM LINK", "Step 1 of 2 · Audio source", onDismiss) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().weight(1f).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("DOWNLOAD AUDIO.", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "Embedded yt-dlp → high-quality MP3",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
-            }
             when {
                 state.isActive -> ActiveDownload(state, onCancel)
                 state.stage == DownloadStage.COMPLETE -> ResultDownload(state, success = true, onRetry = null)

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.lyrics.GeniusCandidate
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
@@ -70,6 +73,7 @@ fun TrackEditorSheet(
     var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
     var glyphEnabled by remember(track.uri) { mutableStateOf(track.glyphEnabled ?: true) }
     var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
+    var editingLyrics by remember(track.uri) { mutableStateOf(false) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     var candidates by remember { mutableStateOf<List<GeniusCandidate>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(false) }
@@ -83,42 +87,34 @@ fun TrackEditorSheet(
         if (uri != null) onReplaceAudio(uri)
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FullScreenOverlay(
+        if (editingLyrics) "LYRICS" else "EDIT TRACK",
+        if (editingLyrics) "Lyrics & timing" else "Changes saved locally",
+        { if (editingLyrics) editingLyrics = false else onDismiss() },
+    ) {
         Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("EDIT TRACK", style = MaterialTheme.typography.headlineMedium)
-            val bitmap = remember(artwork) {
-                artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            }
-            if (bitmap != null) {
-                Image(
-                    bitmap.asImageBitmap(),
+            if (!editingLyrics) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ArtworkImage(
+                    artwork,
                     "Edit artwork",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(124.dp).clip(RoundedCornerShape(18.dp)).clickable {
+                    modifier = Modifier.clickable {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
+                    size = 104.dp,
                 )
-            } else {
-                Icon(
-                    Icons.Default.GraphicEq,
-                    "Choose artwork",
-                    modifier = Modifier.size(124.dp).clip(RoundedCornerShape(18.dp))
-                        .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                        .padding(28.dp),
-                    tint = NothingSurfaceHigh,
-                )
-            }
-            Text("Tap artwork to crop or replace", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(
-                onClick = { audioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Default.AudioFile, null)
-                Text(if (track.isAvailable) "REPLACE MP3 FILE" else "ATTACH MP3 FILE")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Text("CHANGE COVER")
+                    }
+                    TextButton(onClick = { audioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) }) {
+                        Text(if (track.isAvailable) "REPLACE AUDIO" else "ATTACH AUDIO")
+                    }
+                }
             }
             Text("METADATA", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -130,6 +126,21 @@ fun TrackEditorSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            TextButton(onClick = { editingLyrics = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("LYRICS & TIMING   ›")
+            }
+            Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlyphMode.entries.forEach { mode ->
+                    FilterChip(selected = glyphMode == mode, onClick = { glyphMode = if (glyphMode == mode) null else mode }, label = { Text(mode.name) })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Enabled", modifier = Modifier.weight(1f))
+                Switch(checked = glyphEnabled, onCheckedChange = { glyphEnabled = it })
+            }
+            Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
+            } else {
             OutlinedTextField(
                 lyrics,
                 { lyrics = it },
@@ -185,22 +196,16 @@ fun TrackEditorSheet(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlyphMode.entries.forEach { mode ->
-                    FilterChip(selected = glyphMode == mode, onClick = { glyphMode = if (glyphMode == mode) null else mode }, label = { Text(mode.name) })
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Enabled", modifier = Modifier.weight(1f))
-                Switch(checked = glyphEnabled, onCheckedChange = { glyphEnabled = it })
-            }
-            Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("CANCEL") }
-                Button(onClick = { onSave(title, artist, lyrics, artwork, glyphMode?.name, glyphIntensity, glyphEnabled) }, enabled = title.isNotBlank()) { Text("SAVE") }
             }
         }
+        Button(
+            onClick = {
+                if (editingLyrics) editingLyrics = false
+                else onSave(title, artist, lyrics, artwork, glyphMode?.name, glyphIntensity, glyphEnabled)
+            },
+            enabled = title.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text(if (editingLyrics) "DONE" else "SAVE CHANGES") }
     }
     cropUri?.let { uri ->
         ArtworkCropDialog(

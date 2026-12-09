@@ -33,20 +33,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisStatus
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
+import dev.noloquideus.nothingplayer.glyph.GlyphFrame
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.components.SectionCard
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 
 @Composable
 fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
@@ -66,25 +76,17 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     ScreenChrome("GLYPH.", "LIGHT ENGINE / ${statusLabel(glyphStatus)}", onBack) {
     Column(Modifier.fillMaxWidth().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 260.dp), settings.intensity)
-        SectionCard {
-        Text("VISUALIZATION", style = MaterialTheme.typography.labelLarge)
+        val hasLiveFrame = frame.brightness.any { it > 0.02f }
+        val staticFrame = remember(settings.mode) { demoFrame(settings.mode) }
+        Text(if (hasLiveFrame) "LIVE PREVIEW" else "PATTERN PREVIEW", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        MatrixPreview(if (hasLiveFrame) frame else staticFrame, Modifier.fillMaxWidth(), if (hasLiveFrame) settings.intensity else 1f)
+        Text("VISUALIZATION MODE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         GlyphMode.entries.chunked(3).forEach { rowModes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowModes.forEach { mode ->
-                    Button(
-                        onClick = { viewModel.setMode(mode) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (settings.mode == mode) NothingRed else MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    ) { Text(mode.name.replace('_', ' '), style = MaterialTheme.typography.labelLarge) }
+                    ModeTile(mode, selected = settings.mode == mode, onClick = { viewModel.setMode(mode) }, modifier = Modifier.weight(1f))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-        }
         }
         SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -154,6 +156,56 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     }
     }
     }
+}
+
+@Composable
+private fun ModeTile(mode: GlyphMode, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(94.dp),
+        color = NothingSurface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (selected) NothingRed else Color(0xFF353535)),
+    ) {
+        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Canvas(Modifier.weight(1f).fillMaxWidth()) {
+                val count = 7
+                val cell = minOf(size.width, size.height) / count
+                val startX = (size.width - count * cell) / 2f
+                val startY = (size.height - count * cell) / 2f
+                for (y in 0 until count) for (x in 0 until count) {
+                    val lit = patternBrightness(mode, x, y, count) > 0.5f
+                    drawCircle(
+                        color = if (lit) { if (selected) NothingRed else Color.White } else Color(0xFF4A4A4A),
+                        radius = cell * 0.18f,
+                        center = Offset(startX + (x + .5f) * cell, startY + (y + .5f) * cell),
+                    )
+                }
+            }
+            Text(mode.name.replace('_', ' '), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else Color.White)
+        }
+    }
+}
+
+private fun demoFrame(mode: GlyphMode): GlyphFrame = GlyphFrame(13, 13, List(169) { index ->
+    patternBrightness(mode, index % 13, index / 13, 13)
+})
+
+private fun patternBrightness(mode: GlyphMode, x: Int, y: Int, count: Int): Float {
+    val center = (count - 1) / 2f
+    val distance = kotlin.math.hypot(x - center, y - center)
+    val lit = when (mode) {
+        GlyphMode.BEAT -> distance < count * .31f
+        GlyphMode.BASS -> y >= count * .57f && x in (count / 4)..(count * 3 / 4)
+        GlyphMode.WAVE -> kotlin.math.abs(y - center - kotlin.math.sin(x * 1.15f) * count * .2f) < 1f
+        GlyphMode.SPECTRUM -> y >= count - 2 - ((x * 7) % (count - 2))
+        GlyphMode.PULSE -> kotlin.math.abs(distance - count * .32f) < 1f
+        GlyphMode.VU_METER -> kotlin.math.abs(y - center) < 1f
+        GlyphMode.RIPPLE -> kotlin.math.abs(distance - count * .2f) < .75f || kotlin.math.abs(distance - count * .43f) < .75f
+        GlyphMode.STARFIELD -> ((x * 17 + y * 11) % 13) < 2
+        GlyphMode.DUAL_BARS -> x == count / 3 || x == count * 2 / 3
+    }
+    return if (lit) 1f else 0f
 }
 
 private fun statusLabel(status: GlyphStatus): String = when (status) {
