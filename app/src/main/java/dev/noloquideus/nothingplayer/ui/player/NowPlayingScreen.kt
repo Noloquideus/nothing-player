@@ -82,14 +82,14 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
 @Composable private fun PlayerHeader(title: String, onBack: () -> Unit) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; NothingDotTitle(title, Modifier.weight(1f), compact = true); Icon(Icons.Default.MoreVert, "More") } }
 private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> "LYRICS"; PlayerPanel.AUDIO -> "SPEED / PITCH"; PlayerPanel.EQUALIZER -> "EQUALIZER"; PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> "NOW PLAYING" }
 
-@Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, modifier: Modifier) { Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize()) }; Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Column(Modifier.weight(1f)) { NothingDotTitle(track?.title ?: "NOTHING PLAYING", compact = false); NothingDotTitle(track?.artist ?: "IMPORT A TRACK FROM LIBRARY", compact = true, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Icon(Icons.Default.FavoriteBorder, "Favorite", tint = MaterialTheme.colorScheme.onSurfaceVariant) }; Spacer(Modifier.weight(1f)) } }
+@Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, modifier: Modifier) { Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize()) }; Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Column(Modifier.weight(1f)) { Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(track?.artist ?: "Import a track from Library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }; Icon(Icons.Default.FavoriteBorder, "Favorite", tint = MaterialTheme.colorScheme.onSurfaceVariant) }; Spacer(Modifier.weight(1f)) } }
 
 @Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, onSyncedChange: (Boolean) -> Unit, onEdit: (Track) -> Unit, modifier: Modifier) {
     val value = track?.lyrics.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NothingDotTitle("${track?.title ?: "NOTHING PLAYING"} · ${if (synced) "SYNCED" else "PLAIN TEXT"}", compact = true, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${track?.title ?: "Nothing playing"} · ${if (synced) "Synced" else "Plain text"}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(Modifier.fillMaxWidth().weight(1f), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
             when {
                 value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -134,7 +134,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 ArtworkImage(track?.artwork, "Artwork", Modifier.size(42.dp), 42.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { NothingDotTitle(track?.title ?: "NOTHING PLAYING", compact = true); NothingDotTitle(track?.artist ?: "", compact = true, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(track?.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold); Text(track?.artist ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = toggle) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play") }
             }
             WaveformSeekBar(trackKey = track?.uri, positionMs = state.positionMs, durationMs = state.durationMs, enabled = track != null, onSeekFinished = seek)
