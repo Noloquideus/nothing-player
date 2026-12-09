@@ -63,9 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.tween
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.Image
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
@@ -137,7 +135,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("TRACKS", "ARTISTS", "ALBUMS", "PLAYLISTS").forEach { tab ->
+                listOf("TRACKS", "ARTISTS").forEach { tab ->
                     val active = selectedTab == tab
                     Text(
                         tab,
