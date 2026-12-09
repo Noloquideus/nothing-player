@@ -36,6 +36,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
+import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
@@ -65,12 +66,15 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
+    val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
+    val lyricsSourceOrder by viewModel.lyricsSourceOrder.collectAsStateWithLifecycle()
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
     var panel by remember { mutableStateOf(if (openAudioOnStart) PlayerPanel.AUDIO else PlayerPanel.MAIN) }
     var speed by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(0f) }
+    var showLyricsSources by remember { mutableStateOf(false) }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
-    LaunchedEffect(track?.uri) { viewModel.fetchLyricsIfMissing(track) }
+    LaunchedEffect(track?.uri, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { if (openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 22.dp, vertical = 18.dp)) {
@@ -78,7 +82,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, { syncedLyrics = it }, onEditTrack, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, { syncedLyrics = it }, { showLyricsSources = true }, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -86,6 +90,15 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             if (panel == PlayerPanel.LYRICS) Spacer(Modifier.height(16.dp))
             PlayerDock(track, playback, panel, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::seekTo)
         }
+    }
+    if (showLyricsSources) {
+        LyricsSourceSheet(
+            selected = lyricsSource,
+            order = lyricsSourceOrder,
+            onSelected = { viewModel.selectLyricsSource(it) },
+            onOrderChanged = viewModel::setLyricsSourceOrder,
+            onDismiss = { showLyricsSources = false },
+        )
     }
 }
 
@@ -108,12 +121,15 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, onSyncedChange: (Boolean) -> Unit, onEdit: (Track) -> Unit, modifier: Modifier) {
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onEdit: (Track) -> Unit, modifier: Modifier) {
     val value = track?.lyrics.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("${track?.title ?: "Nothing playing"} · ${if (synced) "Synced" else "Plain text"}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("${track?.title ?: "Nothing playing"} · ${if (synced) "Synced" else "Plain text"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { onSourceChange(source) }) { Text("SOURCE: ${source.title.uppercase()}", color = NothingRed) }
+        }
         if (lrcLines.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(true to "Synced", false to "Plain text").forEach { (isSynced, label) ->
