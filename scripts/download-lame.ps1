@@ -12,7 +12,9 @@ $extractRoot = Join-Path $tempRoot 'extract'
 
 try {
     New-Item -ItemType Directory -Force -Path $tempRoot, $extractRoot, $vendorRoot | Out-Null
-    & curl.exe -L --fail --retry 3 $url -o $archive
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if (-not $curl) { $curl = Get-Command curl -ErrorAction Stop }
+    & $curl.Source -L --fail --retry 3 $url -o $archive
     if ($LASTEXITCODE -ne 0) { throw "LAME download failed with exit code $LASTEXITCODE" }
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
     if ($actual -ne $expectedSha256) { throw "LAME checksum mismatch: $actual" }
