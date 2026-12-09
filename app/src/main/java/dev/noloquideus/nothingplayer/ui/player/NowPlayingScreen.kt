@@ -111,7 +111,12 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                             itemsIndexed(lrcLines) { index, line ->
                                 val color by animateColorAsState(if (index == activeLine) NothingRed else MaterialTheme.colorScheme.onBackground, label = "lrc-line-color")
-                                NothingDotTitle(line.text, compact = false, color = color, modifier = Modifier.fillMaxWidth())
+                                Text(
+                                    line.text,
+                                    color = color,
+                                    style = if (index == activeLine) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
