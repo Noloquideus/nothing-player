@@ -4,9 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -19,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -39,15 +43,90 @@ private val DotTitleStyle = TextStyle(
 )
 
 @Composable
-fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
-    Text(
-        text = text.uppercase(),
-        modifier = modifier,
-        style = if (compact) DotTitleStyle.copy(fontSize = 18.sp, letterSpacing = 1.2.sp) else DotTitleStyle,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = NothingWhite) {
+    val value = text.uppercase()
+    if (value.all { it in DotGlyphs }) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 28.dp else 42.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
+                val rows = 7
+                val columns = value.sumOf { DotGlyphs[it]!!.size + 1 } - 1
+                val scale = minOf(size.width / columns, size.height / rows)
+                val dot = (scale * 0.34f).coerceAtLeast(1.2f)
+                var cursor = 0f
+                value.forEach { char ->
+                    val glyph = DotGlyphs[char]!!
+                    glyph.forEachIndexed { row, bits ->
+                        bits.forEachIndexed { column, on ->
+                            if (on == '1') {
+                                drawCircle(
+                                    color = color,
+                                    radius = dot,
+                                    center = androidx.compose.ui.geometry.Offset(
+                                        x = cursor + column * scale + scale / 2f,
+                                        y = row * scale + scale / 2f,
+                                    ),
+                                    style = Fill,
+                                )
+                            }
+                        }
+                    }
+                    cursor += (glyph.size + 1) * scale
+                }
+            }
+        }
+    } else {
+        Text(value, modifier = modifier, color = color, style = if (compact) DotTitleStyle.copy(fontSize = 18.sp) else DotTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
+
+private val DotGlyphs: Map<Char, List<String>> = mapOf(
+    ' ' to listOf("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
+    '/' to listOf("00001", "00010", "00100", "01000", "10000", "00000", "00000"),
+    '.' to listOf("00000", "00000", "00000", "00000", "00000", "00100", "00100"),
+    '-' to listOf("00000", "00000", "00000", "11111", "00000", "00000", "00000"),
+    '0' to listOf("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
+    '1' to listOf("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
+    '2' to listOf("01110", "10001", "00001", "00010", "00100", "01000", "11111"),
+    '3' to listOf("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
+    '4' to listOf("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
+    '5' to listOf("11111", "10000", "10000", "11110", "00001", "00001", "11110"),
+    '6' to listOf("01110", "10000", "10000", "11110", "10001", "10001", "01110"),
+    '7' to listOf("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
+    '8' to listOf("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
+    '9' to listOf("01110", "10001", "10001", "01111", "00001", "00001", "01110"),
+).plus(
+    ('A'..'Z').associateWith { char ->
+        val glyphs = mapOf(
+            'A' to listOf("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+            'B' to listOf("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
+            'C' to listOf("01111", "10000", "10000", "10000", "10000", "10000", "01111"),
+            'D' to listOf("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
+            'E' to listOf("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
+            'F' to listOf("11111", "10000", "10000", "11110", "10000", "10000", "10000"),
+            'G' to listOf("01111", "10000", "10000", "10111", "10001", "10001", "01111"),
+            'H' to listOf("10001", "10001", "10001", "11111", "10001", "10001", "10001"),
+            'I' to listOf("11111", "00100", "00100", "00100", "00100", "00100", "11111"),
+            'J' to listOf("00111", "00010", "00010", "00010", "00010", "10010", "01100"),
+            'K' to listOf("10001", "10010", "10100", "11000", "10100", "10010", "10001"),
+            'L' to listOf("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
+            'M' to listOf("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
+            'N' to listOf("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
+            'O' to listOf("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
+            'P' to listOf("11110", "10001", "10001", "11110", "10000", "10000", "10000"),
+            'Q' to listOf("01110", "10001", "10001", "10001", "10101", "10010", "01101"),
+            'R' to listOf("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+            'S' to listOf("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
+            'T' to listOf("11111", "00100", "00100", "00100", "00100", "00100", "00100"),
+            'U' to listOf("10001", "10001", "10001", "10001", "10001", "10001", "01110"),
+            'V' to listOf("10001", "10001", "10001", "10001", "10001", "01010", "00100"),
+            'W' to listOf("10001", "10001", "10001", "10101", "10101", "11011", "10001"),
+            'X' to listOf("10001", "10001", "01010", "00100", "01010", "10001", "10001"),
+            'Y' to listOf("10001", "10001", "01010", "00100", "00100", "00100", "00100"),
+            'Z' to listOf("11111", "00001", "00010", "00100", "01000", "10000", "11111"),
+        )
+        glyphs[char]!!
+    },
+)
 
 @Composable
 fun NothingLabel(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
