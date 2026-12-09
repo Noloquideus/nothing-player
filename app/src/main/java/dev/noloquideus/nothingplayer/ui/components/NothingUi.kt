@@ -44,7 +44,7 @@ private val DotTitleStyle = TextStyle(
 
 @Composable
 fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = NothingWhite) {
-    val value = text.uppercase()
+    val value = text.uppercase().map { CyrillicDotMap[it] ?: it }.joinToString("")
     if (value.all { it in DotGlyphs }) {
         BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 28.dp else 42.dp)) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
@@ -82,6 +82,8 @@ fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolea
 private val DotGlyphs: Map<Char, List<String>> = mapOf(
     ' ' to listOf("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
     '/' to listOf("00001", "00010", "00100", "01000", "10000", "00000", "00000"),
+    '&' to listOf("01100", "10010", "10100", "01000", "10101", "10010", "01101"),
+    ',' to listOf("00000", "00000", "00000", "00000", "00100", "00100", "01000"),
     '.' to listOf("00000", "00000", "00000", "00000", "00000", "00100", "00100"),
     '-' to listOf("00000", "00000", "00000", "11111", "00000", "00000", "00000"),
     '0' to listOf("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
@@ -126,6 +128,14 @@ private val DotGlyphs: Map<Char, List<String>> = mapOf(
         )
         glyphs[char]!!
     },
+)
+
+private val CyrillicDotMap = mapOf(
+    'А' to 'A', 'Б' to 'B', 'В' to 'B', 'Г' to 'G', 'Д' to 'D', 'Е' to 'E', 'Ё' to 'E',
+    'Ж' to 'X', 'З' to '3', 'И' to 'N', 'Й' to 'N', 'К' to 'K', 'Л' to 'A', 'М' to 'M',
+    'Н' to 'H', 'О' to 'O', 'П' to 'N', 'Р' to 'P', 'С' to 'C', 'Т' to 'T', 'У' to 'Y',
+    'Ф' to 'O', 'Х' to 'X', 'Ц' to 'U', 'Ч' to '4', 'Ш' to 'W', 'Щ' to 'W', 'Ъ' to 'Ь',
+    'Ы' to 'Y', 'Ь' to 'B', 'Э' to 'E', 'Ю' to 'U', 'Я' to 'R',
 )
 
 @Composable
