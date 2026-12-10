@@ -98,7 +98,10 @@ class RadioSourcesRepository(
         val streamKeys = HashSet<String>()
         val identityKeys = HashSet<String>()
         val merged = buildList {
-            successful.asSequence().flatten().forEach { station ->
+            val maxProviderResults = successful.maxOfOrNull(List<RadioStation>::size) ?: 0
+            for (index in 0 until maxProviderResults) {
+                successful.forEach { providerStations ->
+                    providerStations.getOrNull(index)?.let { station ->
                 val streamKey = station.streamUrl
                     ?.trim()
                     ?.lowercase()
@@ -110,6 +113,8 @@ class RadioSourcesRepository(
                 ).joinToString("|")
                 if ((streamKey == null || streamKeys.add(streamKey)) && identityKeys.add(identityKey)) {
                     add(station)
+                }
+                    }
                 }
             }
         }
