@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 class GlyphCoordinator(
     context: Context,
@@ -43,6 +44,9 @@ class GlyphCoordinator(
             )
         }.onEach { state ->
             settings = state.settings
+            if (state.settings.customPresetId != null && state.customPreset == null) {
+                scope.launch { settingsRepository.setCustomPresetId(null) }
+            }
             active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
             controller.setVisible(state.visible)
             // Do not bind the system Glyph service during a cold Library launch.
