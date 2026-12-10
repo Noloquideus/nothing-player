@@ -190,11 +190,13 @@ class RadioViewModel(
         }
     }
 
-    private fun selectQuality(station: RadioStation, quality: RadioQuality): RadioStation {
+    private suspend fun selectQuality(station: RadioStation, quality: RadioQuality): RadioStation {
         if (quality == RadioQuality.AUTO) return station
-        val candidates = (_uiState.value.stations + _uiState.value.featured + _uiState.value.favorites)
+        val localCandidates = (_uiState.value.stations + _uiState.value.featured + _uiState.value.favorites)
             .filter { it.cleanName.equals(station.cleanName, ignoreCase = true) }
             .distinctBy { it.stationUuid }
+        val remoteCandidates = if (station.isCustom) emptyList() else repository.search(name = station.cleanName, limit = 20).getOrDefault(emptyList())
+        val candidates = (localCandidates + remoteCandidates).distinctBy { it.stationUuid }
         return when (quality) {
             RadioQuality.HIGH -> candidates.maxByOrNull { it.bitrate ?: 0 } ?: station
             RadioQuality.LOW -> candidates.minByOrNull { it.bitrate ?: Int.MAX_VALUE } ?: station
