@@ -70,7 +70,7 @@ class NothingPlayerApplication : Application() {
         )
         libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope)
         playerViewModel = PlayerViewModel(trackRepository, playback, applicationScope, this)
-        glyphViewModel = GlyphViewModel(glyphSettings, glyphCoordinator, applicationScope)
+        glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.refreshAvailability() }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
