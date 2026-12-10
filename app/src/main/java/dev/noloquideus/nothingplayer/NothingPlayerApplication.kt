@@ -6,6 +6,7 @@ import dev.noloquideus.nothingplayer.glyph.AudioReactiveEngine
 import dev.noloquideus.nothingplayer.glyph.GlyphController
 import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
+import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -30,6 +31,8 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var glyphSettings: GlyphSettingsRepository
         private set
+    lateinit var glyphPresets: GlyphPresetRepository
+        private set
     lateinit var glyphCoordinator: GlyphCoordinator
         private set
     lateinit var downloadCoordinator: DownloadCoordinator
@@ -52,6 +55,7 @@ class NothingPlayerApplication : Application() {
         applicationScope.launch(Dispatchers.IO) { EmbeddedYtDlp.initialize(this@NothingPlayerApplication) }
         playback = PlaybackConnection(this)
         glyphSettings = GlyphSettingsRepository(this)
+        glyphPresets = GlyphPresetRepository(this)
         equalizerSettings = EqualizerSettingsRepository(this)
         equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
         glyphCoordinator = GlyphCoordinator(
@@ -60,6 +64,7 @@ class NothingPlayerApplication : Application() {
             audioSessionId = playback.audioSessionId,
             isPlaying = playback.serviceIsPlaying,
             settingsRepository = glyphSettings,
+            customPresets = glyphPresets.presets,
             engine = AudioReactiveEngine(),
             controller = GlyphController(this),
         )

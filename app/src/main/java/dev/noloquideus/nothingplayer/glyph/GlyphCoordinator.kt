@@ -6,6 +6,7 @@ import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
@@ -17,6 +18,7 @@ class GlyphCoordinator(
     audioSessionId: StateFlow<Int>,
     isPlaying: StateFlow<Boolean>,
     private val settingsRepository: GlyphSettingsRepository,
+    private val customPresets: Flow<List<CustomGlyphPreset>>,
     val engine: AudioReactiveEngine,
     val controller: GlyphController,
 ) : AutoCloseable {
@@ -32,8 +34,13 @@ class GlyphCoordinator(
         val baseRuntime = combine(audioSessionId, isPlaying, settingsRepository.settings, visible, audioPermissionGranted) { session, playing, config, appVisible, permission ->
             RuntimeState(session, playing, config, appVisible, permission, GlyphStatus.Disabled)
         }.combine(controller.status) { runtime, glyphStatus -> runtime.copy(glyphStatus = glyphStatus) }
-        jobs += combine(baseRuntime, trackOverride) { state, override ->
-            state.copy(settings = resolve(state.settings, override))
+        jobs += combine(baseRuntime, trackOverride, customPresets) { state, override, presets ->
+            val resolved = resolve(state.settings, override)
+            state.copy(
+                settings = resolved,
+                customPreset = presets.firstOrNull { it.id == resolved.customPresetId }
+                    ?.takeIf { override?.mode == null },
+            )
         }.onEach { state ->
             settings = state.settings
             active = state.playing && state.sessionId > 0 && state.settings.enabled && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
@@ -48,7 +55,7 @@ class GlyphCoordinator(
                     engine.stop()
                     controller.clear(closeSession = true)
                 }
-                active -> engine.start(state.sessionId, state.settings.mode)
+                active -> engine.start(state.sessionId, state.settings.mode, state.customPreset)
                 else -> {
                     engine.stop()
                     // Keep the registered Glyph session alive while playback is paused.
@@ -109,6 +116,7 @@ class GlyphCoordinator(
         val visible: Boolean,
         val permissionGranted: Boolean,
         val glyphStatus: GlyphStatus,
+        val customPreset: CustomGlyphPreset? = null,
     )
 
     private fun GlyphStatus.canRenderFrames(): Boolean = this is GlyphStatus.Ready || this is GlyphStatus.Active

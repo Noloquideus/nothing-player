@@ -19,6 +19,7 @@ class AudioReactiveEngine : AutoCloseable {
     val status: StateFlow<AudioAnalysisStatus> = _status.asStateFlow()
 
     @Volatile private var mode: GlyphMode = GlyphMode.BEAT
+    @Volatile private var customPreset: CustomGlyphPreset? = null
     private var visualizer: Visualizer? = null
     private var activeSessionId = 0
     private var generation = 0
@@ -27,13 +28,17 @@ class AudioReactiveEngine : AutoCloseable {
     @Volatile private var lastFrameAtMs = 0L
 
     @Synchronized
-    fun start(audioSessionId: Int, mode: GlyphMode) {
+    fun start(audioSessionId: Int, mode: GlyphMode, customPreset: CustomGlyphPreset? = null) {
         this.mode = mode
+        this.customPreset = customPreset
         if (audioSessionId <= 0) {
             stop()
             return
         }
-        if (audioSessionId == activeSessionId && visualizer != null) return
+        if (audioSessionId == activeSessionId && visualizer != null) {
+            emitFrame()
+            return
+        }
         releaseVisualizer()
         waveform = null
         fft = null
@@ -79,6 +84,7 @@ class AudioReactiveEngine : AutoCloseable {
 
     fun setMode(value: GlyphMode) {
         mode = value
+        customPreset = null
         emitFrame()
     }
 
@@ -96,7 +102,8 @@ class AudioReactiveEngine : AutoCloseable {
         val now = System.currentTimeMillis()
         if (now - lastFrameAtMs < FRAME_INTERVAL_MS) return
         lastFrameAtMs = now
-        _frames.value = GlyphFrameRenderer.render(mode, waveform, fft)
+        _frames.value = customPreset?.let { GlyphFrameRenderer.custom(it, waveform, fft) }
+            ?: GlyphFrameRenderer.render(mode, waveform, fft)
     }
 
     private fun releaseVisualizer() {
