@@ -2,6 +2,9 @@ package dev.noloquideus.nothingplayer.radio
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -16,6 +19,7 @@ class RadioSourcesRepository(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     suspend fun featured(source: RadioSource, limit: Int = DEFAULT_LIMIT): Result<List<RadioStation>> = when (source) {
+        RadioSource.ALL -> featuredAll(limit)
         RadioSource.RADIO_BROWSER -> radioBrowser.featured(limit).map { it.map { station -> station.copy(source = source) } }
         RadioSource.ONLINE_RADIOS -> requestOnline(query = "", country = null, genre = null, limit = limit)
         RadioSource.SOMAFM -> Result.success(somaStations().take(limit))
@@ -30,6 +34,7 @@ class RadioSourcesRepository(
         genre: String? = null,
         limit: Int = DEFAULT_LIMIT,
     ): Result<List<RadioStation>> = when (source) {
+        RadioSource.ALL -> searchAll(query, country, genre, limit)
         RadioSource.RADIO_BROWSER -> radioBrowser.search(query, country, genre, limit).map { it.map { station -> station.copy(source = source) } }
         RadioSource.ONLINE_RADIOS -> requestOnline(query, country, genre, limit)
         RadioSource.SOMAFM -> filterStatic(somaStations(), query, country, genre, limit)
@@ -37,7 +42,21 @@ class RadioSourcesRepository(
         RadioSource.CUSTOM -> Result.success(emptyList())
     }
 
+    suspend fun featuredAll(limit: Int = DEFAULT_LIMIT): Result<List<RadioStation>> = aggregate(limit) { source ->
+        featured(source, limit)
+    }
+
+    suspend fun searchAll(
+        query: String,
+        country: String? = null,
+        genre: String? = null,
+        limit: Int = DEFAULT_LIMIT,
+    ): Result<List<RadioStation>> = aggregate(limit) { source ->
+        search(source, query, country, genre, limit)
+    }
+
     suspend fun variants(station: RadioStation): Result<List<RadioStation>> = when (station.source) {
+        RadioSource.ALL -> Result.failure(IllegalArgumentException("Aggregate source stations must keep their provider source"))
         RadioSource.RADIO_BROWSER -> radioBrowser.search(name = station.cleanName, limit = 20).map { it.map { value -> value.copy(source = station.source) } }
         RadioSource.ONLINE_RADIOS -> requestOnline(query = station.cleanName, country = null, genre = null, limit = 20)
         RadioSource.SOMAFM -> Result.success(somaVariants(station))
@@ -46,9 +65,55 @@ class RadioSourcesRepository(
     }
 
     suspend fun resolveStream(station: RadioStation): Result<String> = when (station.source) {
+        RadioSource.ALL -> Result.failure(IllegalArgumentException("Aggregate source stations must keep their provider source"))
         RadioSource.RADIO_BROWSER -> radioBrowser.resolveStream(station)
         else -> station.streamUrl?.takeIf(String::isNotBlank)?.let(Result.Companion::success)
             ?: Result.failure(IllegalStateException("This station has no playable stream"))
+    }
+
+    private suspend fun aggregate(
+        limit: Int,
+        request: suspend (RadioSource) -> Result<List<RadioStation>>,
+    ): Result<List<RadioStation>> = coroutineScope {
+        val results = PROVIDER_SOURCES.map { source ->
+            async {
+                try {
+                    request(source)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    Result.failure(error)
+                }
+            }
+        }.awaitAll()
+
+        val successful = results.mapNotNull { it.getOrNull() }
+        if (successful.isEmpty()) {
+            return@coroutineScope Result.failure(
+                results.firstNotNullOfOrNull { it.exceptionOrNull() }
+                    ?: IllegalStateException("No radio sources are available"),
+            )
+        }
+
+        val streamKeys = HashSet<String>()
+        val identityKeys = HashSet<String>()
+        val merged = buildList {
+            successful.asSequence().flatten().forEach { station ->
+                val streamKey = station.streamUrl
+                    ?.trim()
+                    ?.lowercase()
+                    ?.removeSuffix("/")
+                    ?.takeIf(String::isNotBlank)
+                val identityKey = listOf(
+                    station.cleanName.trim().lowercase(),
+                    station.country.orEmpty().trim().lowercase(),
+                ).joinToString("|")
+                if ((streamKey == null || streamKeys.add(streamKey)) && identityKeys.add(identityKey)) {
+                    add(station)
+                }
+            }
+        }
+        Result.success(merged.take(limit.coerceIn(1, MAX_LIMIT)))
     }
 
     private suspend fun requestOnline(query: String, country: String?, genre: String?, limit: Int): Result<List<RadioStation>> = withContext(Dispatchers.IO) {
@@ -185,6 +250,12 @@ class RadioSourcesRepository(
         const val ONLINE_API = "https://www.onlineradios.app/"
         const val DEFAULT_LIMIT = 20
         const val MAX_LIMIT = 50
+        val PROVIDER_SOURCES = listOf(
+            RadioSource.RADIO_BROWSER,
+            RadioSource.ONLINE_RADIOS,
+            RadioSource.SOMAFM,
+            RadioSource.RADIO_PARADISE,
+        )
         val SOMA_PRESETS = listOf(
             SomaPreset("groovesalad", "SomaFM · Groove Salad", "Ambient, Downtempo"),
             SomaPreset("dronezone", "SomaFM · Drone Zone", "Ambient, Experimental"),
