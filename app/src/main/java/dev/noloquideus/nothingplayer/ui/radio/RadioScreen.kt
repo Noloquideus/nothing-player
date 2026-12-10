@@ -241,7 +241,7 @@ private fun FeaturedStationCard(station: RadioStation, state: RadioUiState, view
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(station.cleanName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(station.subtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(station.subtitle(includeSource = state.source == RadioSource.ALL), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             QualitySelector(station, viewModel)
             PlayButton(station, state, viewModel)
@@ -257,7 +257,7 @@ private fun StationRow(station: RadioStation, state: RadioUiState, viewModel: Ra
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(station.cleanName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(station.subtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(station.subtitle(includeSource = state.source == RadioSource.ALL), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = { viewModel.toggleFavorite(station) }) {
                 Icon(if (state.favorites.any { it.stationUuid == station.stationUuid }) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (state.favorites.any { it.stationUuid == station.stationUuid }) NothingRed else NothingWhite)
@@ -319,11 +319,12 @@ private fun QualitySelector(station: RadioStation, viewModel: RadioViewModel) {
     }
 }
 
-private fun RadioStation.subtitle(): String = listOfNotNull(
+private fun RadioStation.subtitle(includeSource: Boolean = false): String = listOfNotNull(
     country,
     frequencyLabel?.let { "$it MHz" },
     cleanTags.firstOrNull(),
     codec?.uppercase(),
+    source.title.takeIf { includeSource },
 ).joinToString(" · ").ifBlank { "Internet radio" }
 
 private fun sourceCaption(source: RadioSource): String = when (source) {
