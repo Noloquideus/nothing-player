@@ -327,6 +327,7 @@ private fun RadioStation.subtitle(): String = listOfNotNull(
 ).joinToString(" · ").ifBlank { "Internet radio" }
 
 private fun sourceCaption(source: RadioSource): String = when (source) {
+    RadioSource.ALL -> "Search across every catalog"
     RadioSource.RADIO_BROWSER -> "Community catalog · radio-browser.info"
     RadioSource.ONLINE_RADIOS -> "65,000+ stations · data by onlineradios.app"
     RadioSource.SOMAFM -> "Commercial-free listener-supported streams · personal use"
