@@ -47,6 +47,8 @@ class PlayerViewModel(
     fun setLoopStart() = playback.setLoopStart()
     fun setLoopEnd() = playback.setLoopEnd()
     fun clearLoop() = playback.clearLoop()
+    fun setCrossfadeEnabled(enabled: Boolean) = playback.setCrossfadeEnabled(enabled)
+    fun setCrossfadeDuration(seconds: Int) = playback.setCrossfadeDuration(seconds)
     fun selectLyricsSource(source: LyricsSource) {
         lyricsSourceSettings.select(source)
         _lyricsSource.value = source

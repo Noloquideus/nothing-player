@@ -53,6 +53,13 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     Text(if (settings.enabled) "Enabled" else "Disabled", style = MaterialTheme.typography.titleMedium)
                     Switch(checked = settings.enabled, onCheckedChange = viewModel::setEnabled)
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Parametric mode", style = MaterialTheme.typography.titleMedium)
+                        Text("10 peaking bands via DynamicsProcessing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = settings.parametric, onCheckedChange = viewModel::setParametric)
+                }
                 EqualizerPreset.entries.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { preset ->

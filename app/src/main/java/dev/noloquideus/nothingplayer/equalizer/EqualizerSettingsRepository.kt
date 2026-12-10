@@ -15,12 +15,14 @@ class EqualizerSettingsRepository(private val context: Context) {
     val settings: Flow<EqualizerSettings> = context.eqDataStore.data.map { p ->
         EqualizerSettings(
             enabled = p[ENABLED] ?: true,
+            parametric = p[PARAMETRIC] ?: false,
             preset = p[PRESET]?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() } ?: EqualizerPreset.FLAT,
             gains = List(10) { i -> (p[GAIN_KEYS[i]] ?: 0f).coerceIn(-1f, 1f) },
         )
     }
 
     suspend fun setEnabled(value: Boolean) = context.eqDataStore.edit { it[ENABLED] = value }
+    suspend fun setParametric(value: Boolean) = context.eqDataStore.edit { it[PARAMETRIC] = value }
     suspend fun setPreset(preset: EqualizerPreset, gains: List<Float>) = context.eqDataStore.edit {
         it[PRESET] = preset.name
         gains.take(10).forEachIndexed { index, gain -> it[GAIN_KEYS[index]] = gain.coerceIn(-1f, 1f) }
@@ -32,6 +34,7 @@ class EqualizerSettingsRepository(private val context: Context) {
 
     private companion object {
         val ENABLED = booleanPreferencesKey("enabled")
+        val PARAMETRIC = booleanPreferencesKey("parametric")
         val PRESET = stringPreferencesKey("preset")
         val GAIN_KEYS = List(10) { floatPreferencesKey("gain_$it") }
     }

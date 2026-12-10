@@ -25,14 +25,15 @@ class EqualizerViewModel(
         EqualizerPreset.SPEAKER to listOf(0.5f, 0.4f, 0.2f, 0f, -0.1f, 0.3f, 0.4f, 0.2f, 0f, -0.1f),
     )
     fun setEnabled(value: Boolean) = scope.launch { repository.setEnabled(value); PlaybackService.applyEqualizer(settings.value.copy(enabled = value)) }
+    fun setParametric(value: Boolean) = scope.launch { repository.setParametric(value); PlaybackService.applyEqualizer(settings.value.copy(parametric = value)) }
     fun setPreset(preset: EqualizerPreset) = scope.launch {
         val gains = presets[preset] ?: settings.value.gains
         repository.setPreset(preset, gains)
-        PlaybackService.applyEqualizer(settings.value.copy(enabled = settings.value.enabled, preset = preset, gains = gains))
+        PlaybackService.applyEqualizer(settings.value.copy(enabled = settings.value.enabled, parametric = settings.value.parametric, preset = preset, gains = gains))
     }
     fun setGain(index: Int, gain: Float) = scope.launch {
         repository.setGain(index, gain)
         val gains = settings.value.gains.toMutableList().also { it[index] = gain }
-        PlaybackService.applyEqualizer(settings.value.copy(preset = EqualizerPreset.CUSTOM, gains = gains))
+        PlaybackService.applyEqualizer(settings.value.copy(parametric = settings.value.parametric, preset = EqualizerPreset.CUSTOM, gains = gains))
     }
 }

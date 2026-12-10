@@ -202,11 +202,20 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
             OutlinedButton(onClick = viewModel::clearLoop, modifier = Modifier.weight(1f)) { Text("CLEAR") }
         }
         Text(if (playback.loopStartMs != null && playback.loopEndMs != null) "Loop ${formatDuration(playback.loopStartMs)} → ${formatDuration(playback.loopEndMs)}" else "Select points A and B while the song is playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Crossfade", style = MaterialTheme.typography.titleMedium)
+                Text("Fade between queued tracks", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(playback.crossfadeEnabled, viewModel::setCrossfadeEnabled)
+        }
+        Text("Duration ${(playback.crossfadeDurationMs / 1000L).coerceAtLeast(1L)} sec", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider((playback.crossfadeDurationMs / 1000f).coerceIn(1f, 12f), { viewModel.setCrossfadeDuration(it.toInt()) }, valueRange = 1f..12f, steps = 10)
         Text("Changes apply immediately to the current player.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-@Composable private fun EqualizerContent(settings: dev.noloquideus.nothingplayer.equalizer.EqualizerSettings, viewModel: EqualizerViewModel, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled) }; EqualizerPreset.entries.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { row.forEach { preset -> FilterChip(settings.preset == preset, { viewModel.setPreset(preset) }, label = { Text(preset.name) }) } } }; settings.gains.forEachIndexed { index, gain -> Column { Text(listOf("60 Hz", "250 Hz", "1 kHz", "4 kHz", "12 kHz")[index]); Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f) } } } }
+@Composable private fun EqualizerContent(settings: dev.noloquideus.nothingplayer.equalizer.EqualizerSettings, viewModel: EqualizerViewModel, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled) }; Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PARAMETRIC", style = MaterialTheme.typography.labelLarge); Switch(settings.parametric, viewModel::setParametric) }; EqualizerPreset.entries.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { row.forEach { preset -> FilterChip(settings.preset == preset, { viewModel.setPreset(preset) }, label = { Text(preset.name) }) } } }; settings.gains.forEachIndexed { index, gain -> Column { Text(listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")[index]); Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f) } } } }
 
 @Composable private fun GlyphContent(frame: GlyphFrame, settings: GlyphSettings, status: GlyphStatus, viewModel: GlyphViewModel, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 320.dp), settings.intensity); Text("${settings.mode.name} / ${glyphStatusText(status)}", color = NothingRed); GlyphMode.entries.chunked(2).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { row.forEach { mode -> FilterChip(settings.mode == mode, { viewModel.setMode(mode) }, label = { Text(mode.name) }, modifier = Modifier.weight(1f)) } } }; Text("INTENSITY ${(settings.intensity * 100).toInt()}%"); Slider(settings.intensity, viewModel::setIntensity) } }
 
