@@ -51,7 +51,10 @@ class GlyphCoordinator(
                 active -> engine.start(state.sessionId, state.settings.mode)
                 else -> {
                     engine.stop()
-                    controller.clear(closeSession = true)
+                    // Keep the registered Glyph session alive while playback is paused.
+                    // Closing it here leaves the SDK in READY with no writable app matrix
+                    // when the next track starts.
+                    controller.clear(closeSession = false)
                 }
             }
         }.launchIn(scope)
