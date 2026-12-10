@@ -22,11 +22,14 @@ class LyricDownLyricsRepository(
             val html = response.body?.string().orEmpty()
             val encoded = LRC_BLOCK.find(html)?.groupValues?.getOrNull(1)
                 ?: error("Kizaru LRC was not found")
-            Html.fromHtml(encoded, Html.FROM_HTML_MODE_LEGACY)
+            val rawLrc = Html.fromHtml(encoded, Html.FROM_HTML_MODE_LEGACY)
                 .toString()
                 .trim()
                 .takeIf(String::isNotBlank)
                 ?: error("Kizaru LRC was empty")
+            val parsed = LrcParser.parse(rawLrc)
+            if (parsed.isEmpty()) error("Kizaru LRC has no valid timestamps")
+            LrcParser.toLrc(parsed)
         }
     }
 
