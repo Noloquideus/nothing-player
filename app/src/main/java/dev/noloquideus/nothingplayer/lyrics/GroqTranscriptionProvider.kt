@@ -44,7 +44,12 @@ class GroqTranscriptionProvider(
             .build()).execute()
         response.use {
             val payload = it.body?.string().orEmpty()
-            if (!it.isSuccessful) throw ProviderRequestException("Groq request failed (${it.code})")
+            if (!it.isSuccessful) {
+                val detail = runCatching {
+                    Json.parseToJsonElement(payload).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                }.getOrNull()?.takeIf(String::isNotBlank)
+                throw ProviderRequestException(detail ?: "Groq request failed (${it.code})")
+            }
             val root = Json.parseToJsonElement(payload).jsonObject
             val text = root["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val segments = root["segments"]?.jsonArray.orEmpty().mapNotNull { item ->
