@@ -24,8 +24,9 @@ class EqualizerController {
         runCatching {
             eq.enabled = settings.enabled
             val bands = eq.numberOfBands.toInt().coerceAtLeast(1)
+            val sliderCount = settings.gains.size.coerceAtLeast(2)
             settings.gains.forEachIndexed { index, gain ->
-                val band = ((index.toFloat() / 4f) * (bands - 1)).toInt().toShort()
+                val band = ((index.toFloat() / (sliderCount - 1)) * (bands - 1)).toInt().coerceIn(0, bands - 1).toShort()
                 val range = eq.bandLevelRange
                 val level = (range[0] + (gain + 1f) / 2f * (range[1] - range[0])).toInt().coerceIn(range[0].toInt(), range[1].toInt()).toShort()
                 eq.setBandLevel(band, level)

@@ -34,6 +34,8 @@ data class PlaybackState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val speed: Float = 1f,
     val pitch: Float = 1f,
+    val loopStartMs: Long? = null,
+    val loopEndMs: Long? = null,
 )
 
 class PlaybackConnection(context: Context) : AutoCloseable {
@@ -52,6 +54,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private var persistedPosition = -1L
     private var persistedPlaying = false
     private var persistedRepeatMode = Player.REPEAT_MODE_OFF
+    private var loopStartMs: Long? = null
+    private var loopEndMs: Long? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
@@ -134,6 +138,24 @@ class PlaybackConnection(context: Context) : AutoCloseable {
 
     fun togglePlayPause() = _controller.value?.let { if (it.isPlaying) it.pause() else it.play() } ?: Unit
     fun seekTo(positionMs: Long) = _controller.value?.seekTo(positionMs) ?: Unit
+    fun setLoopStart() {
+        val player = _controller.value ?: return
+        loopStartMs = player.currentPosition.coerceAtLeast(0L)
+        if (loopEndMs != null && loopEndMs!! <= loopStartMs!!) loopEndMs = null
+        publish(player)
+    }
+    fun setLoopEnd() {
+        val player = _controller.value ?: return
+        val start = loopStartMs ?: return
+        val end = player.currentPosition.coerceAtLeast(0L)
+        if (end > start) loopEndMs = end else loopEndMs = null
+        publish(player)
+    }
+    fun clearLoop() {
+        loopStartMs = null
+        loopEndMs = null
+        _controller.value?.let(::publish)
+    }
     fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(speed = speed)
     fun setPlaybackPitch(pitch: Float) = setPlaybackParameters(pitch = pitch)
     fun resetPlaybackParameters() = setPlaybackParameters(speed = 1f, pitch = 1f)
@@ -178,6 +200,10 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     private fun publish(player: Player) {
+        val loopEnd = loopEndMs
+        if (loopStartMs != null && loopEnd != null && player.currentPosition >= loopEnd) {
+            player.seekTo(loopStartMs!!)
+        }
         val mediaId = player.currentMediaItem?.mediaId
         val position = player.currentPosition.coerceAtLeast(0L)
         if (mediaId != null && (mediaId != persistedMediaId || abs(position - persistedPosition) >= 1_000L || player.isPlaying != persistedPlaying || player.repeatMode != persistedRepeatMode)) {
@@ -202,6 +228,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             repeatMode = player.repeatMode,
             speed = player.playbackParameters.speed,
             pitch = player.playbackParameters.pitch,
+            loopStartMs = loopStartMs,
+            loopEndMs = loopEndMs,
         )
     }
 
