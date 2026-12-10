@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.ui.player
 import android.content.Context
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
 import dev.noloquideus.nothingplayer.model.Track
@@ -23,6 +24,7 @@ class PlayerViewModel(
     context: Context,
 ) {
     private val lyricsRepository = GeniusLyricsRepository()
+    private val lyricDownRepository = LyricDownLyricsRepository()
     private val lyricsSourceSettings = LyricsSourceSettings(context)
     private val _lyricsSource = MutableStateFlow(lyricsSourceSettings.selected())
     val lyricsSource = _lyricsSource.asStateFlow()
@@ -54,7 +56,9 @@ class PlayerViewModel(
     fun next() = playback.next()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
     fun fetchLyricsIfMissing(track: Track?) {
-        if (track == null || track.lyrics.isNotBlank() || _lyricsLoading.value) return
+        if (track == null || _lyricsLoading.value) return
+        val isKizaruOverride = LyricDownLyricsRepository.isKizaru99Problems(track.artist, track.title)
+        if (!isKizaruOverride && track.lyrics.isNotBlank()) return
         scope.launch {
             _lyricsLoading.value = true
             _lyricsError.value = null
@@ -63,7 +67,11 @@ class PlayerViewModel(
                 if (source != LyricsSource.AUTO && source != LyricsSource.LRCLIB) {
                     error("${source.title} пока требует отдельной авторизации")
                 }
-                lyricsRepository.search("${track.artist} ${track.title}").firstOrNull()?.let { lyricsRepository.fetch(it) } ?: error("Lyrics not found")
+                if (isKizaruOverride) {
+                    lyricDownRepository.fetchKizaru99Problems()
+                } else {
+                    lyricsRepository.search("${track.artist} ${track.title}").firstOrNull()?.let { lyricsRepository.fetch(it) } ?: error("Lyrics not found")
+                }
             }
                 .onSuccess { trackRepository.updateLyrics(track.uri, it) }
                 .onFailure { _lyricsError.value = it.message ?: "Lyrics unavailable" }
