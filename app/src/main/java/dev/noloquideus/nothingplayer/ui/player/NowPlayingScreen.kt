@@ -66,6 +66,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
+    val groqKeyConfigured by viewModel.groqKeyConfigured.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsSourceOrder by viewModel.lyricsSourceOrder.collectAsStateWithLifecycle()
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
@@ -73,6 +74,8 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     var speed by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(0f) }
     var showLyricsSources by remember { mutableStateOf(false) }
+    var showGroqKeyDialog by remember { mutableStateOf(false) }
+    var groqKeyDraft by remember { mutableStateOf("") }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(track?.uri, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { if (openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }
@@ -82,7 +85,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, { syncedLyrics = it }, { showLyricsSources = true }, onEditTrack, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, { syncedLyrics = it }, { showLyricsSources = true }, onEditTrack, { if (groqKeyConfigured) viewModel.generateLyrics(track) else showGroqKeyDialog = true }, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -98,6 +101,22 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             onSelected = { viewModel.selectLyricsSource(it) },
             onOrderChanged = viewModel::setLyricsSourceOrder,
             onDismiss = { showLyricsSources = false },
+        )
+    }
+    if (showGroqKeyDialog) {
+        AlertDialog(
+            onDismissRequest = { showGroqKeyDialog = false },
+            title = { Text("Groq BYOK") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your key stays encrypted on this phone and is sent only to Groq for transcription.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(groqKeyDraft, { groqKeyDraft = it }, singleLine = true, label = { Text("Groq API key") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.saveGroqApiKey(groqKeyDraft); showGroqKeyDialog = false; viewModel.generateLyrics(track) }) { Text("SAVE & GENERATE", color = NothingRed) }
+            },
+            dismissButton = { TextButton(onClick = { showGroqKeyDialog = false }) { Text("CANCEL") } },
         )
     }
 }
@@ -121,14 +140,18 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onEdit: (Track) -> Unit, modifier: Modifier) {
-    val value = track?.lyrics.orEmpty()
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
+    val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("${track?.title ?: "Nothing playing"} · ${if (synced) "Synced" else "Plain text"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { onSourceChange(source) }) { Text("SOURCE: ${source.title.uppercase()}", color = NothingRed) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onGenerate, enabled = track != null && !loading) { Text(if (loading) "GENERATING…" else "GENERATE LRC") }
+            track?.lyricsSource?.let { Text("$it", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) }
         }
         if (lrcLines.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

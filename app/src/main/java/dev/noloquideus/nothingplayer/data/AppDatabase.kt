@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class], version = 5, exportSchema = false)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class], version = 7, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
@@ -21,7 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -56,6 +56,21 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS track_artists (trackUri TEXT NOT NULL, artistId INTEGER NOT NULL, PRIMARY KEY(trackUri, artistId), FOREIGN KEY(trackUri) REFERENCES tracks(uri) ON DELETE CASCADE, FOREIGN KEY(artistId) REFERENCES artists(id) ON DELETE CASCADE)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_track_artists_artistId ON track_artists(artistId)")
                 db.execSQL("INSERT OR IGNORE INTO track_artists(trackUri, artistId) SELECT uri, artistId FROM tracks WHERE artistId IS NOT NULL")
+            }
+        }
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN lyricsLrc TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN lyricsSource TEXT")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN lyricsUpdatedAt INTEGER")
+            }
+        }
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN playCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN lastPlayedAt INTEGER")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN totalPlayedMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

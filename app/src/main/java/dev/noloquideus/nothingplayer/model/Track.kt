@@ -8,6 +8,9 @@ data class Track(
     val artwork: ByteArray? = null,
     val isAvailable: Boolean = true,
     val lyrics: String = "",
+    val lyricsLrc: String = "",
+    val lyricsSource: String? = null,
+    val lyricsUpdatedAt: Long? = null,
     val sourceType: TrackSource = TrackSource.DEVICE,
     val sourceUrl: String? = null,
     val localFilePath: String? = null,
@@ -17,6 +20,10 @@ data class Track(
     val glyphMode: String? = null,
     val glyphIntensity: Float? = null,
     val glyphEnabled: Boolean? = null,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long? = null,
+    val totalPlayedMs: Long = 0L,
+    val favorite: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean =
         other is Track && uri == other.uri && title == other.title && artist == other.artist &&

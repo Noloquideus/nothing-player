@@ -19,6 +19,12 @@ import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
+import dev.noloquideus.nothingplayer.widget.NowPlayingLargeWidgetProvider
+import dev.noloquideus.nothingplayer.widget.NowPlayingWidgetProvider
+import dev.noloquideus.nothingplayer.widget.WidgetStateStore
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,6 +92,21 @@ class NothingPlayerApplication : Application() {
 
         applicationScope.launch { trackRepository.refreshAvailability() }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
+        applicationScope.launch {
+            var previousId: String? = null
+            var previousPosition = 0L
+            var previousPlaying = false
+            playback.state.collect { state ->
+                val id = state.currentMediaId?.takeUnless { it.startsWith("radio:") }
+                if (id != null && id != previousId && state.isPlaying) trackRepository.recordPlayStart(id)
+                if (id != null && id == previousId && previousPlaying && state.isPlaying) {
+                    trackRepository.recordPlayedMillis(id, state.positionMs - previousPosition)
+                }
+                previousId = id
+                previousPosition = state.positionMs
+                previousPlaying = state.isPlaying
+            }
+        }
         combine(trackRepository.tracks, playback.controller) { tracks, controller -> tracks to controller }
             .collectIn(applicationScope) { (tracks, controller) ->
                 if (controller != null) playback.setQueue(tracks)
@@ -98,10 +119,24 @@ class NothingPlayerApplication : Application() {
                 glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphEnabled)
                 if (track != null) glyphCoordinator.triggerTrackEvent()
             }
+        combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } to state }
+            .distinctUntilChangedBy { (track, state) -> listOf(track?.uri, state.isPlaying, state.positionMs / 1_000L, state.durationMs) }
+            .collectIn(applicationScope) { (track, state) ->
+                WidgetStateStore(this).update(state, track)
+                updateWidgets(NowPlayingWidgetProvider::class.java)
+                updateWidgets(NowPlayingLargeWidgetProvider::class.java)
+            }
     }
 
     fun refreshLibrary() {
         applicationScope.launch { trackRepository.refreshAvailability() }
+    }
+
+    private fun updateWidgets(provider: Class<*>) {
+        val manager = AppWidgetManager.getInstance(this)
+        val ids = manager.getAppWidgetIds(ComponentName(this, provider))
+        if (ids.isEmpty()) return
+        sendBroadcast(Intent(this, provider).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
     }
 }
 

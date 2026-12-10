@@ -43,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
@@ -75,7 +76,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenWrapped: () -> Unit) {
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -90,6 +91,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
     val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
+    val selectedSmartFilter by viewModel.selectedSmartFilter.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -112,7 +114,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(12.dp))
-            NothingDotTitle("LIBARY")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                NothingDotTitle("LIBARY")
+                TextButton(onClick = onOpenWrapped) { Text("WRAPPED", color = NothingRed) }
+            }
             Text("${allTracks.size} songs · On this device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (searchOpen) {
                 OutlinedTextField(
@@ -136,6 +141,18 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             if (index == 1) viewModel.openArtists()
                         }.padding(horizontal = 16.dp, vertical = 9.dp),
                         color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LibraryViewModel.SmartFilter.entries.forEach { filter ->
+                    val label = when (filter) {
+                        LibraryViewModel.SmartFilter.ALL -> "All"
+                        LibraryViewModel.SmartFilter.RECENTLY_PLAYED -> "Recent"
+                        LibraryViewModel.SmartFilter.MOST_PLAYED -> "Top"
+                        LibraryViewModel.SmartFilter.FAVORITES -> "Favorites"
+                        LibraryViewModel.SmartFilter.NEVER_PLAYED -> "Unplayed"
+                    }
+                    Text(label, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (selectedSmartFilter == filter) NothingRed else NothingSurfaceHigh).clickable { viewModel.setSmartFilter(filter) }.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground)
                 }
             }
             Spacer(Modifier.height(18.dp))

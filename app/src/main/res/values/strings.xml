@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Nothing Player</string>
+    <string name="widget_description">Nothing Player playback controls</string>
 </resources>

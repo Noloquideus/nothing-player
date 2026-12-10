@@ -16,6 +16,9 @@ data class TrackEntity(
     val isAvailable: Boolean,
     val importedAt: Long,
     @ColumnInfo(defaultValue = "''") val lyrics: String = "",
+    @ColumnInfo(defaultValue = "''") val lyricsLrc: String = "",
+    val lyricsSource: String? = null,
+    val lyricsUpdatedAt: Long? = null,
     @ColumnInfo(defaultValue = "'DEVICE'") val sourceType: String = TrackSource.DEVICE.name,
     val sourceUrl: String? = null,
     val localFilePath: String? = null,
@@ -25,6 +28,10 @@ data class TrackEntity(
     val glyphMode: String? = null,
     val glyphIntensity: Float? = null,
     val glyphEnabled: Boolean? = null,
+    @ColumnInfo(defaultValue = "0") val playCount: Int = 0,
+    val lastPlayedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val totalPlayedMs: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 ) {
     fun asExternalModel() = Track(
         uri = uri,
@@ -34,6 +41,9 @@ data class TrackEntity(
         artwork = artwork,
         isAvailable = isAvailable,
         lyrics = lyrics,
+        lyricsLrc = lyricsLrc,
+        lyricsSource = lyricsSource,
+        lyricsUpdatedAt = lyricsUpdatedAt,
         sourceType = runCatching { TrackSource.valueOf(sourceType) }.getOrDefault(TrackSource.DEVICE),
         sourceUrl = sourceUrl,
         localFilePath = localFilePath,
@@ -43,5 +53,9 @@ data class TrackEntity(
         glyphMode = glyphMode,
         glyphIntensity = glyphIntensity,
         glyphEnabled = glyphEnabled,
+        playCount = playCount,
+        lastPlayedAt = lastPlayedAt,
+        totalPlayedMs = totalPlayedMs,
+        favorite = favorite,
     )
 }
