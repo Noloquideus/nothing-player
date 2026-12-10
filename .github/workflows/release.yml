@@ -44,7 +44,9 @@ jobs:
           APP_VERSION_NAME: ${{ startsWith(github.ref_name, 'v') && github.ref_name || '0.3.0' }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |
-          ./gradlew --no-daemon :app:assembleDebug
+          # Keep existing checksums strict, while recording newly resolved
+          # transitive Android-tooling artifacts on the clean runner.
+          ./gradlew --no-daemon --write-verification-metadata sha256 :app:assembleDebug
           mkdir -p release
           cp app/build/outputs/apk/debug/app-debug.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
 
