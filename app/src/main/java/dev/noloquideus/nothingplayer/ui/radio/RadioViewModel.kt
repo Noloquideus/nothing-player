@@ -171,12 +171,21 @@ class RadioViewModel(
 
     private suspend fun fetchStations(featured: Boolean) {
         val state = _uiState.value
-        val result = if (featured) repository.featured(state.source) else repository.search(
-            source = state.source,
-            query = state.query,
-            country = state.country,
-            genre = state.genre,
-        )
+        val result = when {
+            featured && state.source == RadioSource.ALL -> repository.featuredAll()
+            !featured && state.source == RadioSource.ALL -> repository.searchAll(
+                query = state.query,
+                country = state.country,
+                genre = state.genre,
+            )
+            featured -> repository.featured(state.source)
+            else -> repository.search(
+                source = state.source,
+                query = state.query,
+                country = state.country,
+                genre = state.genre,
+            )
+        }
         result
             .onSuccess { stations ->
                 _uiState.update {
