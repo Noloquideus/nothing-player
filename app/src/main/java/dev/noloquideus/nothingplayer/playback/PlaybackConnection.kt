@@ -12,6 +12,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.radio.RadioStation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,9 +88,10 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }, ContextCompat.getMainExecutor(appContext))
     }
 
-    fun setQueue(tracks: List<Track>) {
+    fun setQueue(tracks: List<Track>, force: Boolean = false) {
         val player = _controller.value ?: return
         val currentUri = player.currentMediaItem?.mediaId
+        if (!force && currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true) return
         val savedUri = resumePrefs.getString(KEY_MEDIA_ID, null)
         val items = tracks.filter(Track::isAvailable).map { track ->
             MediaItem.Builder()
@@ -138,12 +140,40 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun playTrack(track: Track, queue: List<Track>) {
         val player = _controller.value ?: return
         val available = queue.filter(Track::isAvailable)
-        setQueue(available)
+        setQueue(available, force = true)
         val index = available.indexOfFirst { it.uri == track.uri }
         if (index >= 0) {
             player.seekToDefaultPosition(index)
             player.play()
         }
+    }
+
+    fun playRadio(station: RadioStation, resolvedUrl: String) {
+        val player = _controller.value ?: return
+        val mediaId = "$RADIO_MEDIA_PREFIX${station.stationUuid}"
+        val current = player.currentMediaItem
+        if (current?.mediaId == mediaId && current.localConfiguration?.uri?.toString() == resolvedUrl) {
+            player.play()
+            return
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(station.cleanName)
+            .setArtist(listOfNotNull(station.country, station.codec).joinToString(" · "))
+            .setIsPlayable(true)
+            .apply {
+                station.favicon?.let { setArtworkUri(Uri.parse(it)) }
+            }
+            .build()
+        player.setMediaItem(
+            MediaItem.Builder()
+                .setMediaId(mediaId)
+                .setUri(Uri.parse(resolvedUrl))
+                .setMediaMetadata(metadata)
+                .build(),
+        )
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        player.prepare()
+        player.play()
     }
 
     fun togglePlayPause() = _controller.value?.let { if (it.isPlaying) it.pause() else it.play() } ?: Unit
@@ -324,6 +354,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }.build()).build()
 
     private companion object {
+        const val RADIO_MEDIA_PREFIX = "radio:"
         const val KEY_MEDIA_ID = "media_id"
         const val KEY_POSITION = "position_ms"
         const val KEY_PLAYING = "playing"
