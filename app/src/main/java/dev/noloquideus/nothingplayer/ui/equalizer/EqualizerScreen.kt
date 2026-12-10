@@ -47,7 +47,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("EQUALIZER", "5-band · Player audio", onBack) {
+        ScreenChrome("EQUALIZER", "10-band · Player audio", onBack) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(if (settings.enabled) "Enabled" else "Disabled", style = MaterialTheme.typography.titleMedium)
@@ -95,7 +95,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     settings.gains.forEachIndexed { index, gain ->
                         VerticalBand(
                             value = gain,
-                            label = listOf("60", "250", "1k", "4k", "12k").getOrElse(index) { "$index" },
+                            label = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k").getOrElse(index) { "$index" },
                             onChange = { viewModel.setGain(index, it) },
                             modifier = Modifier.weight(1f),
                         )

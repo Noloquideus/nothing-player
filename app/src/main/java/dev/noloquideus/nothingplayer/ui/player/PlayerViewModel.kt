@@ -44,6 +44,9 @@ class PlayerViewModel(
     fun setPlaybackSpeed(speed: Float) = playback.setPlaybackSpeed(speed)
     fun setPlaybackPitch(pitch: Float) = playback.setPlaybackPitch(pitch)
     fun resetPlaybackParameters() = playback.resetPlaybackParameters()
+    fun setLoopStart() = playback.setLoopStart()
+    fun setLoopEnd() = playback.setLoopEnd()
+    fun clearLoop() = playback.clearLoop()
     fun selectLyricsSource(source: LyricsSource) {
         lyricsSourceSettings.select(source)
         _lyricsSource.value = source

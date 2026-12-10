@@ -16,11 +16,13 @@ class EqualizerViewModel(
 ) {
     val settings: StateFlow<EqualizerSettings> = repository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     private val presets = mapOf(
-        EqualizerPreset.FLAT to List(5) { 0f },
-        EqualizerPreset.BASS to listOf(0.9f, 0.6f, 0.2f, -0.1f, -0.2f),
-        EqualizerPreset.VOCAL to listOf(-0.2f, 0.1f, 0.7f, 0.6f, 0.2f),
-        EqualizerPreset.ROCK to listOf(0.6f, 0.3f, -0.1f, 0.4f, 0.7f),
-        EqualizerPreset.ELECTRONIC to listOf(0.7f, 0.3f, -0.2f, 0.4f, 0.8f),
+        EqualizerPreset.FLAT to List(10) { 0f },
+        EqualizerPreset.BASS to listOf(0.9f, 0.8f, 0.7f, 0.5f, 0.3f, 0.1f, -0.1f, -0.2f, -0.2f, -0.2f),
+        EqualizerPreset.VOCAL to listOf(-0.2f, -0.1f, 0.1f, 0.4f, 0.7f, 0.8f, 0.7f, 0.5f, 0.2f, 0.1f),
+        EqualizerPreset.ROCK to listOf(0.6f, 0.5f, 0.3f, 0.1f, -0.1f, 0.2f, 0.4f, 0.6f, 0.7f, 0.7f),
+        EqualizerPreset.ELECTRONIC to listOf(0.7f, 0.6f, 0.4f, 0.1f, -0.2f, 0.2f, 0.4f, 0.6f, 0.8f, 0.8f),
+        EqualizerPreset.NOTHING_EARBUDS to listOf(0.3f, 0.2f, 0.1f, 0f, -0.1f, 0.1f, 0.2f, 0.2f, 0.1f, 0f),
+        EqualizerPreset.SPEAKER to listOf(0.5f, 0.4f, 0.2f, 0f, -0.1f, 0.3f, 0.4f, 0.2f, 0f, -0.1f),
     )
     fun setEnabled(value: Boolean) = scope.launch { repository.setEnabled(value); PlaybackService.applyEqualizer(settings.value.copy(enabled = value)) }
     fun setPreset(preset: EqualizerPreset) = scope.launch {

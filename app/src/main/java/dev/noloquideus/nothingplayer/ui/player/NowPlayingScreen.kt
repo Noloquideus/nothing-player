@@ -83,7 +83,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
                 PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, { syncedLyrics = it }, { showLyricsSources = true }, onEditTrack, Modifier.weight(1f))
-                PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
+                PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
             }
@@ -188,7 +188,23 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun AudioContent(speed: Float, pitch: Float, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Playback controls", style = MaterialTheme.typography.titleMedium); Text("Speed ${(speed * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant); Slider(speed, onSpeed, valueRange = .5f..2f, steps = 5); Text("Pitch ${if (pitch >= 0) "+" else ""}${pitch.toInt()} semitones", color = MaterialTheme.colorScheme.onSurfaceVariant); Slider(pitch, onPitch, valueRange = -6f..6f, steps = 11); Text("Changes apply immediately to the current player.", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+@Composable private fun AudioContent(speed: Float, pitch: Float, playback: PlaybackState, viewModel: PlayerViewModel, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Playback controls", style = MaterialTheme.typography.titleMedium)
+        Text("Speed ${(speed * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(speed, onSpeed, valueRange = .5f..2f, steps = 5)
+        Text("Pitch ${if (pitch >= 0) "+" else ""}${pitch.toInt()} semitones", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(pitch, onPitch, valueRange = -6f..6f, steps = 11)
+        Text("A-B repeat", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = viewModel::setLoopStart, modifier = Modifier.weight(1f)) { Text("SET A") }
+            Button(onClick = viewModel::setLoopEnd, enabled = playback.loopStartMs != null, modifier = Modifier.weight(1f)) { Text("SET B") }
+            OutlinedButton(onClick = viewModel::clearLoop, modifier = Modifier.weight(1f)) { Text("CLEAR") }
+        }
+        Text(if (playback.loopStartMs != null && playback.loopEndMs != null) "Loop ${formatDuration(playback.loopStartMs)} → ${formatDuration(playback.loopEndMs)}" else "Select points A and B while the song is playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Changes apply immediately to the current player.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable private fun EqualizerContent(settings: dev.noloquideus.nothingplayer.equalizer.EqualizerSettings, viewModel: EqualizerViewModel, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled) }; EqualizerPreset.entries.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { row.forEach { preset -> FilterChip(settings.preset == preset, { viewModel.setPreset(preset) }, label = { Text(preset.name) }) } } }; settings.gains.forEachIndexed { index, gain -> Column { Text(listOf("60 Hz", "250 Hz", "1 kHz", "4 kHz", "12 kHz")[index]); Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f) } } } }
 
