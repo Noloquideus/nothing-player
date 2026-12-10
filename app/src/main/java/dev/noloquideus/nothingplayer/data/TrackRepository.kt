@@ -10,6 +10,7 @@ import androidx.documentfile.provider.DocumentFile
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackSource
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -26,6 +27,7 @@ class TrackRepository(
     private val trackArtistDao = AppDatabase.get(context).trackArtistDao()
     private val artworkLookup = ArtworkLookup()
     private val lyricsLookup = GeniusLyricsRepository()
+    private val lyricDownLookup = LyricDownLyricsRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
 
@@ -316,6 +318,9 @@ class TrackRepository(
     }
 
     private suspend fun lookupLyrics(artist: String, title: String): String? = runCatching {
+        if (LyricDownLyricsRepository.isKizaru99Problems(artist, title)) {
+            return@runCatching lyricDownLookup.fetchKizaru99Problems()
+        }
         val candidate = lyricsLookup.search("$artist $title").firstOrNull() ?: return@runCatching null
         lyricsLookup.fetch(candidate)
     }.getOrNull()?.takeIf(String::isNotBlank)
