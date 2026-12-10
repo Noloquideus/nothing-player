@@ -139,10 +139,12 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                             StationRow(station, state, viewModel)
                         }
                     }
+                    val hasActiveFilters = state.query.isNotBlank() || state.country != null || state.genre != null
                     val stations = when {
-                        state.tab == RadioTab.FOR_YOU && state.query.isBlank() && state.country == null && state.genre == null ->
+                        state.tab == RadioTab.FOR_YOU && !hasActiveFilters ->
                             state.recommendations.ifEmpty { state.featured }
-                        else -> state.stations.ifEmpty { state.featured }
+                        !hasActiveFilters -> state.stations.ifEmpty { state.featured }
+                        else -> state.stations
                     }
                     if (stations.isNotEmpty()) {
                         item {
@@ -154,7 +156,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                                 },
                             )
                         }
-                        if (state.tab == RadioTab.FOR_YOU && state.query.isBlank() && state.country == null && state.genre == null) {
+                        if (state.tab == RadioTab.FOR_YOU && !hasActiveFilters) {
                             item { FeaturedStationCard(stations.first(), state, viewModel) }
                             items(stations.drop(1), key = { it.stationUuid }) { station -> StationRow(station, state, viewModel) }
                         } else {

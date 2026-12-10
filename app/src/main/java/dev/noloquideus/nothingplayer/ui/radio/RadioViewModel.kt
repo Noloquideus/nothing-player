@@ -96,7 +96,14 @@ class RadioViewModel(
     }
 
     fun setQuery(value: String) {
-        _uiState.update { it.copy(query = value, error = null) }
+        _uiState.update {
+            it.copy(
+                query = value,
+                featured = emptyList(),
+                stations = emptyList(),
+                error = null,
+            )
+        }
         requestJob?.cancel()
         requestJob = scope.launch {
             delay(350)
@@ -114,12 +121,30 @@ class RadioViewModel(
     }
 
     fun selectCountry(country: String?) {
-        _uiState.update { it.copy(country = country, genre = null, tab = RadioTab.COUNTRIES, error = null) }
+        _uiState.update {
+            it.copy(
+                country = country,
+                genre = null,
+                tab = RadioTab.COUNTRIES,
+                featured = emptyList(),
+                stations = emptyList(),
+                error = null,
+            )
+        }
         loadStations()
     }
 
     fun selectGenre(genre: String?) {
-        _uiState.update { it.copy(genre = genre, country = null, tab = RadioTab.GENRES, error = null) }
+        _uiState.update {
+            it.copy(
+                genre = genre,
+                country = null,
+                tab = RadioTab.GENRES,
+                featured = emptyList(),
+                stations = emptyList(),
+                error = null,
+            )
+        }
         loadStations()
     }
 
