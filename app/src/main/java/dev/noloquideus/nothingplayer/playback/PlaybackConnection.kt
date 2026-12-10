@@ -36,6 +36,8 @@ data class PlaybackState(
     val pitch: Float = 1f,
     val loopStartMs: Long? = null,
     val loopEndMs: Long? = null,
+    val crossfadeEnabled: Boolean = false,
+    val crossfadeDurationMs: Long = 0L,
 )
 
 class PlaybackConnection(context: Context) : AutoCloseable {
@@ -56,9 +58,17 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private var persistedRepeatMode = Player.REPEAT_MODE_OFF
     private var loopStartMs: Long? = null
     private var loopEndMs: Long? = null
+    private var crossfadeEnabled = resumePrefs.getBoolean(KEY_CROSSFADE_ENABLED, false)
+    private var crossfadeDurationMs = resumePrefs.getLong(KEY_CROSSFADE_DURATION, 4_000L).coerceIn(1_000L, 12_000L)
+    private var crossfadeJob: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            val player = _controller.value ?: return
+            if (crossfadeEnabled) rampInAfterTransition(player) else player.volume = 1f
+            publish(player)
+        }
     }
 
     fun connect() {
@@ -156,6 +166,20 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         loopEndMs = null
         _controller.value?.let(::publish)
     }
+    fun setCrossfadeEnabled(enabled: Boolean) {
+        crossfadeEnabled = enabled
+        resumePrefs.edit().putBoolean(KEY_CROSSFADE_ENABLED, enabled).apply()
+        if (!enabled) {
+            crossfadeJob?.cancel()
+            _controller.value?.volume = 1f
+        }
+        _controller.value?.let(::publish)
+    }
+    fun setCrossfadeDuration(seconds: Int) {
+        crossfadeDurationMs = (seconds * 1_000L).coerceIn(1_000L, 12_000L)
+        resumePrefs.edit().putLong(KEY_CROSSFADE_DURATION, crossfadeDurationMs).apply()
+        _controller.value?.let(::publish)
+    }
     fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(speed = speed)
     fun setPlaybackPitch(pitch: Float) = setPlaybackParameters(pitch = pitch)
     fun resetPlaybackParameters() = setPlaybackParameters(speed = 1f, pitch = 1f)
@@ -200,6 +224,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     private fun publish(player: Player) {
+        applyCrossfadeFadeOut(player)
         val loopEnd = loopEndMs
         if (loopStartMs != null && loopEnd != null && player.currentPosition >= loopEnd) {
             player.seekTo(loopStartMs!!)
@@ -230,7 +255,32 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             pitch = player.playbackParameters.pitch,
             loopStartMs = loopStartMs,
             loopEndMs = loopEndMs,
+            crossfadeEnabled = crossfadeEnabled,
+            crossfadeDurationMs = crossfadeDurationMs,
         )
+    }
+
+    private fun applyCrossfadeFadeOut(player: Player) {
+        if (!crossfadeEnabled || !player.hasNextMediaItem() || player.duration <= 0L) return
+        val remaining = player.duration - player.currentPosition
+        if (remaining in 1..crossfadeDurationMs) {
+            player.volume = (remaining.toFloat() / crossfadeDurationMs).coerceIn(0f, 1f)
+        } else if (remaining > crossfadeDurationMs && player.volume < 1f && crossfadeJob == null) {
+            player.volume = 1f
+        }
+    }
+
+    private fun rampInAfterTransition(player: MediaController) {
+        crossfadeJob?.cancel()
+        player.volume = 0f
+        crossfadeJob = scope.launch {
+            val steps = (crossfadeDurationMs / 50L).toInt().coerceAtLeast(1)
+            repeat(steps) { step ->
+                player.volume = ((step + 1).toFloat() / steps).coerceIn(0f, 1f)
+                delay(50L)
+            }
+            crossfadeJob = null
+        }
     }
 
     private fun setPlaybackParameters(speed: Float? = null, pitch: Float? = null) {
@@ -280,5 +330,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         const val KEY_REPEAT = "repeat_mode"
         const val KEY_SPEED = "playback_speed"
         const val KEY_PITCH = "playback_pitch"
+        const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
+        const val KEY_CROSSFADE_DURATION = "crossfade_duration_ms"
     }
 }
