@@ -15,6 +15,7 @@ class GlyphSettingsRepository(private val context: Context) {
     val settings: Flow<GlyphSettings> = context.glyphDataStore.data.map { preferences ->
         GlyphSettings(
             mode = preferences[MODE]?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() } ?: GlyphMode.BEAT,
+            customPresetId = preferences[CUSTOM_PRESET_ID],
             intensity = (preferences[INTENSITY] ?: 0.75f).coerceIn(0f, 1f),
             enabled = preferences[ENABLED] ?: true,
             batterySaver = preferences[BATTERY_SAVER] ?: true,
@@ -24,6 +25,9 @@ class GlyphSettingsRepository(private val context: Context) {
     }
 
     suspend fun setMode(mode: GlyphMode) = context.glyphDataStore.edit { it[MODE] = mode.name }
+    suspend fun setCustomPresetId(id: String?) = context.glyphDataStore.edit {
+        if (id == null) it.remove(CUSTOM_PRESET_ID) else it[CUSTOM_PRESET_ID] = id
+    }
     suspend fun setIntensity(value: Float) = context.glyphDataStore.edit { it[INTENSITY] = value.coerceIn(0f, 1f) }
     suspend fun setEnabled(value: Boolean) = context.glyphDataStore.edit { it[ENABLED] = value }
     suspend fun setBatterySaver(value: Boolean) = context.glyphDataStore.edit { it[BATTERY_SAVER] = value }
@@ -32,6 +36,7 @@ class GlyphSettingsRepository(private val context: Context) {
 
     private companion object {
         val MODE = stringPreferencesKey("mode")
+        val CUSTOM_PRESET_ID = stringPreferencesKey("custom_preset_id")
         val INTENSITY = floatPreferencesKey("intensity")
         val ENABLED = booleanPreferencesKey("enabled")
         val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
