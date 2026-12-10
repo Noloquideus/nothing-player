@@ -23,24 +23,33 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,20 +73,29 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showAddStation by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.load() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("RADIO.", "INTERNET STATIONS", onBack) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    placeholder = { Text("Search stations") },
-                    shape = RoundedCornerShape(14.dp),
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        placeholder = { Text("Search stations") },
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    IconButton(onClick = viewModel::playRandom) {
+                        Icon(Icons.Default.Shuffle, "Random station", tint = NothingWhite)
+                    }
+                    IconButton(onClick = { showAddStation = true }) {
+                        Icon(Icons.Default.Add, "Add station", tint = NothingRed)
+                    }
+                }
                 TabRow(state.tab, viewModel::selectTab)
                 when (state.tab) {
                     RadioTab.COUNTRIES -> FilterRow(COUNTRIES, state.country, viewModel::selectCountry)
@@ -98,6 +116,9 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                         CircularProgressIndicator(color = NothingRed)
                     }
                 }
+                if (state.radioReconnecting) {
+                    Text("RECONNECTING STREAM…", color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                }
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 16.dp),
@@ -111,10 +132,20 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                             StationRow(station, state, viewModel)
                         }
                     }
-                    val stations = state.stations.ifEmpty { state.featured }
+                    val stations = when {
+                        state.tab == RadioTab.FOR_YOU && state.query.isBlank() && state.country == null && state.genre == null ->
+                            state.recommendations.ifEmpty { state.featured }
+                        else -> state.stations.ifEmpty { state.featured }
+                    }
                     if (stations.isNotEmpty()) {
                         item {
-                            NothingLabel(if (state.tab == RadioTab.POPULAR) "POPULAR STATIONS" else "STATIONS")
+                            NothingLabel(
+                                when {
+                                    state.tab == RadioTab.POPULAR -> "POPULAR STATIONS"
+                                    state.tab == RadioTab.FOR_YOU && state.recommendations.isNotEmpty() -> "RECOMMENDED FOR YOU"
+                                    else -> "STATIONS"
+                                },
+                            )
                         }
                         if (state.tab == RadioTab.FOR_YOU && state.query.isBlank() && state.country == null && state.genre == null) {
                             item { FeaturedStationCard(stations.first(), state, viewModel) }
@@ -130,6 +161,15 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                 }
             }
         }
+    }
+    if (showAddStation) {
+        AddStationDialog(
+            onDismiss = { showAddStation = false },
+            onSave = { name, url, country, frequency ->
+                viewModel.addCustomStation(name, url, country, frequency)
+                showAddStation = false
+            },
+        )
     }
 }
 
@@ -181,6 +221,7 @@ private fun FeaturedStationCard(station: RadioStation, state: RadioUiState, view
                 Text(station.cleanName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(station.subtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            QualitySelector(station, viewModel)
             PlayButton(station, state, viewModel)
         }
     }
@@ -240,7 +281,55 @@ private fun RadioArtwork(station: RadioStation, modifier: Modifier = Modifier) {
     }
 }
 
-private fun RadioStation.subtitle(): String = listOfNotNull(country, cleanTags.firstOrNull(), codec?.uppercase()).joinToString(" · ").ifBlank { "Internet radio" }
+@Composable
+private fun QualitySelector(station: RadioStation, viewModel: RadioViewModel) {
+    var expanded by rememberSaveable(station.stationUuid) { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) { Text("QUALITY", color = NothingWhite, fontSize = 10.sp) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            RadioQuality.entries.forEach { quality ->
+                DropdownMenuItem(
+                    text = { Text(quality.name) },
+                    onClick = { expanded = false; viewModel.play(station, quality) },
+                )
+            }
+        }
+    }
+}
+
+private fun RadioStation.subtitle(): String = listOfNotNull(
+    country,
+    frequencyLabel?.let { "$it MHz" },
+    cleanTags.firstOrNull(),
+    codec?.uppercase(),
+).joinToString(" · ").ifBlank { "Internet radio" }
 
 private val COUNTRIES = listOf("Russia", "United Kingdom", "United States", "Germany", "France", "Japan")
 private val GENRES = listOf("Electronic", "Rock", "Pop", "Jazz", "Phonk", "Ambient", "Lo-Fi", "Classical")
+
+@Composable
+private fun AddStationDialog(
+    onDismiss: () -> Unit,
+    onSave: (name: String, url: String, country: String, frequency: String) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var country by rememberSaveable { mutableStateOf("") }
+    var frequency by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ADD CUSTOM STATION") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Station name") }, singleLine = true)
+                OutlinedTextField(url, { url = it }, label = { Text("Stream URL") }, singleLine = true)
+                OutlinedTextField(country, { country = it }, label = { Text("Country (optional)") }, singleLine = true)
+                OutlinedTextField(frequency, { frequency = it }, label = { Text("Frequency MHz (optional)") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, url, country, frequency) }) { Text("SAVE", color = NothingRed) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } },
+    )
+}

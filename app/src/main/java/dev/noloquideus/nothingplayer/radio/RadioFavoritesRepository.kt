@@ -38,6 +38,16 @@ class RadioFavoritesRepository(private val context: Context) {
         }
     }
 
+    suspend fun save(station: RadioStation) = mutex.withLock {
+        val normalized = station.normalized() ?: return@withLock
+        val current = favorites.first().toMutableList()
+        val index = current.indexOfFirst { it.stationUuid == normalized.stationUuid }
+        if (index >= 0) current[index] = normalized else current.add(0, normalized)
+        context.radioFavoritesDataStore.edit { preferences ->
+            preferences[KEY_FAVORITES] = json.encodeToString(current)
+        }
+    }
+
     private companion object {
         val KEY_FAVORITES = stringPreferencesKey("stations")
     }

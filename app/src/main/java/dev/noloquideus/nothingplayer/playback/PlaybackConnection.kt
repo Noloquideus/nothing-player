@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.PlaybackException
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -39,6 +40,7 @@ data class PlaybackState(
     val loopEndMs: Long? = null,
     val crossfadeEnabled: Boolean = false,
     val crossfadeDurationMs: Long = 0L,
+    val radioReconnecting: Boolean = false,
 )
 
 class PlaybackConnection(context: Context) : AutoCloseable {
@@ -62,12 +64,19 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private var crossfadeEnabled = resumePrefs.getBoolean(KEY_CROSSFADE_ENABLED, false)
     private var crossfadeDurationMs = resumePrefs.getLong(KEY_CROSSFADE_DURATION, 4_000L).coerceIn(1_000L, 12_000L)
     private var crossfadeJob: Job? = null
+    private var radioRetryJob: Job? = null
+    private var radioRetryAttempt = 0
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             val player = _controller.value ?: return
             if (crossfadeEnabled) rampInAfterTransition(player) else player.volume = 1f
+            publish(player)
+        }
+        override fun onPlayerError(error: PlaybackException) {
+            val player = _controller.value ?: return
+            if (player.currentMediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) == true) scheduleRadioReconnect(player)
             publish(player)
         }
     }
@@ -153,6 +162,9 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         val mediaId = "$RADIO_MEDIA_PREFIX${station.stationUuid}"
         val current = player.currentMediaItem
         if (current?.mediaId == mediaId && current.localConfiguration?.uri?.toString() == resolvedUrl) {
+            radioRetryJob?.cancel()
+            radioRetryJob = null
+            radioRetryAttempt = 0
             player.play()
             return
         }
@@ -254,6 +266,11 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     private fun publish(player: Player) {
+        if (player.isPlaying) {
+            radioRetryJob?.cancel()
+            radioRetryJob = null
+            radioRetryAttempt = 0
+        }
         applyCrossfadeFadeOut(player)
         val loopEnd = loopEndMs
         if (loopStartMs != null && loopEnd != null && player.currentPosition >= loopEnd) {
@@ -287,7 +304,21 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             loopEndMs = loopEndMs,
             crossfadeEnabled = crossfadeEnabled,
             crossfadeDurationMs = crossfadeDurationMs,
+            radioReconnecting = radioRetryJob?.isActive == true,
         )
+    }
+
+    private fun scheduleRadioReconnect(player: MediaController) {
+        if (radioRetryJob?.isActive == true || radioRetryAttempt >= MAX_RADIO_RETRIES) return
+        radioRetryJob = scope.launch {
+            radioRetryAttempt += 1
+            delay((radioRetryAttempt * 1_500L).coerceAtMost(6_000L))
+            if (player.currentMediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) != true) return@launch
+            player.prepare()
+            player.play()
+            radioRetryJob = null
+            publish(player)
+        }
     }
 
     private fun applyCrossfadeFadeOut(player: Player) {
@@ -336,6 +367,9 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun disconnect() {
         controllerFuture?.cancel(true)
         controllerFuture = null
+        radioRetryJob?.cancel()
+        radioRetryJob = null
+        radioRetryAttempt = 0
         positionJob?.cancel()
         positionJob = null
         _controller.value?.let { controller ->
@@ -363,5 +397,6 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         const val KEY_PITCH = "playback_pitch"
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
         const val KEY_CROSSFADE_DURATION = "crossfade_duration_ms"
+        const val MAX_RADIO_RETRIES = 4
     }
 }
