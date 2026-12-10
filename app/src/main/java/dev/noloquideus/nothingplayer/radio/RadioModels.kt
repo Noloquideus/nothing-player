@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @Serializable
 data class RadioStation(
     @SerialName("stationuuid") val stationUuid: String,
+    val source: RadioSource = RadioSource.RADIO_BROWSER,
     val name: String,
     @SerialName("url_resolved") val streamUrl: String? = null,
     val favicon: String? = null,
@@ -30,6 +31,7 @@ data class RadioStation(
         if (stationUuid.isBlank() || name.isBlank()) return null
         return copy(
             stationUuid = stationUuid.trim(),
+            source = source,
             name = cleanName.take(400),
             streamUrl = streamUrl?.trim()?.takeIf(String::isNotBlank),
             favicon = favicon?.trim()?.takeIf(String::isNotBlank),
@@ -45,6 +47,7 @@ data class RadioStation(
     companion object {
         fun custom(name: String, url: String, country: String?, frequency: String?): RadioStation = RadioStation(
             stationUuid = "custom:${url.trim().hashCode()}",
+            source = RadioSource.CUSTOM,
             name = name.trim().ifBlank { url.substringAfter("//").substringBefore('/').ifBlank { "Custom station" } },
             streamUrl = url.trim(),
             country = country?.trim()?.takeIf(String::isNotBlank),

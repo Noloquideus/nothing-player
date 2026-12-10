@@ -1,9 +1,10 @@
 package dev.noloquideus.nothingplayer.ui.radio
 
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
-import dev.noloquideus.nothingplayer.radio.RadioBrowserRepository
 import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
 import dev.noloquideus.nothingplayer.radio.RadioStation
+import dev.noloquideus.nothingplayer.radio.RadioSource
+import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,6 +19,7 @@ enum class RadioTab { FOR_YOU, POPULAR, COUNTRIES, GENRES }
 enum class RadioQuality { AUTO, HIGH, LOW }
 
 data class RadioUiState(
+    val source: RadioSource = RadioSource.RADIO_BROWSER,
     val tab: RadioTab = RadioTab.FOR_YOU,
     val query: String = "",
     val country: String? = null,
@@ -35,7 +37,7 @@ data class RadioUiState(
 )
 
 class RadioViewModel(
-    private val repository: RadioBrowserRepository,
+    private val repository: RadioSourcesRepository,
     private val favoritesRepository: RadioFavoritesRepository,
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
@@ -76,6 +78,20 @@ class RadioViewModel(
     fun load() {
         if (loaded) return
         loaded = true
+        loadStations(featured = true)
+    }
+
+    fun selectSource(source: RadioSource) {
+        if (_uiState.value.source == source) return
+        _uiState.update {
+            it.copy(
+                source = source,
+                featured = emptyList(),
+                stations = emptyList(),
+                recommendations = emptyList(),
+                error = null,
+            )
+        }
         loadStations(featured = true)
     }
 
@@ -155,10 +171,11 @@ class RadioViewModel(
 
     private suspend fun fetchStations(featured: Boolean) {
         val state = _uiState.value
-        val result = if (featured) repository.featured() else repository.search(
-            name = state.query,
+        val result = if (featured) repository.featured(state.source) else repository.search(
+            source = state.source,
+            query = state.query,
             country = state.country,
-            tag = state.genre,
+            genre = state.genre,
         )
         result
             .onSuccess { stations ->
@@ -183,8 +200,9 @@ class RadioViewModel(
             _uiState.update { it.copy(recommendations = emptyList()) }
             return
         }
+        if (_uiState.value.source != RadioSource.RADIO_BROWSER && _uiState.value.source != RadioSource.ONLINE_RADIOS) return
         val tag = reference.cleanTags.firstOrNull()
-        val result = repository.search(country = reference.country, tag = tag, limit = 20)
+        val result = repository.search(source = _uiState.value.source, query = "", country = reference.country, genre = tag, limit = 20)
         result.onSuccess { stations ->
             _uiState.update { it.copy(recommendations = stations.filterNot { station -> station.stationUuid == reference.stationUuid }) }
         }
@@ -192,11 +210,7 @@ class RadioViewModel(
 
     private suspend fun selectQuality(station: RadioStation, quality: RadioQuality): RadioStation {
         if (quality == RadioQuality.AUTO) return station
-        val localCandidates = (_uiState.value.stations + _uiState.value.featured + _uiState.value.favorites)
-            .filter { it.cleanName.equals(station.cleanName, ignoreCase = true) }
-            .distinctBy { it.stationUuid }
-        val remoteCandidates = if (station.isCustom) emptyList() else repository.search(name = station.cleanName, limit = 20).getOrDefault(emptyList())
-        val candidates = (localCandidates + remoteCandidates).distinctBy { it.stationUuid }
+        val candidates = repository.variants(station).getOrDefault(listOf(station))
         return when (quality) {
             RadioQuality.HIGH -> candidates.maxByOrNull { it.bitrate ?: 0 } ?: station
             RadioQuality.LOW -> candidates.minByOrNull { it.bitrate ?: Int.MAX_VALUE } ?: station
