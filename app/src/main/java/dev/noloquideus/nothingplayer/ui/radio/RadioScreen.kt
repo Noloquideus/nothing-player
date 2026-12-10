@@ -1,0 +1,246 @@
+package dev.noloquideus.nothingplayer.ui.radio
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.radio.RadioStation
+import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
+import dev.noloquideus.nothingplayer.ui.components.NothingLabel
+import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import dev.noloquideus.nothingplayer.ui.components.SectionCard
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+
+@Composable
+fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.load() }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        ScreenChrome("RADIO.", "INTERNET STATIONS", onBack) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = viewModel::setQuery,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    placeholder = { Text("Search stations") },
+                    shape = RoundedCornerShape(14.dp),
+                )
+                TabRow(state.tab, viewModel::selectTab)
+                when (state.tab) {
+                    RadioTab.COUNTRIES -> FilterRow(COUNTRIES, state.country, viewModel::selectCountry)
+                    RadioTab.GENRES -> FilterRow(GENRES, state.genre, viewModel::selectGenre)
+                    else -> Unit
+                }
+                state.error?.let { message ->
+                    SectionCard {
+                        Text(message, color = NothingRed)
+                        Button(
+                            onClick = viewModel::clearError,
+                            colors = ButtonDefaults.buttonColors(containerColor = NothingSurfaceHigh),
+                        ) { Text("DISMISS") }
+                    }
+                }
+                if (state.loading) {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = NothingRed)
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (state.favorites.isNotEmpty()) {
+                        item {
+                            NothingLabel("YOUR FAVORITES")
+                        }
+                        items(state.favorites.take(5), key = { "favorite-${it.stationUuid}" }) { station ->
+                            StationRow(station, state, viewModel)
+                        }
+                    }
+                    val stations = state.stations.ifEmpty { state.featured }
+                    if (stations.isNotEmpty()) {
+                        item {
+                            NothingLabel(if (state.tab == RadioTab.POPULAR) "POPULAR STATIONS" else "STATIONS")
+                        }
+                        if (state.tab == RadioTab.FOR_YOU && state.query.isBlank() && state.country == null && state.genre == null) {
+                            item { FeaturedStationCard(stations.first(), state, viewModel) }
+                            items(stations.drop(1), key = { it.stationUuid }) { station -> StationRow(station, state, viewModel) }
+                        } else {
+                            items(stations, key = { it.stationUuid }) { station -> StationRow(station, state, viewModel) }
+                        }
+                    } else if (!state.loading && state.error == null) {
+                        item {
+                            Text("No stations found", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 32.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabRow(selected: RadioTab, onSelect: (RadioTab) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            RadioTab.FOR_YOU to "FOR YOU",
+            RadioTab.POPULAR to "POPULAR",
+            RadioTab.COUNTRIES to "COUNTRIES",
+            RadioTab.GENRES to "GENRES",
+        ).forEach { (tab, label) ->
+            Surface(
+                onClick = { onSelect(tab) },
+                color = if (selected == tab) NothingRed else NothingSurfaceHigh,
+                shape = RoundedCornerShape(18.dp),
+            ) { Text(label, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = NothingWhite, fontSize = 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(values: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 8.dp)) {
+        items(values) { value ->
+            Surface(
+                onClick = { onSelect(value.takeIf { it != selected }) },
+                color = if (selected == value) NothingRed else NothingSurface,
+                shape = RoundedCornerShape(16.dp),
+            ) { Text(value, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), color = NothingWhite, fontSize = 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedStationCard(station: RadioStation, state: RadioUiState, viewModel: RadioViewModel) {
+    SectionCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            NothingLabel("ON AIR", color = NothingRed)
+            Text(
+                listOfNotNull(station.bitrate?.takeIf { it > 0 }?.let { "$it KBPS" }, station.codec).joinToString(" · ").ifBlank { "STREAM" },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        RadioArtwork(station, Modifier.fillMaxWidth().height(170.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(station.cleanName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(station.subtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            PlayButton(station, state, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun StationRow(station: RadioStation, state: RadioUiState, viewModel: RadioViewModel) {
+    Surface(color = NothingSurface, shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioArtwork(station, Modifier.size(48.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(station.cleanName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(station.subtitle(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { viewModel.toggleFavorite(station) }) {
+                Icon(if (state.favorites.any { it.stationUuid == station.stationUuid }) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (state.favorites.any { it.stationUuid == station.stationUuid }) NothingRed else NothingWhite)
+            }
+            PlayButton(station, state, viewModel, compact = true)
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(station: RadioStation, state: RadioUiState, viewModel: RadioViewModel, compact: Boolean = false) {
+    val active = state.activeStation == station.stationUuid
+    val resolving = state.resolvingStation == station.stationUuid
+    Surface(
+        onClick = { if (active) viewModel.togglePlayPause() else viewModel.play(station) },
+        modifier = Modifier.size(if (compact) 42.dp else 52.dp),
+        shape = CircleShape,
+        color = if (active) NothingRed else NothingSurfaceHigh,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (resolving) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NothingWhite)
+            else Icon(if (active && state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = NothingWhite)
+        }
+    }
+}
+
+@Composable
+private fun RadioArtwork(station: RadioStation, modifier: Modifier = Modifier) {
+    Canvas(modifier.background(Color(0xFF202020), RoundedCornerShape(14.dp))) {
+        val columns = 25
+        val rows = 9
+        val cell = minOf(size.width / columns, size.height / rows)
+        val seed = station.stationUuid.hashCode().ushr(1)
+        for (y in 0 until rows) for (x in 0 until columns) {
+            val wave = kotlin.math.sin(x * 0.65 + seed % 7) * 2.5 + rows / 2.0
+            val lit = kotlin.math.abs(y - wave) < 1.8 || ((x * 31 + y * 17 + seed) % 19 == 0)
+            drawCircle(
+                color = if (lit) NothingWhite else Color(0xFF383838),
+                radius = cell * 0.18f,
+                center = Offset((x + .5f) * cell, (y + .5f) * cell + (size.height - rows * cell) / 2f),
+            )
+        }
+    }
+}
+
+private fun RadioStation.subtitle(): String = listOfNotNull(country, cleanTags.firstOrNull(), codec?.uppercase()).joinToString(" · ").ifBlank { "Internet radio" }
+
+private val COUNTRIES = listOf("Russia", "United Kingdom", "United States", "Germany", "France", "Japan")
+private val GENRES = listOf("Electronic", "Rock", "Pop", "Jazz", "Phonk", "Ambient", "Lo-Fi", "Classical")
