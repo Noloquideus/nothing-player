@@ -33,7 +33,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisStatus
+import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.glyph.GlyphFrame
@@ -66,6 +69,32 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     val frame by viewModel.frame.collectAsStateWithLifecycle()
     val glyphStatus by viewModel.glyphStatus.collectAsStateWithLifecycle()
     val analysisStatus by viewModel.analysisStatus.collectAsStateWithLifecycle()
+    val presets by viewModel.presets.collectAsStateWithLifecycle()
+    var editingPreset by remember { mutableStateOf<CustomGlyphPreset?>(null) }
+    var creatingPreset by remember { mutableStateOf(false) }
+
+    editingPreset?.let { preset ->
+        CustomGlyphPresetEditor(
+            initial = preset,
+            isSaved = !creatingPreset,
+            onSave = {
+                viewModel.saveCustomPreset(it)
+                editingPreset = null
+                creatingPreset = false
+            },
+            onDelete = if (creatingPreset) null else {
+                {
+                    viewModel.deleteCustomPreset(preset.id)
+                    editingPreset = null
+                }
+            },
+            onBack = {
+                editingPreset = null
+                creatingPreset = false
+            },
+        )
+        return
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.setAudioPermissionGranted(granted)
         viewModel.setEnabled(granted)
@@ -77,9 +106,43 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     ScreenChrome("GLYPH.", "LIGHT ENGINE / ${statusLabel(glyphStatus)}", onBack) {
     Column(Modifier.fillMaxWidth().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val hasLiveFrame = frame.brightness.any { it > 0.02f }
-        val staticFrame = remember(settings.mode) { demoFrame(settings.mode) }
+        val selectedPreset = presets.firstOrNull { it.id == settings.customPresetId }
+        val staticFrame = remember(settings.mode, selectedPreset) {
+            selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
+                ?: demoFrame(settings.mode)
+        }
         Text(if (hasLiveFrame) "LIVE PREVIEW" else "PATTERN PREVIEW", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         MatrixPreview(if (hasLiveFrame) frame else staticFrame, Modifier.fillMaxWidth(), if (hasLiveFrame) settings.intensity else 1f)
+        Text("CUSTOM PRESETS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (presets.isEmpty()) {
+            Text(
+                "Create a 13 × 13 pattern and choose how it reacts to music.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            presets.chunked(2).forEach { rowPresets ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowPresets.forEach { preset ->
+                        CustomPresetTile(
+                            preset = preset,
+                            selected = settings.customPresetId == preset.id,
+                            onClick = { viewModel.selectCustomPreset(preset.id) },
+                            onEdit = { editingPreset = preset; creatingPreset = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(2 - rowPresets.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Button(
+            onClick = {
+                editingPreset = viewModel.newPreset()
+                creatingPreset = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
+        ) { Text("CREATE PRESET") }
         Text("VISUALIZATION MODE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         GlyphMode.entries.chunked(3).forEach { rowModes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -187,6 +250,49 @@ private fun ModeTile(mode: GlyphMode, selected: Boolean, onClick: () -> Unit, mo
     }
 }
 
+@Composable
+private fun CustomPresetTile(
+    preset: CustomGlyphPreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth().height(104.dp),
+            color = NothingSurface,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, if (selected) NothingRed else Color(0xFF353535)),
+        ) {
+            Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Canvas(Modifier.weight(1f).fillMaxWidth()) {
+                    val size = CustomGlyphPreset.MATRIX_SIZE
+                    val cell = minOf(this.size.width, this.size.height) / size
+                    val startX = (this.size.width - size * cell) / 2f
+                    val startY = (this.size.height - size * cell) / 2f
+                    for (y in 0 until size) for (x in 0 until size) {
+                        val lit = preset.mask[y * size + x] > 0.5f
+                        drawCircle(
+                            color = if (lit) { if (selected) NothingRed else Color.White } else Color(0xFF3A3A3A),
+                            radius = cell * 0.24f,
+                            center = Offset(startX + (x + .5f) * cell, startY + (y + .5f) * cell),
+                        )
+                    }
+                }
+                Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else Color.White, fontSize = 10.sp)
+            }
+        }
+        Button(
+            onClick = onEdit,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = NothingSurface),
+        ) { Text("EDIT", fontSize = 10.sp) }
+    }
+}
+
 private fun demoFrame(mode: GlyphMode): GlyphFrame = GlyphFrame(13, 13, List(169) { index ->
     patternBrightness(mode, index % 13, index / 13, 13)
 })
@@ -204,6 +310,15 @@ private fun patternBrightness(mode: GlyphMode, x: Int, y: Int, count: Int): Floa
         GlyphMode.RIPPLE -> kotlin.math.abs(distance - count * .2f) < .75f || kotlin.math.abs(distance - count * .43f) < .75f
         GlyphMode.STARFIELD -> ((x * 17 + y * 11) % 13) < 2
         GlyphMode.DUAL_BARS -> x == count / 3 || x == count * 2 / 3
+        GlyphMode.HEARTBEAT -> kotlin.math.abs(y - (center - kotlin.math.sin(x * 0.9f) * count * .22f)) < 0.8f
+        GlyphMode.VINYL -> kotlin.math.abs(distance - count * .32f) < 0.8f || distance < count * .1f
+        GlyphMode.BLACK_HOLE -> kotlin.math.abs(distance - count * .3f) < 0.8f && distance > count * .15f
+        GlyphMode.RAIN -> y >= count - 2 - ((x * 5) % (count - 2))
+        GlyphMode.FIREWORKS -> kotlin.math.abs(distance - count * .3f) < 0.8f || x == count / 2 || y == count / 2
+        GlyphMode.DNA -> kotlin.math.abs(y - center - kotlin.math.sin(x * .8f) * count * .25f) < .8f || kotlin.math.abs(y - center + kotlin.math.sin(x * .8f) * count * .25f) < .8f
+        GlyphMode.EQUALIZER -> y >= count - 2 - ((x * 5) % (count - 2))
+        GlyphMode.PROGRESS -> kotlin.math.abs(distance - count * .32f) < .8f && x >= center
+        GlyphMode.BASS_DROP -> distance < count * .25f && y >= center
     }
     return if (lit) 1f else 0f
 }
