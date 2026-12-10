@@ -9,6 +9,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
 import dev.noloquideus.nothingplayer.radio.RadioBrowserRepository
 import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
+import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -64,7 +65,7 @@ class NothingPlayerApplication : Application() {
         equalizerSettings = EqualizerSettingsRepository(this)
         equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
         radioViewModel = RadioViewModel(
-            repository = RadioBrowserRepository(),
+            repository = RadioSourcesRepository(RadioBrowserRepository()),
             favoritesRepository = RadioFavoritesRepository(this),
             playback = playback,
             scope = applicationScope,

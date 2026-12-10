@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.radio.RadioStation
+import dev.noloquideus.nothingplayer.radio.RadioSource
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingLabel
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
@@ -96,6 +97,12 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                         Icon(Icons.Default.Add, "Add station", tint = NothingRed)
                     }
                 }
+                SourceRow(state.source, viewModel::selectSource)
+                Text(
+                    sourceCaption(state.source),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
                 TabRow(state.tab, viewModel::selectTab)
                 when (state.tab) {
                     RadioTab.COUNTRIES -> FilterRow(COUNTRIES, state.country, viewModel::selectCountry)
@@ -187,6 +194,21 @@ private fun TabRow(selected: RadioTab, onSelect: (RadioTab) -> Unit) {
                 color = if (selected == tab) NothingRed else NothingSurfaceHigh,
                 shape = RoundedCornerShape(18.dp),
             ) { Text(label, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = NothingWhite, fontSize = 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(selected: RadioSource, onSelect: (RadioSource) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RadioSource.entries.filterNot { it == RadioSource.CUSTOM }.forEach { source ->
+            Surface(
+                onClick = { onSelect(source) },
+                color = if (selected == source) NothingRed else NothingSurfaceHigh,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(source.title.uppercase(), modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = NothingWhite, fontSize = 10.sp)
+            }
         }
     }
 }
@@ -303,6 +325,14 @@ private fun RadioStation.subtitle(): String = listOfNotNull(
     cleanTags.firstOrNull(),
     codec?.uppercase(),
 ).joinToString(" · ").ifBlank { "Internet radio" }
+
+private fun sourceCaption(source: RadioSource): String = when (source) {
+    RadioSource.RADIO_BROWSER -> "Community catalog · radio-browser.info"
+    RadioSource.ONLINE_RADIOS -> "65,000+ stations · data by onlineradios.app"
+    RadioSource.SOMAFM -> "Commercial-free listener-supported streams · personal use"
+    RadioSource.RADIO_PARADISE -> "Eclectic commercial-free radio · official streams"
+    RadioSource.CUSTOM -> "User stream"
+}
 
 private val COUNTRIES = listOf("Russia", "United Kingdom", "United States", "Germany", "France", "Japan")
 private val GENRES = listOf("Electronic", "Rock", "Pop", "Jazz", "Phonk", "Ambient", "Lo-Fi", "Classical")
