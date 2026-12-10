@@ -30,6 +30,13 @@ class TrackRepository(
     private val lyricDownLookup = LyricDownLyricsRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
+    val mostPlayed: Flow<List<Track>> = dao.observeMostPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    val neverPlayed: Flow<List<Track>> = dao.observeNeverPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    val favorites: Flow<List<Track>> = dao.observeFavorites().map { rows -> rows.map(TrackEntity::asExternalModel) }
+
+    suspend fun recordPlayStart(uri: String) = withContext(Dispatchers.IO) { dao.recordPlayStart(uri, System.currentTimeMillis()) }
+    suspend fun recordPlayedMillis(uri: String, deltaMs: Long) = withContext(Dispatchers.IO) { if (deltaMs in 1..5_000) dao.recordPlayedMillis(uri, deltaMs) }
+    suspend fun toggleFavorite(uri: String) = withContext(Dispatchers.IO) { dao.toggleFavorite(uri) }
 
     suspend fun createArtist(name: String): ArtistEntity? = withContext(Dispatchers.IO) {
         val clean = name.trim().ifBlank { return@withContext null }
@@ -199,6 +206,10 @@ class TrackRepository(
 
     suspend fun updateLyrics(uri: String, lyrics: String) = withContext(Dispatchers.IO) {
         dao.updateLyrics(uri, lyrics)
+    }
+
+    suspend fun updateGeneratedLyrics(uri: String, result: dev.noloquideus.nothingplayer.lyrics.TranscriptionResult, source: String) = withContext(Dispatchers.IO) {
+        dao.updateGeneratedLyrics(uri, result.text, result.toLrc(), source, System.currentTimeMillis())
     }
 
     suspend fun updateArtist(uri: String, artist: String) = withContext(Dispatchers.IO) {

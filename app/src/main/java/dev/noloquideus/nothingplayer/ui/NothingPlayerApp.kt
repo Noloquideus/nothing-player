@@ -4,10 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphStudioScreen
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryScreen
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
+import dev.noloquideus.nothingplayer.ui.library.WrappedScreen
 import dev.noloquideus.nothingplayer.ui.player.NowPlayingScreen
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
@@ -23,6 +25,7 @@ private object Routes {
     const val Studio = "studio"
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
+    const val Wrapped = "wrapped"
 }
 
 @Composable
@@ -42,6 +45,7 @@ fun NothingPlayerApp(
                 onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
                 onOpenRadio = { navController.navigate(Routes.Radio) },
+                onOpenWrapped = { navController.navigate(Routes.Wrapped) },
             )
         }
         composable(Routes.Player) {
@@ -86,5 +90,6 @@ fun NothingPlayerApp(
         }
         composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
+        composable(Routes.Wrapped) { WrappedScreen(libraryViewModel.allTracks.collectAsStateWithLifecycle().value, navController::popBackStack) }
     }
 }

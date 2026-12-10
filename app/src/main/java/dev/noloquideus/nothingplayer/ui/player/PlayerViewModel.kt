@@ -6,6 +6,8 @@ import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
+import dev.noloquideus.nothingplayer.lyrics.LyricsGenerationCoordinator
+import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,8 @@ class PlayerViewModel(
     private val lyricsRepository = GeniusLyricsRepository()
     private val lyricDownRepository = LyricDownLyricsRepository()
     private val lyricsSourceSettings = LyricsSourceSettings(context)
+    private val apiKeyStore = ApiKeyStore(context)
+    private val lyricsGeneration = LyricsGenerationCoordinator(context)
     private val _lyricsSource = MutableStateFlow(lyricsSourceSettings.selected())
     val lyricsSource = _lyricsSource.asStateFlow()
     private val _lyricsSourceOrder = MutableStateFlow(lyricsSourceSettings.order())
@@ -34,6 +38,8 @@ class PlayerViewModel(
     val lyricsLoading = _lyricsLoading.asStateFlow()
     private val _lyricsError = MutableStateFlow<String?>(null)
     val lyricsError = _lyricsError.asStateFlow()
+    private val _groqKeyConfigured = MutableStateFlow(apiKeyStore.get(ApiKeyStore.Provider.GROQ).isNullOrBlank().not())
+    val groqKeyConfigured = _groqKeyConfigured.asStateFlow()
     val playbackState = playback.state
     val currentTrack: StateFlow<Track?> = combine(trackRepository.tracks, playback.state) { tracks, state ->
         tracks.firstOrNull { it.uri == state.currentMediaId }
@@ -44,6 +50,36 @@ class PlayerViewModel(
     fun setPlaybackSpeed(speed: Float) = playback.setPlaybackSpeed(speed)
     fun setPlaybackPitch(pitch: Float) = playback.setPlaybackPitch(pitch)
     fun resetPlaybackParameters() = playback.resetPlaybackParameters()
+    fun saveGroqApiKey(value: String) {
+        apiKeyStore.set(ApiKeyStore.Provider.GROQ, value)
+        _groqKeyConfigured.value = apiKeyStore.get(ApiKeyStore.Provider.GROQ).isNullOrBlank().not()
+    }
+    fun clearGroqApiKey() {
+        apiKeyStore.clear(ApiKeyStore.Provider.GROQ)
+        _groqKeyConfigured.value = false
+    }
+    fun generateLyrics(track: Track?) {
+        if (track == null) return
+        if (!_groqKeyConfigured.value) {
+            _lyricsError.value = "Add your Groq API key to generate synced lyrics"
+            return
+        }
+        scope.launch {
+            _lyricsLoading.value = true
+            _lyricsError.value = null
+            val id = lyricsGeneration.enqueue(track.uri)
+            lyricsGeneration.observe(id).collect { info ->
+                if (info == null || !info.state.isFinished) return@collect
+                if (info.state == androidx.work.WorkInfo.State.SUCCEEDED) {
+                    _lyricsError.value = null
+                } else {
+                    _lyricsError.value = info.outputData.getString(dev.noloquideus.nothingplayer.lyrics.GenerateLyricsWorker.KEY_ERROR) ?: "Lyrics generation failed"
+                }
+                _lyricsLoading.value = false
+                return@collect
+            }
+        }
+    }
     fun setLoopStart() = playback.setLoopStart()
     fun setLoopEnd() = playback.setLoopEnd()
     fun clearLoop() = playback.clearLoop()

@@ -41,6 +41,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET lyrics = :lyrics WHERE uri = :uri")
     suspend fun updateLyrics(uri: String, lyrics: String)
 
+    @Query("UPDATE tracks SET lyrics = :plainText, lyricsLrc = :lrc, lyricsSource = :source, lyricsUpdatedAt = :updatedAt WHERE uri = :uri")
+    suspend fun updateGeneratedLyrics(uri: String, plainText: String, lrc: String, source: String, updatedAt: Long)
+
     @Query("UPDATE tracks SET sortOrder = :sortOrder WHERE uri = :uri")
     suspend fun updateSortOrder(uri: String, sortOrder: Long)
 
@@ -61,4 +64,22 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET audioHash = :audioHash WHERE uri = :uri")
     suspend fun updateAudioHash(uri: String, audioHash: String)
+
+    @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :at WHERE uri = :uri")
+    suspend fun recordPlayStart(uri: String, at: Long)
+
+    @Query("UPDATE tracks SET totalPlayedMs = totalPlayedMs + :deltaMs WHERE uri = :uri")
+    suspend fun recordPlayedMillis(uri: String, deltaMs: Long)
+
+    @Query("UPDATE tracks SET favorite = CASE WHEN favorite = 1 THEN 0 ELSE 1 END WHERE uri = :uri")
+    suspend fun toggleFavorite(uri: String)
+
+    @Query("SELECT * FROM tracks WHERE isAvailable = 1 ORDER BY playCount DESC, lastPlayedAt DESC")
+    fun observeMostPlayed(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE isAvailable = 1 AND playCount = 0 ORDER BY sortOrder ASC")
+    fun observeNeverPlayed(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE isAvailable = 1 AND favorite = 1 ORDER BY lastPlayedAt DESC")
+    fun observeFavorites(): Flow<List<TrackEntity>>
 }
