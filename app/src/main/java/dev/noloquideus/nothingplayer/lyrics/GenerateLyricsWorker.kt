@@ -36,7 +36,9 @@ class GenerateLyricsWorker(
     }
 
     private fun copyToCache(uri: Uri): File? = runCatching {
-        val target = File(applicationContext.cacheDir, "lyrics-${uri.toString().hashCode()}.audio")
+        // Groq validates the multipart filename extension. Device content URIs do not
+        // have a stable filesystem path, so always materialize the local MP3 as .mp3.
+        val target = File(applicationContext.cacheDir, "lyrics-${uri.toString().hashCode()}.mp3")
         applicationContext.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
         target.takeIf(File::isFile)
     }.getOrNull()
