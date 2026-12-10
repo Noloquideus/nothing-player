@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class RadioTab { FOR_YOU, POPULAR, COUNTRIES, GENRES }
+enum class RadioQuality { AUTO, HIGH, LOW }
 
 data class RadioUiState(
     val tab: RadioTab = RadioTab.FOR_YOU,
@@ -23,11 +24,13 @@ data class RadioUiState(
     val genre: String? = null,
     val featured: List<RadioStation> = emptyList(),
     val stations: List<RadioStation> = emptyList(),
+    val recommendations: List<RadioStation> = emptyList(),
     val favorites: List<RadioStation> = emptyList(),
     val loading: Boolean = false,
     val resolvingStation: String? = null,
     val activeStation: String? = null,
     val playing: Boolean = false,
+    val radioReconnecting: Boolean = false,
     val error: String? = null,
 )
 
@@ -40,12 +43,20 @@ class RadioViewModel(
     private val _uiState = MutableStateFlow(RadioUiState())
     val uiState: StateFlow<RadioUiState> = _uiState.asStateFlow()
     private var requestJob: Job? = null
+    private var recommendationJob: Job? = null
+    private var recommendationKey: String? = null
     private var loaded = false
 
     init {
         scope.launch {
             favoritesRepository.favorites.collect { favorites ->
                 _uiState.update { it.copy(favorites = favorites) }
+                val key = favorites.take(3).joinToString("|") { "${it.stationUuid}:${it.country}:${it.cleanTags.firstOrNull()}" }
+                if (key != recommendationKey) {
+                    recommendationKey = key
+                    recommendationJob?.cancel()
+                    recommendationJob = scope.launch { loadRecommendations(favorites) }
+                }
             }
         }
         scope.launch {
@@ -55,6 +66,7 @@ class RadioViewModel(
                     it.copy(
                         activeStation = mediaId?.removePrefix(RADIO_PREFIX),
                         playing = mediaId != null && playbackState.isPlaying,
+                        radioReconnecting = mediaId != null && playbackState.radioReconnecting,
                     )
                 }
             }
@@ -99,13 +111,33 @@ class RadioViewModel(
         scope.launch { favoritesRepository.toggle(station) }
     }
 
-    fun play(station: RadioStation) {
+    fun play(station: RadioStation, quality: RadioQuality = RadioQuality.AUTO) {
         scope.launch {
-            _uiState.update { it.copy(resolvingStation = station.stationUuid, error = null) }
-            repository.resolveStream(station)
-                .onSuccess { url -> playback.playRadio(station, url) }
+            val selected = selectQuality(station, quality)
+            _uiState.update { it.copy(resolvingStation = selected.stationUuid, error = null) }
+            repository.resolveStream(selected)
+                .onSuccess { url -> playback.playRadio(selected, url) }
                 .onFailure { error -> _uiState.update { it.copy(error = error.message ?: "Unable to play this station") } }
             _uiState.update { it.copy(resolvingStation = null) }
+        }
+    }
+
+    fun playRandom() {
+        val candidates = (_uiState.value.stations + _uiState.value.featured + _uiState.value.recommendations)
+            .distinctBy { it.stationUuid }
+        candidates.randomOrNull()?.let(::play)
+    }
+
+    fun addCustomStation(name: String, url: String, country: String?, frequency: String?) {
+        val normalizedUrl = url.trim()
+        if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
+            _uiState.update { it.copy(error = "Stream URL must start with http:// or https://") }
+            return
+        }
+        val station = RadioStation.custom(name, normalizedUrl, country, frequency)
+        scope.launch {
+            favoritesRepository.save(station)
+            play(station)
         }
     }
 
@@ -143,6 +175,31 @@ class RadioViewModel(
                 if (error is CancellationException) throw error
                 _uiState.update { it.copy(loading = false, error = error.message ?: "Radio Browser is unavailable") }
             }
+    }
+
+    private suspend fun loadRecommendations(favorites: List<RadioStation>) {
+        val reference = favorites.firstOrNull { !it.isCustom }
+        if (reference == null) {
+            _uiState.update { it.copy(recommendations = emptyList()) }
+            return
+        }
+        val tag = reference.cleanTags.firstOrNull()
+        val result = repository.search(country = reference.country, tag = tag, limit = 20)
+        result.onSuccess { stations ->
+            _uiState.update { it.copy(recommendations = stations.filterNot { station -> station.stationUuid == reference.stationUuid }) }
+        }
+    }
+
+    private fun selectQuality(station: RadioStation, quality: RadioQuality): RadioStation {
+        if (quality == RadioQuality.AUTO) return station
+        val candidates = (_uiState.value.stations + _uiState.value.featured + _uiState.value.favorites)
+            .filter { it.cleanName.equals(station.cleanName, ignoreCase = true) }
+            .distinctBy { it.stationUuid }
+        return when (quality) {
+            RadioQuality.HIGH -> candidates.maxByOrNull { it.bitrate ?: 0 } ?: station
+            RadioQuality.LOW -> candidates.minByOrNull { it.bitrate ?: Int.MAX_VALUE } ?: station
+            RadioQuality.AUTO -> station
+        }
     }
 
     private companion object {
