@@ -7,6 +7,8 @@ import dev.noloquideus.nothingplayer.glyph.GlyphController
 import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
+import dev.noloquideus.nothingplayer.radio.RadioBrowserRepository
+import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -15,6 +17,7 @@ import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
+import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +50,8 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var equalizerViewModel: EqualizerViewModel
         private set
+    lateinit var radioViewModel: RadioViewModel
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -58,6 +63,12 @@ class NothingPlayerApplication : Application() {
         glyphPresets = GlyphPresetRepository(this)
         equalizerSettings = EqualizerSettingsRepository(this)
         equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
+        radioViewModel = RadioViewModel(
+            repository = RadioBrowserRepository(),
+            favoritesRepository = RadioFavoritesRepository(this),
+            playback = playback,
+            scope = applicationScope,
+        )
         glyphCoordinator = GlyphCoordinator(
             context = this,
             scope = applicationScope,
