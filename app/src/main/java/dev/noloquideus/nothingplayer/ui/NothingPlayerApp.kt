@@ -12,6 +12,8 @@ import dev.noloquideus.nothingplayer.ui.player.NowPlayingScreen
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
+import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
+import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
 
 private object Routes {
     const val Library = "library"
@@ -20,6 +22,7 @@ private object Routes {
     const val Equalizer = "equalizer"
     const val Studio = "studio"
     const val PlayerAudio = "player_audio"
+    const val Radio = "radio"
 }
 
 @Composable
@@ -28,6 +31,7 @@ fun NothingPlayerApp(
     playerViewModel: PlayerViewModel,
     glyphViewModel: GlyphViewModel,
     equalizerViewModel: EqualizerViewModel,
+    radioViewModel: RadioViewModel,
 ) {
     val navController = rememberNavController()
     NavHost(navController, startDestination = Routes.Library) {
@@ -37,6 +41,7 @@ fun NothingPlayerApp(
                 onOpenPlayer = { navController.navigate(Routes.Player) },
                 onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
+                onOpenRadio = { navController.navigate(Routes.Radio) },
             )
         }
         composable(Routes.Player) {
@@ -80,5 +85,6 @@ fun NothingPlayerApp(
             GlyphStudioScreen(viewModel = glyphViewModel, onBack = navController::popBackStack)
         }
         composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
+        composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
     }
 }

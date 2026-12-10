@@ -75,7 +75,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit) {
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -186,6 +186,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 Text("⌂\nHome", modifier = Modifier.clickable { searchOpen = false; viewModel.setSearchQuery("") }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text("⌕\nSearch", modifier = Modifier.clickable { searchOpen = true }.padding(8.dp), color = if (searchOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text("▤\nLibrary", modifier = Modifier.padding(8.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
+                Text("◉\nRadio", modifier = Modifier.clickable(onClick = onOpenRadio).padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text("◉\nStudio", modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(16.dp))

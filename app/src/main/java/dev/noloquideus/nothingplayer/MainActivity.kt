@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
                     playerViewModel = app.playerViewModel,
                     glyphViewModel = app.glyphViewModel,
                     equalizerViewModel = app.equalizerViewModel,
+                    radioViewModel = app.radioViewModel,
                 )
             }
         }
