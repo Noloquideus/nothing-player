@@ -59,6 +59,7 @@ import kotlin.math.pow
 import kotlinx.coroutines.flow.first
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
+private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
 
 @Composable
 fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onEditTrack: (Track) -> Unit, openAudioOnStart: Boolean = false) {
@@ -151,94 +152,112 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
-    var showTools by remember(track?.uri) { mutableStateOf(value.isBlank()) }
-    LaunchedEffect(value) { if (value.isNotBlank()) showTools = false }
+    var section by remember(track?.uri) { mutableStateOf(if (value.isBlank()) LyricsSection.GROQ else LyricsSection.DISPLAY) }
+    LaunchedEffect(value) { if (value.isNotBlank()) section = LyricsSection.DISPLAY }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleMedium)
-                Text(if (synced) "SYNCED LYRICS" else "PLAIN TEXT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { showTools = !showTools }) { Text(if (showTools) "SHOW LYRICS" else "TOOLS", color = NothingRed) }
-        }
-        if (showTools) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("LYRICS TOOLS", style = MaterialTheme.typography.titleMedium)
-                        Text("Search, import or generate synced lyrics", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { onSourceChange(source) }) { Text("SOURCE: ${source.title.uppercase()}", color = NothingRed) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LrcGenerationMethod.entries.forEach { method ->
-                        Text(
-                            method.title,
-                            modifier = Modifier.clip(RoundedCornerShape(18.dp))
-                                .background(if (generationMethod == method) NothingRed else NothingSurfaceHigh)
-                                .clickable { onGenerationMethodChange(method) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                }
-                Text(generationMethod.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (generationMethod == LrcGenerationMethod.WHISPER_CPP) {
-                    WhisperModelCard(whisperModel, whisperModelInstalled, whisperDownload, onWhisperModelChange, onDownloadWhisperModel, onDeleteWhisperModel)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onGenerate, enabled = track != null && !loading && (generationMethod != LrcGenerationMethod.WHISPER_CPP || whisperModelInstalled)) { Text(if (loading) "GENERATING…" else "GENERATE LRC") }
-                    track?.lyricsSource?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) }
-                }
-                if (value.isBlank()) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        track?.let { TextButton(onClick = { onEdit(it) }) { Text("EDIT TRACK") } }
-                    }
-                }
-            }
-        } else {
-            if (lrcLines.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(true to "Synced", false to "Plain text").forEach { (isSynced, label) ->
-                        Text(
-                            label,
-                            modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                                .background(if (synced == isSynced) NothingRed else NothingSurfaceHigh)
-                                .clickable { onSyncedChange(isSynced) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                }
-            }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                when {
-                    value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                        Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { showTools = true }) { Text("OPEN TOOLS") }
-                    }
-                    lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
-                    !synced -> Text(lrcLines.joinToString("\n\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
-                    else -> {
-                        val listState = rememberLazyListState()
-                        LaunchedEffect(activeLine) {
-                            if (activeLine >= 0) {
-                                val viewportHeight = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
-                                listState.animateScrollToItem(activeLine, scrollOffset = -(viewportHeight / 3))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                LyricsSection.DISPLAY to "LYRICS",
+                LyricsSection.GROQ to "GROQ",
+                LyricsSection.WHISPER to "WHISPER.CPP",
+            ).forEach { (target, label) ->
+                Text(
+                    label,
+                    modifier = Modifier.weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (section == target) NothingRed else NothingSurfaceHigh)
+                        .clickable {
+                            section = target
+                            when (target) {
+                                LyricsSection.GROQ -> onGenerationMethodChange(LrcGenerationMethod.GROQ)
+                                LyricsSection.WHISPER -> onGenerationMethodChange(LrcGenerationMethod.WHISPER_CPP)
+                                LyricsSection.DISPLAY -> Unit
                             }
                         }
-                        Box(Modifier.fillMaxSize()) {
-                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 160.dp)) {
-                                itemsIndexed(lrcLines) { index, line ->
-                                    val active = index == activeLine
-                                    val color by animateColorAsState(if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label = "lrc-line-color")
-                                    Text(line.text, color = color, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).padding(horizontal = 14.dp, vertical = 16.dp))
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        when (section) {
+            LyricsSection.GROQ, LyricsSection.WHISPER -> {
+                val method = if (section == LyricsSection.GROQ) LrcGenerationMethod.GROQ else LrcGenerationMethod.WHISPER_CPP
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (method == LrcGenerationMethod.GROQ) "GROQ LRC" else "WHISPER.CPP LRC", style = MaterialTheme.typography.titleMedium)
+                            Text("Generate synchronized lyrics separately from playback", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { onSourceChange(source) }) { Text("SOURCE: ${source.title.uppercase()}", color = NothingRed) }
+                    }
+                    Text(method.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (method == LrcGenerationMethod.WHISPER_CPP) {
+                        WhisperModelCard(whisperModel, whisperModelInstalled, whisperDownload, onWhisperModelChange, onDownloadWhisperModel, onDeleteWhisperModel)
+                    }
+                    OutlinedButton(onClick = onGenerate, enabled = track != null && !loading && (method != LrcGenerationMethod.WHISPER_CPP || whisperModelInstalled)) {
+                        Text(if (loading) "GENERATING…" else "GENERATE LRC")
+                    }
+                    if (value.isBlank()) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            track?.let { TextButton(onClick = { onEdit(it) }) { Text("EDIT TRACK") } }
+                        }
+                    } else {
+                        Text("The generated result will appear in LYRICS.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            LyricsSection.DISPLAY -> {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleMedium)
+                        Text(if (synced) "SYNCED LYRICS" else "PLAIN TEXT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (lrcLines.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(true to "Synced", false to "Plain").forEach { (isSynced, label) ->
+                                Text(
+                                    label,
+                                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                        .background(if (synced == isSynced) NothingRed else NothingSurfaceHigh)
+                                        .clickable { onSyncedChange(isSynced) }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    when {
+                        value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                            Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { section = LyricsSection.GROQ }) { Text("OPEN GENERATION") }
+                        }
+                        lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
+                        !synced -> Text(lrcLines.joinToString("\n\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
+                        else -> {
+                            val listState = rememberLazyListState()
+                            LaunchedEffect(activeLine) {
+                                if (activeLine >= 0) {
+                                    val viewportHeight = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+                                    listState.animateScrollToItem(activeLine, scrollOffset = -(viewportHeight / 3))
                                 }
                             }
-                            Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+                            Box(Modifier.fillMaxSize()) {
+                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 160.dp)) {
+                                    itemsIndexed(lrcLines) { index, line ->
+                                        val active = index == activeLine
+                                        val color by animateColorAsState(if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label = "lrc-line-color")
+                                        Text(line.text, color = color, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).padding(horizontal = 14.dp, vertical = 16.dp))
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+                            }
                         }
                     }
                 }
