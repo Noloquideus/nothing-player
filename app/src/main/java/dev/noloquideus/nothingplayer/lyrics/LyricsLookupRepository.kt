@@ -1,0 +1,233 @@
+package dev.noloquideus.nothingplayer.lyrics
+
+import android.text.Html
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+enum class LyricsKind { SYNCED, PLAIN }
+
+data class LyricsMatch(
+    val title: String,
+    val artist: String,
+    val source: LyricsSource,
+    val plain: String,
+    val lrc: String = "",
+    val creditUrl: String? = null,
+)
+
+/** Search providers are deliberately independent: a failed provider cannot hide the next one. */
+class LyricsLookupRepository(
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .callTimeout(12, TimeUnit.SECONDS).build(),
+) {
+    suspend fun search(
+        title: String,
+        artist: String,
+        kind: LyricsKind,
+        sources: List<LyricsSource>,
+        durationMs: Long = 0L,
+    ): List<LyricsMatch> = withContext(Dispatchers.IO) {
+        val ordered = sources.flatMap { source ->
+            if (source == LyricsSource.AUTO) defaultSources(kind) else listOf(source)
+        }.distinct()
+        ordered.flatMap { source ->
+            if (ordered.size == 1) searchSource(source, title, artist, durationMs)
+            else runCatching { searchSource(source, title, artist, durationMs) }.getOrDefault(emptyList())
+        }.filter { match ->
+            (if (kind == LyricsKind.SYNCED) match.lrc.isNotBlank() else match.plain.isNotBlank()) &&
+                matchScore(title, artist, match) >= 2
+        }
+            .sortedWith(compareByDescending<LyricsMatch> { matchScore(title, artist, it) }
+                .thenBy { ordered.indexOf(it.source) })
+    }
+
+    suspend fun first(
+        title: String,
+        artist: String,
+        kind: LyricsKind,
+        durationMs: Long = 0L,
+    ): LyricsMatch? = withContext(Dispatchers.IO) {
+        automaticSources(kind).firstNotNullOfOrNull { source ->
+            runCatching { searchSource(source, title, artist, durationMs) }
+                .getOrDefault(emptyList())
+                .filter { if (kind == LyricsKind.SYNCED) it.lrc.isNotBlank() else it.plain.isNotBlank() }
+                .maxByOrNull { matchScore(title, artist, it) }
+                ?.takeIf { matchScore(title, artist, it) >= 2 }
+        }
+    }
+
+    private fun defaultSources(kind: LyricsKind): List<LyricsSource> = when (kind) {
+        LyricsKind.SYNCED -> listOf(LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)
+        LyricsKind.PLAIN -> listOf(LyricsSource.GENIUS, LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)
+    }
+
+    private fun automaticSources(kind: LyricsKind): List<LyricsSource> = when (kind) {
+        LyricsKind.SYNCED -> listOf(LyricsSource.LRCLIB)
+        LyricsKind.PLAIN -> listOf(LyricsSource.GENIUS, LyricsSource.LRCLIB)
+    }
+
+    private fun searchSource(source: LyricsSource, title: String, artist: String, durationMs: Long): List<LyricsMatch> = when (source) {
+        LyricsSource.LRCLIB -> lrclib(title, artist)
+        LyricsSource.LRC_RED -> lrcRed(title, artist, durationMs)
+        LyricsSource.NETEASE -> netease(title, artist)
+        LyricsSource.GENIUS -> genius(title, artist)
+        else -> emptyList()
+    }
+
+    private fun lrclib(title: String, artist: String): List<LyricsMatch> {
+        val root = get("https://lrclib.net/api/search?q=${enc("$artist $title")}").array()
+        return root.take(8).mapNotNull { item ->
+            val row = item.jsonObject
+            val name = row.string("trackName").ifBlank { row.string("name") }
+            if (name.isBlank()) return@mapNotNull null
+            val lrc = row.string("syncedLyrics")
+            LyricsMatch(name, row.string("artistName"), LyricsSource.LRCLIB,
+                row.string("plainLyrics").ifBlank { plainFromLrc(lrc) }, lrc,
+                "https://lrclib.net/api/get/${row.string("id")}")
+        }
+    }
+
+    private fun lrcRed(title: String, artist: String, durationMs: Long): List<LyricsMatch> {
+        val hits = get("https://lrc.red/search.json?q=${enc("$artist $title")}", RED_AGENT)
+            .obj().getValue("hits").jsonArray
+        return hits.filter { item ->
+            val row = item.jsonObject
+            matchScore(title, artist, LyricsMatch(row.string("title"), row.string("artist"), LyricsSource.LRC_RED, "")) >= 2
+        }.take(4).mapNotNull { item ->
+            val row = item.jsonObject
+            val name = row.string("title")
+            val performer = row.string("artist")
+            val isrc = row.string("isrc")
+            val seconds = row["duration"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+            if (isrc.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.LRC_RED, "")) < 2 ||
+                (durationMs > 0 && seconds != null && kotlin.math.abs(seconds - durationMs / 1000.0) > 8.0)) return@mapNotNull null
+            val url = "https://lrc.red/s/${enc(isrc)}.ttml"
+            val ttml = runCatching { get(url, RED_AGENT) }.getOrNull() ?: return@mapNotNull null
+            val lrc = ttmlToLrc(ttml)
+            if (lrc.isBlank()) return@mapNotNull null
+            LyricsMatch(name, performer, LyricsSource.LRC_RED, plainFromLrc(lrc), lrc, "https://lrc.red/")
+        }
+    }
+
+    private fun netease(title: String, artist: String): List<LyricsMatch> {
+        val url = "https://music.163.com/api/search/get?s=${enc("$artist $title")}&type=1&limit=8&offset=0"
+        val songs = get(url, NETEASE_AGENT).obj()["result"]?.jsonObject?.get("songs")?.jsonArray ?: return emptyList()
+        return songs.take(8).mapNotNull { item ->
+            val row = item.jsonObject
+            val id = row.string("id")
+            val performer = row["artists"]?.jsonArray?.joinToString(", ") { it.jsonObject.string("name") }.orEmpty()
+            val name = row.string("name")
+            if (id.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.NETEASE, "")) < 2) return@mapNotNull null
+            val lyrics = runCatching { get("https://music.163.com/api/song/lyric?id=$id&lv=-1&kv=-1&tv=-1", NETEASE_AGENT).obj() }.getOrNull()
+                ?: return@mapNotNull null
+            val lrc = lyrics["lrc"]?.jsonObject?.string("lyric").orEmpty().trim()
+            if (lrc.isBlank()) return@mapNotNull null
+            LyricsMatch(name, performer, LyricsSource.NETEASE, plainFromLrc(lrc), lrc, "https://music.163.com/#/song?id=$id")
+        }
+    }
+
+    private fun genius(title: String, artist: String): List<LyricsMatch> {
+        val hits = get("https://genius.com/api/search/multi?q=${enc("$artist $title")}", BROWSER_AGENT)
+            .obj()["response"]?.jsonObject?.get("sections")?.jsonArray
+            ?.firstOrNull { it.jsonObject.string("type") == "song" }?.jsonObject?.get("hits")?.jsonArray
+            ?: return emptyList()
+        return hits.take(5).mapNotNull { item ->
+            val result = item.jsonObject["result"]?.jsonObject ?: return@mapNotNull null
+            val name = result.string("title")
+            val performer = result.string("primary_artist_names")
+            val url = result.string("url")
+            if (url.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.GENIUS, "")) < 2) return@mapNotNull null
+            val html = runCatching { get(url, BROWSER_AGENT) }.getOrNull() ?: return@mapNotNull null
+            val chunks = GENIUS_LYRICS.findAll(html).map { match ->
+                Html.fromHtml(match.groupValues[1].replace(Regex("(?i)<br\\s*/?>"), "\n"), Html.FROM_HTML_MODE_LEGACY).toString().trim()
+            }.filter(String::isNotBlank).toList()
+            if (chunks.isEmpty()) return@mapNotNull null
+            LyricsMatch(name, performer, LyricsSource.GENIUS, chunks.joinToString("\n"), creditUrl = url)
+        }
+    }
+
+    private fun ttmlToLrc(xml: String): String {
+        val parser = XmlPullParserFactory.newInstance().newPullParser().apply { setInput(xml.reader()) }
+        val lines = mutableListOf<LrcLine>()
+        var start: Long? = null
+        val text = StringBuilder()
+        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            when (parser.eventType) {
+                XmlPullParser.START_TAG -> if (parser.name == "p") {
+                    start = parser.getAttributeValue(null, "begin")?.let(::ttmlTime)
+                    text.clear()
+                }
+                XmlPullParser.TEXT -> if (start != null) text.append(parser.text)
+                XmlPullParser.END_TAG -> if (parser.name == "p") {
+                    val line = text.toString().trim()
+                    if (start != null && line.isNotBlank()) lines += LrcLine(start!!, line)
+                    start = null
+                }
+            }
+            parser.next()
+        }
+        return LrcParser.toLrc(lines)
+    }
+
+    private fun ttmlTime(raw: String): Long? {
+        val parts = raw.split(':')
+        return runCatching {
+            when (parts.size) {
+                1 -> (parts[0].toDouble() * 1000).toLong()
+                2 -> ((parts[0].toLong() * 60 + parts[1].toDouble()) * 1000).toLong()
+                3 -> ((parts[0].toLong() * 3600 + parts[1].toLong() * 60 + parts[2].toDouble()) * 1000).toLong()
+                else -> return null
+            }
+        }.getOrNull()
+    }
+
+    private fun get(url: String, userAgent: String = APP_AGENT): String {
+        val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("${response.code} from ${response.request.url.host}")
+            response.body?.string().orEmpty()
+        }
+    }
+
+    private fun String.obj() = JSON.parseToJsonElement(this).jsonObject
+    private fun String.array() = JSON.parseToJsonElement(this) as? JsonArray ?: JsonArray(emptyList())
+    private fun JsonObject.string(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+    private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun plainFromLrc(value: String) = LrcParser.parse(value).map { it.text.trim() }.filter(String::isNotBlank).joinToString("\n")
+    private fun matchScore(title: String, artist: String, match: LyricsMatch): Int {
+        fun normalize(value: String) = value.lowercase().replace("ё", "е").replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val a = normalize(title)
+        val b = normalize(match.title)
+        if (a.isBlank() || b.isBlank() || !(a == b || a.contains(b) || b.contains(a))) return 0
+        val performer = normalize(match.artist)
+        val expected = normalize(artist)
+        return when {
+            expected.isBlank() || expected == "unknownartist" -> 3
+            performer.isBlank() -> 2
+            performer.contains(expected) || expected.contains(performer) -> 3
+            else -> 1
+        }
+    }
+
+    private companion object {
+        val JSON = Json { ignoreUnknownKeys = true; isLenient = true }
+        val GENIUS_LYRICS = Regex("data-lyrics-container=[\"']true[\"'][^>]*>(.*?)</div>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        const val APP_AGENT = "NothingPlayer/0.4 (Android; https://github.com/Noloquideus/nothing-player)"
+        const val RED_AGENT = "NothingPlayer/0.4 (https://github.com/Noloquideus/nothing-player; noloquideus@users.noreply.github.com)"
+        const val NETEASE_AGENT = "Mozilla/5.0 (Android; NothingPlayer/0.4)"
+        const val BROWSER_AGENT = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36"
+    }
+}

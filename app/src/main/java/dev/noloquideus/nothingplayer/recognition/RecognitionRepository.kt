@@ -1,0 +1,305 @@
+package dev.noloquideus.nothingplayer.recognition
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.net.Uri
+import dev.noloquideus.nothingplayer.lyrics.WhisperAudioConverter
+import dev.noloquideus.nothingplayer.settings.ApiKeyStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.FileOutputStream
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.sqrt
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import android.util.Base64
+import com.mrsep.musicrecognizer.core.recognition.shazam.SongRecSignature
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+
+enum class RecognitionSource(val label: String) {
+    SHAZAM("Shazam · Audile/SongRec"),
+    AUDD("AudD · trial/key"),
+    ACRCLOUD("ACRCloud · key"),
+    ACOUSTID("AcoustID · Chromaprint"),
+}
+
+data class RecognitionMatch(
+    val title: String,
+    val artist: String,
+    val source: RecognitionSource,
+    val score: Double = 0.0,
+    val recordingId: String? = null,
+    val album: String? = null,
+)
+
+/** Microphone and file recognition. Each provider is queried directly with the user's own credentials. */
+class RecognitionRepository(private val context: Context) {
+    private val keys = ApiKeyStore(context)
+    private val client = OkHttpClient.Builder().callTimeout(35, TimeUnit.SECONDS).build()
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val activeCall = AtomicReference<Call?>(null)
+
+    fun cancelCurrentRequest() { activeCall.getAndSet(null)?.cancel() }
+
+    fun configured(source: RecognitionSource): Boolean = when (source) {
+        RecognitionSource.SHAZAM -> true
+        RecognitionSource.AUDD -> !keys.get(ApiKeyStore.Provider.AUDD).isNullOrBlank()
+        RecognitionSource.ACRCLOUD -> listOf(ApiKeyStore.Provider.ACRCLOUD_HOST, ApiKeyStore.Provider.ACRCLOUD_KEY,
+            ApiKeyStore.Provider.ACRCLOUD_SECRET).all { !keys.get(it).isNullOrBlank() }
+        RecognitionSource.ACOUSTID -> !keys.get(ApiKeyStore.Provider.ACOUST_ID).isNullOrBlank()
+    }
+
+    fun setKey(provider: ApiKeyStore.Provider, value: String) = keys.set(provider, value)
+
+    suspend fun recordMicrophone(onLevel: suspend (progress: Float, level: Float) -> Unit = { _, _ -> }): AudioSample = withContext(Dispatchers.IO) {
+        val rate = 16_000
+        val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        require(minimum > 0) { "Microphone is unavailable" }
+        val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, minimum.coerceAtLeast(4096))
+        require(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not start" }
+        val sample = ShortArray(rate * 12)
+        try {
+            recorder.startRecording()
+            var offset = 0
+            while (offset < sample.size) {
+                currentCoroutineContext().ensureActive()
+                val count = recorder.read(sample, offset, minOf(2048, sample.size - offset))
+                if (count < 0) error("Microphone recording failed ($count)")
+                if (count == 0) continue
+                var energy = 0.0
+                for (index in offset until offset + count) {
+                    val normalized = sample[index].toDouble() / Short.MAX_VALUE
+                    energy += normalized * normalized
+                }
+                offset += count
+                val level = (sqrt(energy / count) * 7.0).toFloat().coerceIn(0f, 1f)
+                onLevel(offset.toFloat() / sample.size, level)
+            }
+        } finally {
+            runCatching { recorder.stop() }
+            recorder.release()
+        }
+        val file = File.createTempFile("recognition-", ".wav", context.cacheDir)
+        writeWav(file, sample, rate)
+        AudioSample(file, sample, 12)
+    }
+
+    suspend fun fromFile(uri: Uri): AudioSample = withContext(Dispatchers.IO) {
+        val source = File.createTempFile("recognition-source-", ".audio", context.cacheDir)
+        val wav = File.createTempFile("recognition-file-", ".wav", context.cacheDir)
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> source.outputStream().use(input::copyTo) }
+                ?: error("Audio file is unavailable")
+            val retriever = android.media.MediaMetadataRetriever()
+            val seconds = try {
+                retriever.setDataSource(source.absolutePath)
+                (retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L)
+                    .div(1000L).toInt().coerceAtLeast(1)
+            } finally { retriever.release() }
+            WhisperAudioConverter.toWav16kMono(source, wav, maxDurationSeconds = 120)
+            val bytes = wav.inputStream().use { input -> input.skip(44); input.readNBytes(16_000 * 2 * 120) }
+            val shorts = ShortArray(bytes.size / 2)
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
+            AudioSample(wav, shorts, seconds)
+        } catch (error: Exception) {
+            wav.delete()
+            throw error
+        } finally { source.delete() }
+    }
+
+    suspend fun recognize(sample: AudioSample, sources: List<RecognitionSource>): Pair<List<RecognitionMatch>, List<String>> =
+        withContext(Dispatchers.IO) {
+            val errors = mutableListOf<String>()
+            val results = sources.distinct().flatMap { source ->
+                currentCoroutineContext().ensureActive()
+                try {
+                    when (source) {
+                        RecognitionSource.SHAZAM -> shazam(sample)
+                        RecognitionSource.AUDD -> audd(sample)
+                        RecognitionSource.ACRCLOUD -> acrcloud(sample)
+                        RecognitionSource.ACOUSTID -> acoustid(sample)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    errors += "${source.label}: ${error.message ?: "request failed"}"
+                    emptyList()
+                }
+            }
+            results.distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}|${it.source.name}" } to errors
+        }
+
+    private fun shazam(sample: AudioSample): List<RecognitionMatch> {
+        val length = minOf(sample.pcm.size, 16_000 * 12)
+        require(length >= 16_000 * 3) { "At least 3 seconds of audio are required" }
+        val offset = ((sample.pcm.size - length) / 2).coerceAtLeast(0)
+        val signature = SongRecSignature.fromPcm16Mono16kHz(sample.pcm.copyOfRange(offset, offset + length))
+        val timestamp = System.currentTimeMillis() / 1000
+        val payload = buildJsonObject {
+            put("geolocation", buildJsonObject {
+                put("altitude", 0.0); put("latitude", 0.0); put("longitude", 0.0)
+            })
+            put("signature", buildJsonObject {
+                put("samplems", length * 1000L / 16_000)
+                put("timestamp", timestamp)
+                put("uri", signature)
+            })
+            put("timestamp", timestamp)
+            put("timezone", "Europe/London")
+        }
+        val url = "https://amp.shazam.com/discovery/v5/en/US/web/-/tag/" +
+            "${UUID.randomUUID()}/${UUID.randomUUID()}?sync=true&webv3=true&sampling=true" +
+            "&shazamapiversion=v3"
+        val request = Request.Builder().url(url)
+            .header("User-Agent", "Mozilla/5.0 (Android; Mobile) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36")
+            .header("Content-Language", "en_US")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        val root = json.parseToJsonElement(execute(request)).jsonObject
+        val track = root["track"]?.takeUnless { it.toString() == "null" }?.jsonObject ?: return emptyList()
+        val title = track.string("title")
+        if (title.isBlank()) return emptyList()
+        return listOf(RecognitionMatch(title, track.string("subtitle"), RecognitionSource.SHAZAM))
+    }
+
+    private fun audd(sample: AudioSample): List<RecognitionMatch> {
+        val key = keys.get(ApiKeyStore.Provider.AUDD) ?: error("Add your AudD API key")
+        val clip = wavBytes(sample.pcm.copyOf(minOf(sample.pcm.size, 16_000 * 12)), 16_000)
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("api_token", key)
+            .addFormDataPart("file", "sample.wav", clip.toRequestBody("audio/wav".toMediaType()))
+            .build()
+        val response = execute(Request.Builder().url("https://api.audd.io/").post(body).build())
+        val root = json.parseToJsonElement(response).jsonObject
+        val result = root["result"]?.takeUnless { it.toString() == "null" }?.jsonObject
+            ?: return emptyList()
+        val title = result.string("title")
+        if (title.isBlank()) return emptyList()
+        return listOf(RecognitionMatch(title, result.string("artist"), RecognitionSource.AUDD,
+            album = result.string("album")))
+    }
+
+    private fun acrcloud(sample: AudioSample): List<RecognitionMatch> {
+        val host = keys.get(ApiKeyStore.Provider.ACRCLOUD_HOST)?.removePrefix("https://")?.trimEnd('/')
+            ?: error("Add ACRCloud host")
+        require(host.matches(Regex("[A-Za-z0-9.-]+"))) { "Invalid ACRCloud host" }
+        val key = keys.get(ApiKeyStore.Provider.ACRCLOUD_KEY) ?: error("Add ACRCloud key")
+        val secret = keys.get(ApiKeyStore.Provider.ACRCLOUD_SECRET) ?: error("Add ACRCloud secret")
+        val stamp = (System.currentTimeMillis() / 1000).toString()
+        val signed = "POST\n/v1/identify\n$key\naudio\n1\n$stamp"
+        val mac = Mac.getInstance("HmacSHA1").apply { init(SecretKeySpec(secret.toByteArray(), "HmacSHA1")) }
+        val signature = Base64.encodeToString(mac.doFinal(signed.toByteArray()), Base64.NO_WRAP)
+        val clip = wavBytes(sample.pcm.copyOf(minOf(sample.pcm.size, 16_000 * 12)), 16_000)
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("access_key", key).addFormDataPart("data_type", "audio")
+            .addFormDataPart("signature_version", "1").addFormDataPart("timestamp", stamp)
+            .addFormDataPart("signature", signature).addFormDataPart("sample_bytes", clip.size.toString())
+            .addFormDataPart("sample", "sample.wav", clip.toRequestBody("audio/wav".toMediaType()))
+            .build()
+        val root = json.parseToJsonElement(execute(Request.Builder().url("https://$host/v1/identify").post(body).build())).jsonObject
+        val music = root["metadata"]?.jsonObject?.get("music")?.jsonArray ?: return emptyList()
+        return music.take(5).mapNotNull { item ->
+            val row = item.jsonObject
+            val title = row.string("title")
+            if (title.isBlank()) return@mapNotNull null
+            val artist = row["artists"]?.jsonArray?.joinToString(", ") { it.jsonObject.string("name") }.orEmpty()
+            RecognitionMatch(title, artist, RecognitionSource.ACRCLOUD, row["score"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+                album = row["album"]?.jsonObject?.string("name"))
+        }
+    }
+
+    private fun acoustid(sample: AudioSample): List<RecognitionMatch> {
+        val key = keys.get(ApiKeyStore.Provider.ACOUST_ID) ?: error("Add AcoustID application key")
+        val fingerprint = NativeChromaprint.fingerprint(sample.pcm, 16_000)
+            ?.takeIf(String::isNotBlank) ?: error("Chromaprint could not process audio")
+        val form = FormBody.Builder().add("format", "json").add("meta", "recordings")
+            .add("duration", sample.durationSeconds.toString()).add("fingerprint", fingerprint).build()
+        val request = Request.Builder().url("https://api.acoustid.org/v2/lookup")
+            .header("Acoustid-App-Key", key)
+            .header("User-Agent", AGENT)
+            .apply { keys.get(ApiKeyStore.Provider.ACOUST_ID_USER)?.let { header("Acoustid-User-Key", it) } }
+            .post(form).build()
+        val root = json.parseToJsonElement(execute(request)).jsonObject
+        if (root.string("status") != "ok") error(root["error"]?.jsonObject?.string("message") ?: "AcoustID lookup failed")
+        return root["results"]?.jsonArray.orEmpty().flatMap { item ->
+            val row = item.jsonObject
+            val score = row["score"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0
+            row["recordings"]?.jsonArray.orEmpty().mapNotNull { recording ->
+                val rec = recording.jsonObject
+                val title = rec.string("title")
+                if (title.isBlank()) return@mapNotNull null
+                val artist = rec["artists"]?.jsonArray?.joinToString(", ") { it.jsonObject.string("name") }.orEmpty()
+                RecognitionMatch(title, artist, RecognitionSource.ACOUSTID, score, rec.string("id"))
+            }
+        }.sortedByDescending { it.score }.take(8)
+    }
+
+    suspend fun enrich(match: RecognitionMatch): RecognitionMatch = withContext(Dispatchers.IO) {
+        val id = match.recordingId ?: return@withContext match
+        runCatching {
+            val url = "https://musicbrainz.org/ws/2/recording/${URLEncoder.encode(id, "UTF-8")}?inc=artist-credits+releases&fmt=json"
+            val row = json.parseToJsonElement(execute(Request.Builder().url(url).header("User-Agent", AGENT).build())).jsonObject
+            val album = row["releases"]?.jsonArray?.firstOrNull()?.jsonObject?.string("title")
+            match.copy(title = row.string("title").ifBlank { match.title }, album = album ?: match.album)
+        }.getOrDefault(match)
+    }
+
+    private fun execute(request: Request): String {
+        val call = client.newCall(request)
+        activeCall.set(call)
+        return try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) error("HTTP ${response.code} from ${response.request.url.host}")
+                response.body?.string().orEmpty()
+            }
+        } finally {
+            activeCall.compareAndSet(call, null)
+        }
+    }
+
+    private fun kotlinx.serialization.json.JsonObject.string(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+    companion object {
+        const val AGENT = "NothingPlayer/0.4 (https://github.com/Noloquideus/nothing-player)"
+
+        private fun writeWav(file: File, pcm: ShortArray, sampleRate: Int) {
+            FileOutputStream(file).use { it.write(wavBytes(pcm, sampleRate)) }
+        }
+
+        private fun wavBytes(pcm: ShortArray, sampleRate: Int): ByteArray {
+            val data = ByteBuffer.allocate(44 + pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            data.put("RIFF".toByteArray()).putInt(36 + pcm.size * 2).put("WAVEfmt ".toByteArray())
+            data.putInt(16).putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
+            data.putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size * 2)
+            pcm.forEach(data::putShort)
+            return data.array()
+        }
+    }
+}
+
+data class AudioSample(val file: File, val pcm: ShortArray, val durationSeconds: Int)

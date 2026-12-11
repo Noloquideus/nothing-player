@@ -11,7 +11,7 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 object WhisperAudioConverter {
-    fun toWav16kMono(source: File, target: File) {
+    fun toWav16kMono(source: File, target: File, maxDurationSeconds: Int? = null) {
         require(source.isFile) { "Audio file is unavailable" }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -29,7 +29,7 @@ object WhisperAudioConverter {
             codec.configure(format, null, null, 0)
             codec.start()
 
-            val pcm = decode(extractor, codec)
+            val pcm = decode(extractor, codec, maxDurationSeconds?.toLong()?.times(1_000_000L))
             val mono = downmixPcm16(pcm, channels)
             val resampled = resample(mono, sampleRate, TARGET_SAMPLE_RATE)
             target.parentFile?.mkdirs()
@@ -41,7 +41,7 @@ object WhisperAudioConverter {
         }
     }
 
-    private fun decode(extractor: MediaExtractor, codec: MediaCodec): ByteArray {
+    private fun decode(extractor: MediaExtractor, codec: MediaCodec, maxDurationUs: Long?): ByteArray {
         val output = ByteArrayOutputStream()
         val info = MediaCodec.BufferInfo()
         var inputDone = false
@@ -53,7 +53,7 @@ object WhisperAudioConverter {
                     val input = codec.getInputBuffer(inputIndex) ?: error("Decoder input unavailable")
                     input.clear()
                     val size = extractor.readSampleData(input, 0)
-                    if (size < 0) {
+                    if (size < 0 || (maxDurationUs != null && extractor.sampleTime >= maxDurationUs)) {
                         codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
@@ -122,8 +122,12 @@ object WhisperAudioConverter {
             output.writeShortLe(16)
             output.write("data".toByteArray())
             output.writeIntLe(dataSize)
-            val buffer = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN)
-            samples.forEach { sample -> buffer.clear(); buffer.putShort(sample); output.write(buffer.array()) }
+            val buffer = ByteBuffer.allocate(16_384).order(ByteOrder.LITTLE_ENDIAN)
+            samples.forEach { sample ->
+                if (buffer.remaining() < 2) { output.write(buffer.array(), 0, buffer.position()); buffer.clear() }
+                buffer.putShort(sample)
+            }
+            if (buffer.position() > 0) output.write(buffer.array(), 0, buffer.position())
         }
     }
 

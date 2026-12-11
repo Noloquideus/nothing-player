@@ -16,6 +16,7 @@ import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
 
 private object Routes {
     const val Library = "library"
@@ -25,6 +26,7 @@ private object Routes {
     const val Studio = "studio"
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
+    const val Identify = "identify"
     const val Wrapped = "wrapped"
 }
 
@@ -45,6 +47,7 @@ fun NothingPlayerApp(
                 onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
                 onOpenRadio = { navController.navigate(Routes.Radio) },
+                onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
             )
         }
@@ -90,6 +93,15 @@ fun NothingPlayerApp(
         }
         composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
+        composable(Routes.Identify) {
+            RecognitionScreen(
+                onBack = navController::popBackStack,
+                onSaveMatch = { title, artist ->
+                    libraryViewModel.saveRecognized(title, artist)
+                    navController.popBackStack()
+                },
+            )
+        }
         composable(Routes.Wrapped) { WrappedScreen(libraryViewModel.allTracks.collectAsStateWithLifecycle().value, navController::popBackStack) }
     }
 }

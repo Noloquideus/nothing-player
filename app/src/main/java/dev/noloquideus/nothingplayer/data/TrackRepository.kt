@@ -11,6 +11,10 @@ import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackSource
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsKind
+import dev.noloquideus.nothingplayer.lyrics.LyricsLookupRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
+import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -28,6 +32,7 @@ class TrackRepository(
     private val artworkLookup = ArtworkLookup()
     private val lyricsLookup = GeniusLyricsRepository()
     private val lyricDownLookup = LyricDownLyricsRepository()
+    private val lyricsProviders = LyricsLookupRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
     val mostPlayed: Flow<List<Track>> = dao.observeMostPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
@@ -66,7 +71,7 @@ class TrackRepository(
             MetadataResult(
                 title = candidate.title,
                 artist = candidate.artist.ifBlank { "Unknown artist" },
-                lyrics = runCatching { lyricsLookup.fetch(candidate) }.getOrNull().orEmpty(),
+                lyrics = runCatching { lyricsProviders.first(candidate.title, candidate.artist, LyricsKind.PLAIN)?.plain }.getOrNull().orEmpty(),
                 artwork = normalizeArtwork(artworkLookup.find(candidate.artist, candidate.title)),
             )
         }
@@ -76,6 +81,7 @@ class TrackRepository(
         val key = hashText("${result.artist.lowercase()}|${result.title.lowercase()}")
         val uri = "nothingplayer://metadata/$key"
         dao.getByUri(uri)?.let { return@withContext it.asExternalModel() }
+        val matchedLrc = runCatching { lyricsProviders.first(result.title, result.artist, LyricsKind.SYNCED) }.getOrNull()
         val row = TrackEntity(
             uri = uri,
             title = result.title,
@@ -85,6 +91,7 @@ class TrackRepository(
             isAvailable = false,
             importedAt = System.currentTimeMillis(),
             lyrics = result.lyrics,
+            lyricsLrc = matchedLrc?.lrc.orEmpty(),
             sourceUrl = "metadata:$key",
             sortOrder = System.currentTimeMillis(),
             artistId = ensureArtistIds(result.artist).firstOrNull(),
@@ -114,6 +121,7 @@ class TrackRepository(
             isAvailable = true,
             importedAt = placeholder.importedAt,
             lyrics = placeholder.lyrics,
+            lyricsLrc = placeholder.lyricsLrc,
             sortOrder = placeholder.sortOrder,
             artistId = placeholder.artistId ?: ensureArtistIds(placeholder.artist).firstOrNull(),
             audioHash = hash,
@@ -135,7 +143,7 @@ class TrackRepository(
                 val metadata = readMetadata(uri)
                 val artistId = ensureArtistIds(metadata.artist).firstOrNull()
                 val artwork = metadata.artwork ?: normalizeArtwork(artworkLookup.find(metadata.artist, metadata.title))
-                val lyrics = lookupLyrics(metadata.artist, metadata.title)
+                val foundLyrics = lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
                 val hash = hashUri(uri)
                 if (hash != null && dao.findByAudioHash(hash)?.uri?.let { it != uri.toString() } == true) {
                     errors += "Duplicate track: ${metadata.title}"
@@ -149,7 +157,8 @@ class TrackRepository(
                         artist = metadata.artist,
                         durationMs = metadata.durationMs,
                         artwork = artwork,
-                        lyrics = lyrics.orEmpty(),
+                        lyrics = foundLyrics.first,
+                        lyricsLrc = foundLyrics.second,
                         isAvailable = true,
                         importedAt = System.currentTimeMillis() + index,
                         sortOrder = System.currentTimeMillis() + index,
@@ -197,15 +206,33 @@ class TrackRepository(
         title: String,
         artist: String,
         lyrics: String,
+        lyricsLrc: String,
         artwork: ByteArray?,
     ) = withContext(Dispatchers.IO) {
-        dao.updateMetadata(uri, title, artist, lyrics, artwork)
+        val lrc = lyricsLrc.trim()
+        val plain = lyrics.trim()
+        dao.updateMetadata(uri, title, artist, plain, artwork)
+        dao.updateFoundLyrics(uri, plain, lrc, "MANUAL", System.currentTimeMillis())
         dao.updateArtist(uri, artist, ensureArtistIds(artist).firstOrNull())
         linkArtists(uri, artist)
     }
 
     suspend fun updateLyrics(uri: String, lyrics: String) = withContext(Dispatchers.IO) {
         dao.updateLyrics(uri, lyrics)
+    }
+
+    suspend fun updateFoundLyrics(uri: String, kind: LyricsKind, match: LyricsMatch) = withContext(Dispatchers.IO) {
+        val existing = dao.getByUri(uri) ?: return@withContext
+        dao.updateFoundLyrics(uri,
+            if (kind == LyricsKind.PLAIN) match.plain else existing.lyrics,
+            if (kind == LyricsKind.SYNCED) match.lrc else existing.lyricsLrc,
+            match.source.name, System.currentTimeMillis())
+    }
+
+    suspend fun updateFoundLyrics(uri: String, match: LyricsMatch) = withContext(Dispatchers.IO) {
+        val existing = dao.getByUri(uri) ?: return@withContext
+        dao.updateFoundLyrics(uri, match.plain.ifBlank { existing.lyrics }, match.lrc.ifBlank { existing.lyricsLrc },
+            match.source.name, System.currentTimeMillis())
     }
 
     suspend fun updateGeneratedLyrics(uri: String, result: dev.noloquideus.nothingplayer.lyrics.TranscriptionResult, source: String) = withContext(Dispatchers.IO) {
@@ -264,14 +291,15 @@ class TrackRepository(
                 if (duplicate.uri != uri.toString()) return@withContext duplicate.asExternalModel()
             }
         }
-        val lyrics = lookupLyrics(cleanArtist, cleanTitle)
+        val foundLyrics = lookupLyrics(cleanArtist, cleanTitle, metadata.durationMs)
         val row = TrackEntity(
             uri = uri.toString(),
             title = cleanTitle,
             artist = cleanArtist,
             durationMs = metadata.durationMs,
             artwork = artwork ?: metadata.artwork ?: normalizeArtwork(artworkLookup.find(artist, title)),
-            lyrics = lyrics.orEmpty(),
+            lyrics = foundLyrics.first,
+            lyricsLrc = foundLyrics.second,
             isAvailable = true,
             importedAt = System.currentTimeMillis(),
             sourceType = TrackSource.YOUTUBE.name,
@@ -328,13 +356,15 @@ class TrackRepository(
         dao.getAll().forEach { row -> linkArtists(row.uri, row.artist) }
     }
 
-    private suspend fun lookupLyrics(artist: String, title: String): String? = runCatching {
+    private suspend fun lookupLyrics(artist: String, title: String, durationMs: Long = 0L): Pair<String, String> = runCatching {
         if (LyricDownLyricsRepository.isKizaru99Problems(artist, title)) {
-            return@runCatching lyricDownLookup.fetchKizaru99Problems()
+            val lrc = lyricDownLookup.fetchKizaru99Problems()
+            return@runCatching LrcParser.parse(lrc).joinToString("\n") { it.text } to lrc
         }
-        val candidate = lyricsLookup.search("$artist $title").firstOrNull() ?: return@runCatching null
-        lyricsLookup.fetch(candidate)
-    }.getOrNull()?.takeIf(String::isNotBlank)
+        val synced = lyricsProviders.first(title, artist, LyricsKind.SYNCED, durationMs)
+        val plain = lyricsProviders.first(title, artist, LyricsKind.PLAIN, durationMs)
+        plain?.plain.orEmpty().ifBlank { synced?.plain.orEmpty() } to synced?.lrc.orEmpty()
+    }.getOrDefault("" to "")
 
     private fun hashUri(uri: Uri): String? = runCatching {
         context.contentResolver.openInputStream(uri)?.use(::hashStream)
