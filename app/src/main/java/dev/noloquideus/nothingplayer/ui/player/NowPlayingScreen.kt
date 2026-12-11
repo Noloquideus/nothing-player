@@ -253,7 +253,12 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                                     itemsIndexed(lrcLines) { index, line ->
                                         val active = index == activeLine
                                         val color by animateColorAsState(if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label = "lrc-line-color")
-                                        Text(line.text, color = color, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).padding(horizontal = 14.dp, vertical = 16.dp))
+                                        Text(
+                                            line.text,
+                                            color = color,
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).padding(horizontal = 14.dp, vertical = 11.dp),
+                                        )
                                     }
                                 }
                                 Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
