@@ -2,10 +2,13 @@ package dev.noloquideus.nothingplayer.ui.player
 
 import android.content.Context
 import dev.noloquideus.nothingplayer.data.TrackRepository
-import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
+import dev.noloquideus.nothingplayer.lyrics.LyricsKind
+import dev.noloquideus.nothingplayer.lyrics.LyricsLookupRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
+import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import dev.noloquideus.nothingplayer.lyrics.LyricsGenerationCoordinator
 import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
 import dev.noloquideus.nothingplayer.lyrics.LrcGenerationSettings
@@ -32,8 +35,8 @@ class PlayerViewModel(
     private val scope: CoroutineScope,
     context: Context,
 ) {
-    private val lyricsRepository = GeniusLyricsRepository()
     private val lyricDownRepository = LyricDownLyricsRepository()
+    private val lyricsProviders = LyricsLookupRepository()
     private val lyricsSourceSettings = LyricsSourceSettings(context)
     private val apiKeyStore = ApiKeyStore(context)
     private val lyricsGeneration = LyricsGenerationCoordinator(context)
@@ -48,6 +51,8 @@ class PlayerViewModel(
     val lyricsLoading = _lyricsLoading.asStateFlow()
     private val _lyricsError = MutableStateFlow<String?>(null)
     val lyricsError = _lyricsError.asStateFlow()
+    private val _lyricsMatches = MutableStateFlow<List<LyricsMatch>>(emptyList())
+    val lyricsMatches = _lyricsMatches.asStateFlow()
     private val _groqKeyConfigured = MutableStateFlow(apiKeyStore.get(ApiKeyStore.Provider.GROQ).isNullOrBlank().not())
     val groqKeyConfigured = _groqKeyConfigured.asStateFlow()
     private val _lrcGenerationMethod = MutableStateFlow(lrcGenerationSettings.selected())
@@ -162,6 +167,30 @@ class PlayerViewModel(
         lyricsSourceSettings.select(source)
         _lyricsSource.value = source
     }
+    fun searchLyrics(track: Track?, kind: LyricsKind, source: LyricsSource = _lyricsSource.value) {
+        if (track == null || _lyricsLoading.value) return
+        scope.launch {
+            _lyricsLoading.value = true
+            _lyricsError.value = null
+            _lyricsMatches.value = emptyList()
+            runCatching { lyricsProviders.search(track.title, track.artist, kind, listOf(source), track.durationMs) }
+                .onSuccess { matches ->
+                    _lyricsMatches.value = matches
+                    if (matches.isEmpty()) _lyricsError.value = "В этом источнике текст не найден"
+                }
+                .onFailure { _lyricsError.value = it.message ?: "Поиск текста не удался" }
+            _lyricsLoading.value = false
+        }
+    }
+    fun applyLyricsMatch(track: Track?, kind: LyricsKind, match: LyricsMatch) {
+        if (track == null) return
+        scope.launch {
+            trackRepository.updateFoundLyrics(track.uri, kind, match)
+            _lyricsMatches.value = emptyList()
+            _lyricsError.value = null
+        }
+    }
+    fun clearLyricsMatches() { _lyricsMatches.value = emptyList() }
     fun setLyricsSourceOrder(order: List<LyricsSource>) {
         lyricsSourceSettings.setOrder(order)
         _lyricsSourceOrder.value = order
@@ -171,9 +200,7 @@ class PlayerViewModel(
     fun cycleRepeatMode() = playback.cycleRepeatMode()
     fun fetchLyricsIfMissing(track: Track?) {
         if (track == null) return
-        val isKizaruOverride = LyricDownLyricsRepository.isKizaru99Problems(track.artist, track.title)
-        val hasSavedLyrics = track.lyrics.isNotBlank() || track.lyricsLrc.isNotBlank()
-        if (!isKizaruOverride && hasSavedLyrics) {
+        if (track.lyrics.isNotBlank() && track.lyricsLrc.isNotBlank()) {
             _lyricsLoading.value = false
             _lyricsError.value = null
             return
@@ -183,17 +210,18 @@ class PlayerViewModel(
             _lyricsLoading.value = true
             _lyricsError.value = null
             runCatching {
-                val source = _lyricsSource.value
-                if (source != LyricsSource.AUTO && source != LyricsSource.LRCLIB) {
-                    error("${source.title} пока требует отдельной авторизации")
+                val synced = if (track.lyricsLrc.isBlank()) lyricsProviders.first(track.title, track.artist, LyricsKind.SYNCED, track.durationMs) else null
+                val plain = if (track.lyrics.isBlank()) lyricsProviders.first(track.title, track.artist, LyricsKind.PLAIN, track.durationMs) else null
+                val fallbackLrc = if (track.lyricsLrc.isBlank() && synced == null && LyricDownLyricsRepository.isKizaru99Problems(track.artist, track.title))
+                    runCatching { lyricDownRepository.fetchKizaru99Problems() }.getOrNull().orEmpty() else ""
+                val lrc = synced?.lrc.orEmpty().ifBlank { fallbackLrc }
+                val text = plain?.plain.orEmpty().ifBlank { synced?.plain.orEmpty() }.ifBlank {
+                    LrcParser.parse(fallbackLrc).joinToString("\n") { it.text }
                 }
-                if (isKizaruOverride) {
-                    lyricDownRepository.fetchKizaru99Problems()
-                } else {
-                    lyricsRepository.search("${track.artist} ${track.title}").firstOrNull()?.let { lyricsRepository.fetch(it) } ?: error("Lyrics not found")
-                }
+                if (lrc.isBlank() && text.isBlank()) error("Lyrics not found")
+                LyricsMatch(track.title, track.artist, synced?.source ?: plain?.source ?: LyricsSource.AUTO, text, lrc)
             }
-                .onSuccess { trackRepository.updateLyrics(track.uri, it) }
+                .onSuccess { trackRepository.updateFoundLyrics(track.uri, it) }
                 .onFailure { _lyricsError.value = it.message ?: "Lyrics unavailable" }
             _lyricsLoading.value = false
         }

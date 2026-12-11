@@ -3,6 +3,8 @@
 local.properties
 build/
 **/build/
+**/target/
+app/src/main/cpp/vendor/chromaprint/src/3rdparty/googletest/
 **/.cxx/
 work/
 app/libs/*.aar

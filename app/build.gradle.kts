@@ -57,7 +57,17 @@ val packageLameLicense by tasks.registering(Copy::class) {
     rename { "LAME-LGPL.txt" }
 }
 
-tasks.named("preBuild").configure { dependsOn(packageLameLicense) }
+val packageRecognitionLicenses by tasks.registering(Copy::class) {
+    from("src/main/rust/songrecfp/AUDILE-GPL-3.0.txt")
+    from("src/main/cpp/vendor/chromaprint/LICENSE.md")
+    from("src/main/cpp/vendor/chromaprint/src/3rdparty/kissfft/LICENSES/BSD-3-Clause")
+    into(layout.buildDirectory.dir("generated/third-party-assets"))
+    rename("AUDILE-GPL-3.0.txt", "SONGREC-GPL-3.0.txt")
+    rename("LICENSE.md", "CHROMAPRINT-LGPL-2.1.txt")
+    rename("BSD-3-Clause", "KISSFFT-BSD-3-Clause.txt")
+}
+
+tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecognitionLicenses) }
 
 dependencies {
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))

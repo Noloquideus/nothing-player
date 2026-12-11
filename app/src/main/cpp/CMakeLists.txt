@@ -29,3 +29,16 @@ target_include_directories(nothing_lame PRIVATE "${LAME_ROOT}/include")
 target_compile_features(nothing_lame PRIVATE cxx_std_17)
 target_compile_options(nothing_lame PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(nothing_lame PRIVATE mp3lame log)
+
+# Chromaprint is linked as its own LGPL library so it can be replaced independently.
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(FFT_LIB kissfft CACHE STRING "" FORCE)
+set(KISSFFT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/vendor/chromaprint/src/3rdparty/kissfft")
+set(KISSFFT_SOURCE_DIR "${KISSFFT_ROOT}" CACHE PATH "" FORCE)
+add_subdirectory(vendor/chromaprint)
+
+add_library(nothing_fingerprint SHARED ChromaprintJni.cpp)
+target_compile_features(nothing_fingerprint PRIVATE cxx_std_17)
+target_include_directories(nothing_fingerprint PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/chromaprint/src")
+target_link_libraries(nothing_fingerprint PRIVATE chromaprint log)

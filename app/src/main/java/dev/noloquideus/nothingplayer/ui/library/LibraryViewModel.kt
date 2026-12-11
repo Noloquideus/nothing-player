@@ -107,6 +107,18 @@ class LibraryViewModel(
         }
     }
 
+    fun saveRecognized(title: String, artist: String) {
+        scope.launch {
+            val result = runCatching { repository.searchMetadata("$artist $title") }
+                .getOrDefault(emptyList()).firstOrNull {
+                    it.title.equals(title, ignoreCase = true) && it.artist.contains(artist, ignoreCase = true)
+                } ?: MetadataResult(title, artist, "", null)
+            runCatching { repository.saveMetadata(result) }
+                .onSuccess { _message.value = "Recognized track saved. You can attach its audio later." }
+                .onFailure { _message.value = it.message ?: "Could not save recognized track" }
+        }
+    }
+
     fun import(uris: List<Uri>) {
         scope.launch {
             val result = repository.importUris(uris)
@@ -137,7 +149,7 @@ class LibraryViewModel(
     fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
     fun beginEdit(track: Track) { _editingTrack.value = track }
     fun cancelEdit() { _editingTrack.value = null }
-    fun saveEdits(title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
+    fun saveEdits(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
         val track = _editingTrack.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
@@ -150,6 +162,7 @@ class LibraryViewModel(
                 title = cleanTitle,
                 artist = artist.trim().ifBlank { "Unknown artist" },
                 lyrics = lyrics.trim(),
+                lyricsLrc = lyricsLrc.trim(),
                 artwork = artwork,
             )
             repository.updateGlyphOverride(track.uri, glyphMode, glyphIntensity, glyphEnabled)

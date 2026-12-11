@@ -26,6 +26,11 @@ class ApiKeyStore(context: Context) {
     enum class Provider(val preferenceKey: String) {
         GROQ("groq_key"),
         ACOUST_ID("acoustid_key"),
+        ACOUST_ID_USER("acoustid_user_key"),
+        AUDD("audd_key"),
+        ACRCLOUD_HOST("acrcloud_host"),
+        ACRCLOUD_KEY("acrcloud_key"),
+        ACRCLOUD_SECRET("acrcloud_secret"),
     }
 
     private fun encrypt(value: String): String {

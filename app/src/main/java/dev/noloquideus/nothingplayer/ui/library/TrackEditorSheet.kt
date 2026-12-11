@@ -51,8 +51,11 @@ import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
-import dev.noloquideus.nothingplayer.lyrics.GeniusCandidate
-import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsKind
+import dev.noloquideus.nothingplayer.lyrics.LyricsLookupRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
+import dev.noloquideus.nothingplayer.lyrics.LyricsSource
+import dev.noloquideus.nothingplayer.ui.player.LyricsSearchSheet
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.launch
@@ -63,11 +66,13 @@ fun TrackEditorSheet(
     track: Track,
     onDismiss: () -> Unit,
     onReplaceAudio: (Uri) -> Unit,
-    onSave: (title: String, artist: String, lyrics: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
+    onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
     var artist by remember(track.uri) { mutableStateOf(track.artist) }
     var lyrics by remember(track.uri) { mutableStateOf(track.lyrics) }
+    var lyricsLrc by remember(track.uri) { mutableStateOf(track.lyricsLrc) }
+    var editingSynced by remember(track.uri) { mutableStateOf(false) }
     var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
     var glyphMode by remember(track.uri) { mutableStateOf(track.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() }) }
     var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
@@ -75,11 +80,12 @@ fun TrackEditorSheet(
     var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var editingLyrics by remember(track.uri) { mutableStateOf(false) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
-    var candidates by remember { mutableStateOf<List<GeniusCandidate>>(emptyList()) }
+    var candidates by remember { mutableStateOf<List<LyricsMatch>>(emptyList()) }
+    var showLyricsSearch by remember { mutableStateOf(false) }
     var lyricsLoading by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val genius = remember { GeniusLyricsRepository() }
+    val lyricsLookup = remember { LyricsLookupRepository() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) cropUri = uri
     }
@@ -141,35 +147,39 @@ fun TrackEditorSheet(
             }
             Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!editingSynced, onClick = { editingSynced = false }, label = { Text("PLAIN TEXT") })
+                FilterChip(editingSynced, onClick = { editingSynced = true }, label = { Text("SYNCED LRC") })
+            }
             OutlinedTextField(
-                lyrics,
-                { lyrics = it },
-                label = { Text("Lyrics / LRC") },
+                if (editingSynced) lyricsLrc else lyrics,
+                { if (editingSynced) lyricsLrc = it else lyrics = it },
+                label = { Text(if (editingSynced) "LRC" else "Plain lyrics") },
                 minLines = 6,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
             )
             TextButton(
                 onClick = {
-                    val lines = if (LrcParser.isLrc(lyrics)) LrcParser.parse(lyrics).map { it.text } else lyrics.lines()
+                    val lines = if (LrcParser.isLrc(lyricsLrc)) LrcParser.parse(lyricsLrc).map { it.text } else lyrics.lines()
                         .map(String::trim).filter(String::isNotBlank)
                     if (lines.isNotEmpty()) {
                         val start = (lrcStartDelay * 1_000L).toLong().coerceAtLeast(0L)
                         val available = (track.durationMs - start).coerceAtLeast(5_000L)
                         val step = if (lines.size == 1) 0L else available / (lines.size - 1)
-                        lyrics = lines.mapIndexed { index, line ->
+                        lyricsLrc = lines.mapIndexed { index, line ->
                             dev.noloquideus.nothingplayer.lyrics.LrcLine(start + index * step, line)
                         }.let(LrcParser::toLrc)
                     }
                 },
-                enabled = lyrics.lines().any { it.isNotBlank() },
+                enabled = lyrics.lines().any { it.isNotBlank() } || lyricsLrc.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (LrcParser.isLrc(lyrics)) "REBUILD LRC TIMING" else "CREATE TIMED LRC FROM LINES") }
+            ) { Text(if (LrcParser.isLrc(lyricsLrc)) "REBUILD LRC TIMING" else "CREATE TIMED LRC FROM LINES") }
             Text("START DELAY: ${lrcStartDelay.toInt()}s", style = MaterialTheme.typography.labelSmall)
             Slider(value = lrcStartDelay, onValueChange = { lrcStartDelay = it }, valueRange = 0f..30f, steps = 29)
-            if (LrcParser.isLrc(lyrics)) {
+            if (LrcParser.isLrc(lyricsLrc)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { lyrics = LrcParser.shift(lyrics, -500L) }, modifier = Modifier.weight(1f)) { Text("-0.5 SEC") }
-                    TextButton(onClick = { lyrics = LrcParser.shift(lyrics, 500L) }, modifier = Modifier.weight(1f)) { Text("+0.5 SEC") }
+                    TextButton(onClick = { lyricsLrc = LrcParser.shift(lyricsLrc, -500L) }, modifier = Modifier.weight(1f)) { Text("-0.5 SEC") }
+                    TextButton(onClick = { lyricsLrc = LrcParser.shift(lyricsLrc, 500L) }, modifier = Modifier.weight(1f)) { Text("+0.5 SEC") }
                 }
             }
             Text(
@@ -178,21 +188,12 @@ fun TrackEditorSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(
-                onClick = {
-                    lyricsLoading = true
-                    lyricsError = null
-                    scope.launch {
-                        runCatching { genius.search("$artist $title") }
-                            .onSuccess { candidates = it }
-                            .onFailure { lyricsError = it.message ?: "Lyrics search failed" }
-                        lyricsLoading = false
-                    }
-                },
+                onClick = { showLyricsSearch = true },
                 enabled = !lyricsLoading && title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (lyricsLoading) "SEARCHING LRCLIB…" else "FIND LYRICS / LRC ONLINE") }
+            ) { Text("FIND LRC / PLAIN ONLINE") }
             Text(
-                if (dev.noloquideus.nothingplayer.lyrics.LrcParser.isLrc(lyrics)) "SYNCED LRC DETECTED" else "Plain lyrics — paste or find an LRC to sync",
+                if (dev.noloquideus.nothingplayer.lyrics.LrcParser.isLrc(lyricsLrc)) "SYNCED LRC DETECTED" else "Plain lyrics — paste or find an LRC to sync",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -201,7 +202,7 @@ fun TrackEditorSheet(
         Button(
             onClick = {
                 if (editingLyrics) editingLyrics = false
-                else onSave(title, artist, lyrics, artwork, glyphMode?.name, glyphIntensity, glyphEnabled)
+                else onSave(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, glyphEnabled)
             },
             enabled = title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -214,29 +215,34 @@ fun TrackEditorSheet(
             onApplied = { bytes -> artwork = bytes; cropUri = null },
         )
     }
-    if (lyricsLoading) AlertDialog(onDismissRequest = {}, title = { Text("LRCLIB") }, text = { CircularProgressIndicator() }, confirmButton = {})
+    if (lyricsLoading && !showLyricsSearch) AlertDialog(onDismissRequest = {}, title = { Text("SEARCHING LYRICS") }, text = { CircularProgressIndicator() }, confirmButton = {})
     lyricsError?.let { error ->
         AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text("LYRICS") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text("OK") } })
     }
-    if (candidates.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { candidates = emptyList() },
-            title = { Text("CHOOSE LYRICS") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                candidates.forEach { candidate ->
-                    TextButton(onClick = {
-                        candidates = emptyList()
-                        lyricsLoading = true
-                        scope.launch {
-                            runCatching { genius.fetch(candidate) }
-                                .onSuccess { lyrics = it }
-                                .onFailure { lyricsError = it.message ?: "Lyrics could not be parsed" }
-                            lyricsLoading = false
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("${candidate.title} — ${candidate.artist}") }
+    if (showLyricsSearch) {
+        LyricsSearchSheet(
+            track = track.copy(title = title, artist = artist),
+            matches = candidates,
+            loading = lyricsLoading,
+            error = lyricsError,
+            onSearch = { kind, source ->
+                lyricsLoading = true
+                lyricsError = null
+                candidates = emptyList()
+                scope.launch {
+                    runCatching { lyricsLookup.search(title, artist, kind, listOf(source), track.durationMs) }
+                        .onSuccess { candidates = it; if (it.isEmpty()) lyricsError = "Текст не найден" }
+                        .onFailure { lyricsError = it.message ?: "Поиск не удался" }
+                    lyricsLoading = false
                 }
-            } },
-            confirmButton = {},
+            },
+            onApply = { kind, match ->
+                if (kind == LyricsKind.SYNCED) lyricsLrc = match.lrc
+                else lyrics = match.plain
+                showLyricsSearch = false
+                candidates = emptyList()
+            },
+            onDismiss = { showLyricsSearch = false; candidates = emptyList() },
         )
     }
 }

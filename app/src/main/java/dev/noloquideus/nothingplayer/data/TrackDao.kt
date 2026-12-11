@@ -41,6 +41,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET lyrics = :lyrics WHERE uri = :uri")
     suspend fun updateLyrics(uri: String, lyrics: String)
 
+    @Query("UPDATE tracks SET lyrics = :plain, lyricsLrc = :lrc, lyricsSource = :source, lyricsUpdatedAt = :updatedAt WHERE uri = :uri")
+    suspend fun updateFoundLyrics(uri: String, plain: String, lrc: String, source: String, updatedAt: Long)
+
     @Query("UPDATE tracks SET lyrics = :plainText, lyricsLrc = :lrc, lyricsSource = :source, lyricsUpdatedAt = :updatedAt WHERE uri = :uri")
     suspend fun updateGeneratedLyrics(uri: String, plainText: String, lrc: String, source: String, updatedAt: Long)
 

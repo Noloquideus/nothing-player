@@ -36,6 +36,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
+import dev.noloquideus.nothingplayer.lyrics.LyricsKind
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
 import dev.noloquideus.nothingplayer.lyrics.WhisperModel
@@ -77,11 +78,13 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val whisperDownload by viewModel.whisperDownload.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsSourceOrder by viewModel.lyricsSourceOrder.collectAsStateWithLifecycle()
+    val lyricsMatches by viewModel.lyricsMatches.collectAsStateWithLifecycle()
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
     var panel by remember { mutableStateOf(if (openAudioOnStart) PlayerPanel.AUDIO else PlayerPanel.MAIN) }
     var speed by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(0f) }
     var showLyricsSources by remember { mutableStateOf(false) }
+    var showLyricsSearch by remember { mutableStateOf(false) }
     var showGroqKeyDialog by remember { mutableStateOf(false) }
     var groqKeyDraft by remember { mutableStateOf("") }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
@@ -93,7 +96,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { showLyricsSearch = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -109,6 +112,17 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             onSelected = { viewModel.selectLyricsSource(it) },
             onOrderChanged = viewModel::setLyricsSourceOrder,
             onDismiss = { showLyricsSources = false },
+        )
+    }
+    if (showLyricsSearch) {
+        LyricsSearchSheet(
+            track = track,
+            matches = lyricsMatches,
+            loading = lyricsLoading,
+            error = lyricsError,
+            onSearch = { kind, source -> viewModel.searchLyrics(track, kind, source) },
+            onApply = { kind, match -> viewModel.applyLyricsMatch(track, kind, match); showLyricsSearch = false },
+            onDismiss = { viewModel.clearLyricsMatches(); showLyricsSearch = false },
         )
     }
     if (showGroqKeyDialog) {
@@ -148,7 +162,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, whisperModel: WhisperModel, whisperModelInstalled: Boolean, whisperDownload: WhisperModelDownloadState, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onWhisperModelChange: (WhisperModel) -> Unit, onDownloadWhisperModel: () -> Unit, onDeleteWhisperModel: () -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, whisperModel: WhisperModel, whisperModelInstalled: Boolean, whisperDownload: WhisperModelDownloadState, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onFindOnline: () -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onWhisperModelChange: (WhisperModel) -> Unit, onDownloadWhisperModel: () -> Unit, onDeleteWhisperModel: () -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
     val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
@@ -211,6 +225,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                 }
             }
             LyricsSection.DISPLAY -> {
+                TextButton(onClick = onFindOnline, enabled = track != null) { Text("FIND LRC / PLAIN ONLINE", color = NothingRed) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleMedium)
@@ -235,7 +250,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                            Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (loading) "Searching lyrics…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(onClick = { section = LyricsSection.GROQ }) { Text("OPEN GENERATION") }
                         }
                         lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)

@@ -60,9 +60,18 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 1. Open Library and tap the red plus button to select local MP3 files.
 2. Tap the link button, paste a regular `youtube.com/watch` or `youtu.be` link, and tap **Download MP3**. The embedded yt-dlp runtime downloads and converts the file, then adds it to the library automatically.
 3. Use a track's three-dot menu to edit its title, artist, artwork crop, or lyrics.
-4. Start a track and grant microphone/audio-recording permission when prompted. The permission is required by Android's `Visualizer`; the app does not record or store microphone audio.
+4. Start a track and grant audio-recording permission when prompted for Android's `Visualizer`. The Shazam screen separately records a 12-second microphone clip only after you tap **Recognize from microphone**; it deletes the temporary clip after the lookup.
 5. Open Glyph Studio, select an effect, and adjust intensity.
 6. Keep the application visible while using the physical Glyph Matrix.
+
+## Lyrics and recognition
+
+- New tracks try LRCLIB for synchronized LRC and Genius for plain lyrics. Genius can return HTTP 403; LRCLIB is then tried for plain text. Editing a track offers separate LRC and plain searches across LRCLIB, lrc.red and NetEase, with Genius available for plain text. Groq and Whisper.cpp generation remain separate actions.
+- The **Shazam** button between Radio and Studio recognizes a microphone clip or a selected audio file. Its default source generates a SongRec fingerprint locally using Audile's GPL module, then queries Shazam's matching service. It requires no API key but uses an unofficial endpoint that may change.
+- Choose multiple sources to see separate matches. With one source selected, configured alternatives are tried if it finds nothing. AcoustID uses Chromaprint and works best with full files; AudD and ACRCloud require each user's own credentials and may impose service limits. Keys are encrypted on the device.
+- VK and Musixmatch are not included as free lyric providers because full-text access requires licensed service access. Genius is best effort because its official API does not expose full lyrics.
+
+The arm64 SongRec library and its complete Rust source are in `app/src/main`. The release workflow rebuilds the native library with Rust 1.95 and the pinned Android NDK. See [third-party notices](THIRD_PARTY_NOTICES.md) for licenses.
 
 ## Audio-download scope
 

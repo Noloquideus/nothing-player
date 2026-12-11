@@ -4,6 +4,23 @@ Nothing Player's application code is licensed under the MIT License. The followi
 
 The embedded yt-dlp runtime makes the distributed application GPLv3-compatible. Source and license offers for the GPL components are documented below; the Nothing Glyph Matrix SDK remains a separate proprietary vendor component.
 
+## Audile SongRec fingerprint module
+
+- Upstream: <https://github.com/AudileTeam/Audile/tree/master/core/recognition/native/songrecfp>
+- Role: create local Shazam audio fingerprints for the default recognition source.
+- License: GPL-3.0-or-later. The copied source and full GPL text are in `app/src/main/rust/songrecfp`; the license is also packaged as `assets/SONGREC-GPL-3.0.txt`.
+- The prebuilt arm64 library in `app/src/main/jniLibs/arm64-v8a` can be regenerated with the Rust build step in `.github/workflows/release.yml`. This changes the licensing obligations for distributed APKs; the separate MIT license still covers Nothing Player's original source files.
+
+The module communicates with Shazam's remote matching service using an unofficial interface. This is a network dependency and its availability is not guaranteed by Audile or Nothing Player.
+
+## Chromaprint
+
+- Upstream: <https://github.com/acoustid/chromaprint>
+- Role: local fingerprints for the optional AcoustID source.
+- License: LGPL-2.1; source is in `app/src/main/cpp/vendor/chromaprint` and its license is packaged as `assets/CHROMAPRINT-LGPL-2.1.txt`.
+- Built as a separate shared library that can be replaced and relinked with the source and build scripts in this repository.
+- The bundled KissFFT dependency uses BSD-3-Clause; its license is packaged as `assets/KISSFFT-BSD-3-Clause.txt`.
+
 ## LAME 4.0
 
 - Project: LAME Ain't an MP3 Encoder
