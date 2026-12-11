@@ -170,9 +170,15 @@ class PlayerViewModel(
     fun next() = playback.next()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
     fun fetchLyricsIfMissing(track: Track?) {
-        if (track == null || _lyricsLoading.value) return
+        if (track == null) return
         val isKizaruOverride = LyricDownLyricsRepository.isKizaru99Problems(track.artist, track.title)
-        if (!isKizaruOverride && track.lyrics.isNotBlank()) return
+        val hasSavedLyrics = track.lyrics.isNotBlank() || track.lyricsLrc.isNotBlank()
+        if (!isKizaruOverride && hasSavedLyrics) {
+            _lyricsLoading.value = false
+            _lyricsError.value = null
+            return
+        }
+        if (_lyricsLoading.value) return
         scope.launch {
             _lyricsLoading.value = true
             _lyricsError.value = null

@@ -84,7 +84,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     var showGroqKeyDialog by remember { mutableStateOf(false) }
     var groqKeyDraft by remember { mutableStateOf("") }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
-    LaunchedEffect(track?.uri, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
+    LaunchedEffect(track?.uri, track?.lyrics, track?.lyricsLrc, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { if (openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 22.dp, vertical = 18.dp)) {
