@@ -17,6 +17,22 @@ enum class LyricsSource(
     MUSIXMATCH("Musixmatch", "Лицензированные тексты для огромного каталога, часто с синхронизацией по словам", "Tt"),
 }
 
+enum class LrcGenerationMethod(val title: String, val subtitle: String) {
+    GROQ("Groq", "Облако · ваш API key · точные сегменты"),
+    WHISPER_CPP("Whisper.cpp", "Офлайн · модель хранится на телефоне"),
+}
+
+class LrcGenerationSettings(context: Context) {
+    private val preferences = context.getSharedPreferences("lrc_generation", Context.MODE_PRIVATE)
+
+    fun selected(): LrcGenerationMethod = preferences.getString(KEY_METHOD, LrcGenerationMethod.GROQ.name)
+        ?.let { runCatching { LrcGenerationMethod.valueOf(it) }.getOrNull() } ?: LrcGenerationMethod.GROQ
+
+    fun select(method: LrcGenerationMethod) { preferences.edit().putString(KEY_METHOD, method.name).apply() }
+
+    private companion object { const val KEY_METHOD = "method" }
+}
+
 class LyricsSourceSettings(context: Context) {
     private val preferences = context.getSharedPreferences("lyrics_sources", Context.MODE_PRIVATE)
 

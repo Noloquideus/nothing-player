@@ -7,6 +7,8 @@ import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
 import dev.noloquideus.nothingplayer.lyrics.LyricsGenerationCoordinator
+import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
+import dev.noloquideus.nothingplayer.lyrics.LrcGenerationSettings
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -30,6 +32,7 @@ class PlayerViewModel(
     private val lyricsSourceSettings = LyricsSourceSettings(context)
     private val apiKeyStore = ApiKeyStore(context)
     private val lyricsGeneration = LyricsGenerationCoordinator(context)
+    private val lrcGenerationSettings = LrcGenerationSettings(context)
     private val _lyricsSource = MutableStateFlow(lyricsSourceSettings.selected())
     val lyricsSource = _lyricsSource.asStateFlow()
     private val _lyricsSourceOrder = MutableStateFlow(lyricsSourceSettings.order())
@@ -40,6 +43,8 @@ class PlayerViewModel(
     val lyricsError = _lyricsError.asStateFlow()
     private val _groqKeyConfigured = MutableStateFlow(apiKeyStore.get(ApiKeyStore.Provider.GROQ).isNullOrBlank().not())
     val groqKeyConfigured = _groqKeyConfigured.asStateFlow()
+    private val _lrcGenerationMethod = MutableStateFlow(lrcGenerationSettings.selected())
+    val lrcGenerationMethod = _lrcGenerationMethod.asStateFlow()
     val playbackState = playback.state
     val currentTrack: StateFlow<Track?> = combine(trackRepository.tracks, playback.state) { tracks, state ->
         tracks.firstOrNull { it.uri == state.currentMediaId }
@@ -58,8 +63,16 @@ class PlayerViewModel(
         apiKeyStore.clear(ApiKeyStore.Provider.GROQ)
         _groqKeyConfigured.value = false
     }
-    fun generateLyrics(track: Track?) {
+    fun selectLrcGenerationMethod(method: LrcGenerationMethod) {
+        lrcGenerationSettings.select(method)
+        _lrcGenerationMethod.value = method
+    }
+    fun generateLyrics(track: Track?, method: LrcGenerationMethod = _lrcGenerationMethod.value) {
         if (track == null) return
+        if (method == LrcGenerationMethod.WHISPER_CPP) {
+            _lyricsError.value = "Whisper.cpp выбрано, но офлайн-модель ещё не установлена на телефоне"
+            return
+        }
         if (!_groqKeyConfigured.value) {
             _lyricsError.value = "Add your Groq API key to generate synced lyrics"
             return

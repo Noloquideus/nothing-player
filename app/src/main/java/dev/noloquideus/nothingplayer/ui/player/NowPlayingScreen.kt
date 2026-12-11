@@ -37,6 +37,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
+import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
@@ -67,6 +68,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     val groqKeyConfigured by viewModel.groqKeyConfigured.collectAsStateWithLifecycle()
+    val lrcGenerationMethod by viewModel.lrcGenerationMethod.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsSourceOrder by viewModel.lyricsSourceOrder.collectAsStateWithLifecycle()
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
@@ -85,7 +87,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, { syncedLyrics = it }, { showLyricsSources = true }, onEditTrack, { if (groqKeyConfigured) viewModel.generateLyrics(track) else showGroqKeyDialog = true }, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, { syncedLyrics = it }, { showLyricsSources = true }, { viewModel.selectLrcGenerationMethod(it) }, onEditTrack, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -114,7 +116,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.saveGroqApiKey(groqKeyDraft); showGroqKeyDialog = false; viewModel.generateLyrics(track) }) { Text("SAVE & GENERATE", color = NothingRed) }
+                TextButton(onClick = { viewModel.saveGroqApiKey(groqKeyDraft); showGroqKeyDialog = false; viewModel.generateLyrics(track, LrcGenerationMethod.GROQ) }) { Text("SAVE & GENERATE", color = NothingRed) }
             },
             dismissButton = { TextButton(onClick = { showGroqKeyDialog = false }) { Text("CANCEL") } },
         )
@@ -140,7 +142,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
     val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
@@ -149,6 +151,20 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
             Text("${track?.title ?: "Nothing playing"} · ${if (synced) "Synced" else "Plain text"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { onSourceChange(source) }) { Text("SOURCE: ${source.title.uppercase()}", color = NothingRed) }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LrcGenerationMethod.entries.forEach { method ->
+                Text(
+                    method.title,
+                    modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                        .background(if (generationMethod == method) NothingRed else NothingSurfaceHigh)
+                        .clickable { onGenerationMethodChange(method) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+        Text(generationMethod.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onGenerate, enabled = track != null && !loading) { Text(if (loading) "GENERATING…" else "GENERATE LRC") }
             track?.lyricsSource?.let { Text("$it", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) }
