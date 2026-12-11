@@ -22,7 +22,6 @@ class LibraryViewModel(
     private val downloads: DownloadCoordinator,
     private val scope: CoroutineScope,
 ) {
-    enum class SmartFilter { ALL, RECENTLY_PLAYED, MOST_PLAYED, FAVORITES, NEVER_PLAYED }
     private val query = MutableStateFlow("")
     val searchQuery = query.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
@@ -44,26 +43,14 @@ class LibraryViewModel(
     val artistSheetOpen = _artistSheetOpen.asStateFlow()
     private val _selectedArtistId = MutableStateFlow<Long?>(null)
     val selectedArtistId = _selectedArtistId.asStateFlow()
-    private val smartFilter = MutableStateFlow(SmartFilter.ALL)
-    val selectedSmartFilter = smartFilter.asStateFlow()
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val mostPlayed = repository.mostPlayed.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val neverPlayed = repository.neverPlayed.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val favorites = repository.favorites.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query, _selectedArtistId, smartFilter) { rows, search, artistId, filter ->
+    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query, _selectedArtistId) { rows, search, artistId ->
         val selectedName = artists.value.firstOrNull { it.id == artistId }?.name
-        val source = when (filter) {
-            SmartFilter.ALL -> rows
-            SmartFilter.MOST_PLAYED -> rows.sortedWith(compareByDescending<Track> { it.playCount }.thenByDescending { it.lastPlayedAt ?: 0L })
-            SmartFilter.FAVORITES -> rows.filter(Track::favorite)
-            SmartFilter.NEVER_PLAYED -> rows.filter { it.playCount == 0 }
-            SmartFilter.RECENTLY_PLAYED -> rows.sortedByDescending { it.lastPlayedAt ?: 0L }
-        }
-        source.filter {
+        rows.filter {
             (search.isBlank() || it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)) &&
                 (artistId == null || it.artistId == artistId || selectedName?.let { name -> it.artist.contains(name, ignoreCase = true) } == true)
         }
@@ -71,7 +58,6 @@ class LibraryViewModel(
     val playbackState = playback.state
 
     fun setSearchQuery(value: String) { query.value = value }
-    fun setSmartFilter(filter: SmartFilter) { smartFilter.value = filter }
     fun openArtists() { _artistSheetOpen.value = true }
     fun closeArtists() { _artistSheetOpen.value = false }
     fun selectArtist(id: Long?) { _selectedArtistId.value = id }

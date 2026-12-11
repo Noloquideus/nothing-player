@@ -91,7 +91,6 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
     val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
-    val selectedSmartFilter by viewModel.selectedSmartFilter.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -131,7 +130,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 )
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Songs", "Artists").forEachIndexed { index, label ->
                     val active = (selectedTab == "TRACKS") == (index == 0)
                     Text(label, modifier = Modifier.clip(RoundedCornerShape(20.dp))
@@ -142,23 +141,19 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         }.padding(horizontal = 16.dp, vertical = 9.dp),
                         color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LibraryViewModel.SmartFilter.entries.forEach { filter ->
-                    val label = when (filter) {
-                        LibraryViewModel.SmartFilter.ALL -> "All"
-                        LibraryViewModel.SmartFilter.RECENTLY_PLAYED -> "Recent"
-                        LibraryViewModel.SmartFilter.MOST_PLAYED -> "Top"
-                        LibraryViewModel.SmartFilter.FAVORITES -> "Favorites"
-                        LibraryViewModel.SmartFilter.NEVER_PLAYED -> "Unplayed"
-                    }
-                    Text(label, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (selectedSmartFilter == filter) NothingRed else NothingSurfaceHigh).clickable { viewModel.setSmartFilter(filter) }.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground)
+                IconButton(onClick = { searchOpen = !searchOpen }) {
+                    Icon(Icons.Default.Search, "Search", tint = if (searchOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Recently added  ↓", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("+ Add", modifier = Modifier.clickable(onClick = viewModel::openCreateSong).padding(6.dp), color = NothingRed, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                IconButton(
+                    onClick = viewModel::openCreateSong,
+                    modifier = Modifier.size(48.dp).background(NothingRed, CircleShape),
+                ) {
+                    Icon(Icons.Default.Add, "Add song", tint = MaterialTheme.colorScheme.onBackground)
+                }
             }
             if (allTracks.isEmpty()) {
                 EmptyLibrary(onImport = viewModel::openCreateSong)
@@ -201,7 +196,6 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                 Text("⌂\nHome", modifier = Modifier.clickable { searchOpen = false; viewModel.setSearchQuery("") }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                Text("⌕\nSearch", modifier = Modifier.clickable { searchOpen = true }.padding(8.dp), color = if (searchOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text("▤\nLibrary", modifier = Modifier.padding(8.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
                 Text("◉\nRadio", modifier = Modifier.clickable(onClick = onOpenRadio).padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text("◉\nStudio", modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp), style = MaterialTheme.typography.labelLarge)
