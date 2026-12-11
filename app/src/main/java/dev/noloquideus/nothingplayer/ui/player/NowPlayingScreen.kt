@@ -38,6 +38,8 @@ import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
+import dev.noloquideus.nothingplayer.lyrics.WhisperModel
+import dev.noloquideus.nothingplayer.lyrics.WhisperModelDownloadState
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
@@ -69,6 +71,9 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     val groqKeyConfigured by viewModel.groqKeyConfigured.collectAsStateWithLifecycle()
     val lrcGenerationMethod by viewModel.lrcGenerationMethod.collectAsStateWithLifecycle()
+    val whisperModel by viewModel.whisperModel.collectAsStateWithLifecycle()
+    val whisperModelInstalled by viewModel.whisperModelInstalled.collectAsStateWithLifecycle()
+    val whisperDownload by viewModel.whisperDownload.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsSourceOrder by viewModel.lyricsSourceOrder.collectAsStateWithLifecycle()
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
@@ -87,7 +92,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, { syncedLyrics = it }, { showLyricsSources = true }, { viewModel.selectLrcGenerationMethod(it) }, onEditTrack, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -142,7 +147,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, whisperModel: WhisperModel, whisperModelInstalled: Boolean, whisperDownload: WhisperModelDownloadState, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onWhisperModelChange: (WhisperModel) -> Unit, onDownloadWhisperModel: () -> Unit, onDeleteWhisperModel: () -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
     val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
@@ -165,8 +170,11 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
             }
         }
         Text(generationMethod.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (generationMethod == LrcGenerationMethod.WHISPER_CPP) {
+            WhisperModelCard(whisperModel, whisperModelInstalled, whisperDownload, onWhisperModelChange, onDownloadWhisperModel, onDeleteWhisperModel)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onGenerate, enabled = track != null && !loading) { Text(if (loading) "GENERATING…" else "GENERATE LRC") }
+            OutlinedButton(onClick = onGenerate, enabled = track != null && !loading && (generationMethod != LrcGenerationMethod.WHISPER_CPP || whisperModelInstalled)) { Text(if (loading) "GENERATING…" else "GENERATE LRC") }
             track?.lyricsSource?.let { Text("$it", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) }
         }
         if (lrcLines.isNotEmpty()) {
@@ -225,6 +233,54 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
             }
         }
     }
+}
+
+@Composable
+private fun WhisperModelCard(
+    model: WhisperModel,
+    installed: Boolean,
+    download: WhisperModelDownloadState,
+    onModelChange: (WhisperModel) -> Unit,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    NothingOutlineCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("OFFLINE MODEL", style = MaterialTheme.typography.labelLarge, color = NothingRed)
+                Text("Whisper.cpp", style = MaterialTheme.typography.titleMedium)
+            }
+            Text(if (installed) "READY" else "NOT INSTALLED", color = if (installed) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WhisperModel.entries.forEach { option ->
+                FilterChip(
+                    selected = option == model,
+                    onClick = { onModelChange(option) },
+                    label = { Text(option.title) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Text(model.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (download.running) {
+            LinearProgressIndicator(progress = { download.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = NothingRed)
+            Text("${download.progress}% · ${formatBytes(download.downloadedBytes)} / ${formatBytes(download.totalBytes.takeIf { it > 0 } ?: model.approximateBytes)}", style = MaterialTheme.typography.labelSmall)
+        }
+        download.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onDownload, enabled = !installed && !download.running, modifier = Modifier.weight(1f)) {
+                Text(if (download.running) "DOWNLOADING…" else "DOWNLOAD")
+            }
+            if (installed) OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) { Text("DELETE") }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "%.0f MB".format(bytes / (1024f * 1024f))
+    bytes >= 1024L -> "%.0f KB".format(bytes / 1024f)
+    else -> "$bytes B"
 }
 
 @Composable private fun AudioContent(speed: Float, pitch: Float, playback: PlaybackState, viewModel: PlayerViewModel, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {

@@ -86,6 +86,7 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.work:work-runtime-ktx:2.11.1")
+    implementation("dev.ffmpegkit-maintained:whisper-android:1.0.0")
 
     // GPLv3 yt-dlp wrapper with bundled Python runtime; FFmpeg is required for MP3 extraction.
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
