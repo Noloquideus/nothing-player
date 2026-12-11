@@ -114,7 +114,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                NothingDotTitle("LIBARY")
+                NothingDotTitle("LIBARY", compact = true)
                 TextButton(onClick = onOpenWrapped) { Text("WRAPPED", color = NothingRed) }
             }
             Text("${allTracks.size} songs · On this device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -129,7 +129,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Songs", "Artists").forEachIndexed { index, label ->
                     val active = (selectedTab == "TRACKS") == (index == 0)
