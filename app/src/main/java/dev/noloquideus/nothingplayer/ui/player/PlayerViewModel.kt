@@ -9,6 +9,10 @@ import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
 import dev.noloquideus.nothingplayer.lyrics.LyricsGenerationCoordinator
 import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
 import dev.noloquideus.nothingplayer.lyrics.LrcGenerationSettings
+import dev.noloquideus.nothingplayer.lyrics.WhisperModel
+import dev.noloquideus.nothingplayer.lyrics.WhisperModelCoordinator
+import dev.noloquideus.nothingplayer.lyrics.WhisperModelDownloadState
+import dev.noloquideus.nothingplayer.lyrics.WhisperModelStore
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 class PlayerViewModel(
     private val trackRepository: TrackRepository,
@@ -33,6 +38,8 @@ class PlayerViewModel(
     private val apiKeyStore = ApiKeyStore(context)
     private val lyricsGeneration = LyricsGenerationCoordinator(context)
     private val lrcGenerationSettings = LrcGenerationSettings(context)
+    private val whisperModelStore = WhisperModelStore(context)
+    private val whisperModelGeneration = WhisperModelCoordinator(context)
     private val _lyricsSource = MutableStateFlow(lyricsSourceSettings.selected())
     val lyricsSource = _lyricsSource.asStateFlow()
     private val _lyricsSourceOrder = MutableStateFlow(lyricsSourceSettings.order())
@@ -45,6 +52,13 @@ class PlayerViewModel(
     val groqKeyConfigured = _groqKeyConfigured.asStateFlow()
     private val _lrcGenerationMethod = MutableStateFlow(lrcGenerationSettings.selected())
     val lrcGenerationMethod = _lrcGenerationMethod.asStateFlow()
+    private val _whisperModel = MutableStateFlow(whisperModelStore.selected())
+    val whisperModel = _whisperModel.asStateFlow()
+    private val _whisperModelInstalled = MutableStateFlow(whisperModelStore.isInstalled(_whisperModel.value))
+    val whisperModelInstalled = _whisperModelInstalled.asStateFlow()
+    private val _whisperDownload = MutableStateFlow(WhisperModelDownloadState(_whisperModel.value))
+    val whisperDownload = _whisperDownload.asStateFlow()
+    private var whisperDownloadJob: Job? = null
     val playbackState = playback.state
     val currentTrack: StateFlow<Track?> = combine(trackRepository.tracks, playback.state) { tracks, state ->
         tracks.firstOrNull { it.uri == state.currentMediaId }
@@ -67,20 +81,66 @@ class PlayerViewModel(
         lrcGenerationSettings.select(method)
         _lrcGenerationMethod.value = method
     }
+    fun selectWhisperModel(model: WhisperModel) {
+        val previousModel = _whisperModel.value
+        if (previousModel != model && _whisperDownload.value.running) {
+            whisperModelGeneration.cancel(previousModel)
+            whisperDownloadJob?.cancel()
+        }
+        whisperModelStore.select(model)
+        _whisperModel.value = model
+        _whisperModelInstalled.value = whisperModelStore.isInstalled(model)
+        _whisperDownload.value = WhisperModelDownloadState(model)
+    }
+    fun downloadWhisperModel() {
+        val model = _whisperModel.value
+        if (whisperModelStore.isInstalled(model)) {
+            _whisperModelInstalled.value = true
+            _whisperDownload.value = WhisperModelDownloadState(model, progress = 100, downloadedBytes = whisperModelStore.installedBytes(model), totalBytes = whisperModelStore.installedBytes(model))
+            return
+        }
+        whisperDownloadJob?.cancel()
+        val id = whisperModelGeneration.enqueue(model)
+        whisperDownloadJob = scope.launch {
+            _whisperDownload.value = WhisperModelDownloadState(model, running = true)
+            whisperModelGeneration.observe(id).collect { info ->
+                val progress = WhisperModelCoordinator.progress(info)
+                if (progress != null && info != null) _whisperDownload.value = progress.copy(running = !info.state.isFinished)
+                if (info == null || !info.state.isFinished) return@collect
+                if (info.state == androidx.work.WorkInfo.State.SUCCEEDED) {
+                    _whisperModelInstalled.value = whisperModelStore.isInstalled(model)
+                    _whisperDownload.value = WhisperModelDownloadState(model, progress = 100, downloadedBytes = whisperModelStore.installedBytes(model), totalBytes = whisperModelStore.installedBytes(model))
+                } else {
+                    _whisperDownload.value = WhisperModelDownloadState(model, error = info.outputData.getString(dev.noloquideus.nothingplayer.lyrics.WhisperModelDownloadWorker.KEY_ERROR) ?: "Model download failed")
+                }
+                return@collect
+            }
+        }
+    }
+    fun deleteWhisperModel() {
+        val model = _whisperModel.value
+        whisperDownloadJob?.cancel()
+        whisperModelGeneration.cancel(model)
+        whisperModelStore.delete(model)
+        _whisperModelInstalled.value = false
+        _whisperDownload.value = WhisperModelDownloadState(model)
+    }
     fun generateLyrics(track: Track?, method: LrcGenerationMethod = _lrcGenerationMethod.value) {
         if (track == null) return
         if (method == LrcGenerationMethod.WHISPER_CPP) {
-            _lyricsError.value = "Whisper.cpp выбрано, но офлайн-модель ещё не установлена на телефоне"
-            return
+            if (!_whisperModelInstalled.value) {
+                _lyricsError.value = "Сначала скачайте модель Whisper.cpp ниже"
+                return
+            }
         }
-        if (!_groqKeyConfigured.value) {
+        if (method == LrcGenerationMethod.GROQ && !_groqKeyConfigured.value) {
             _lyricsError.value = "Add your Groq API key to generate synced lyrics"
             return
         }
         scope.launch {
             _lyricsLoading.value = true
             _lyricsError.value = null
-            val id = lyricsGeneration.enqueue(track.uri)
+            val id = lyricsGeneration.enqueue(track.uri, method, _whisperModel.value)
             lyricsGeneration.observe(id).collect { info ->
                 if (info == null || !info.state.isFinished) return@collect
                 if (info.state == androidx.work.WorkInfo.State.SUCCEEDED) {

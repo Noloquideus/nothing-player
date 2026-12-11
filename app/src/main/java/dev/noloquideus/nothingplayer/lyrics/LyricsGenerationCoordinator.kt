@@ -12,13 +12,23 @@ import java.util.UUID
 class LyricsGenerationCoordinator(context: Context) {
     private val workManager = WorkManager.getInstance(context.applicationContext)
 
-    fun enqueue(trackUri: String): UUID {
+    fun enqueue(trackUri: String, method: LrcGenerationMethod, model: WhisperModel): UUID {
         val request = OneTimeWorkRequestBuilder<GenerateLyricsWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInputData(workDataOf(GenerateLyricsWorker.KEY_URI to trackUri))
+            .setConstraints(
+                Constraints.Builder()
+                    .apply { if (method == LrcGenerationMethod.GROQ) setRequiredNetworkType(NetworkType.CONNECTED) }
+                    .build(),
+            )
+            .setInputData(
+                workDataOf(
+                    GenerateLyricsWorker.KEY_URI to trackUri,
+                    GenerateLyricsWorker.KEY_METHOD to method.name,
+                    GenerateLyricsWorker.KEY_MODEL to model.name,
+                ),
+            )
             .addTag(TAG)
             .build()
-        workManager.enqueueUniqueWork("generate-lyrics-${trackUri.hashCode()}", ExistingWorkPolicy.REPLACE, request)
+        workManager.enqueueUniqueWork("generate-lyrics-${trackUri.hashCode()}-${method.name}", ExistingWorkPolicy.REPLACE, request)
         return request.id
     }
 
