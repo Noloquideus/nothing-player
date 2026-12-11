@@ -192,15 +192,14 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             val current = allTracks.firstOrNull { it.uri == playback.currentMediaId }
             if (current != null) {
                 MiniPlayer(current, playback, onOpenPlayer, viewModel::togglePlayPause)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                Text("⌂\nHome", modifier = Modifier.clickable { searchOpen = false; viewModel.setSearchQuery("") }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                Text("▤\nLibrary", modifier = Modifier.padding(8.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
-                Text("◉\nRadio", modifier = Modifier.clickable(onClick = onOpenRadio).padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                Text("◉\nStudio", modifier = Modifier.clickable(onClick = onOpenGlyph).padding(8.dp), style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                Text("▤\nLibrary", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
+                Text("◉\nRadio", modifier = Modifier.clickable(onClick = onOpenRadio).padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                Text("◉\nStudio", modifier = Modifier.clickable(onClick = onOpenGlyph).padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(4.dp))
         }
     }
     editingTrack?.let { track ->
@@ -314,7 +313,7 @@ private fun TrackRow(
                     onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
                 )
             }
-            .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 0.dp, vertical = 8.dp),
+            .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 0.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackArtwork(track)
@@ -355,5 +354,5 @@ private fun TrackRow(
 
 @Composable
 private fun TrackArtwork(track: Track) {
-    ArtworkImage(track.artwork, "Album artwork", Modifier, 52.dp)
+    ArtworkImage(track.artwork, "Album artwork", Modifier, 46.dp)
 }
