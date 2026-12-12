@@ -11,6 +11,7 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class DownloadStage {
     IDLE,
@@ -48,11 +49,31 @@ class DownloadCoordinator(context: Context) {
 
     fun enqueue(url: String): UUID {
         val normalized = YoutubeUrl.parse(url).map(YoutubeUrl::canonical).getOrElse {
-            if (Mp3PartyProvider().supports(url)) url.trim() else throw it
+            if (PublicAudioPageProvider().supports(url)) url.trim() else throw it
         }
+        return enqueueWork(workDataOf(DownloadTrackWorker.KEY_URL to normalized))
+    }
+
+    fun enqueueResult(result: MusicSearchResult): UUID {
+        require(result.canImport) { "This source only supports browsing" }
+        val page = result.pageUrl.toHttpUrlOrNull() ?: throw DownloadFailure.InvalidUrl()
+        if (page.scheme != "https" || page.host != result.source.host) throw DownloadFailure.InvalidUrl()
+        val direct = result.audioUrl?.takeIf { PublicAudioPageProvider.trustedAudioUrl(result.source, it) }
+        if (direct == null && !PublicAudioPageProvider().supports(result.pageUrl)) throw DownloadFailure.InvalidUrl()
+        return enqueueWork(workDataOf(
+            DownloadTrackWorker.KEY_URL to result.pageUrl,
+            DownloadTrackWorker.KEY_SOURCE to result.source.name,
+            DownloadTrackWorker.KEY_DIRECT_AUDIO to direct.orEmpty(),
+            DownloadTrackWorker.KEY_TITLE_HINT to result.title,
+            DownloadTrackWorker.KEY_ARTIST_HINT to result.artist,
+            DownloadTrackWorker.KEY_ARTWORK_HINT to result.artworkUrl.orEmpty(),
+        ))
+    }
+
+    private fun enqueueWork(data: androidx.work.Data): UUID {
         val request = OneTimeWorkRequestBuilder<DownloadTrackWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInputData(workDataOf(DownloadTrackWorker.KEY_URL to normalized))
+            .setInputData(data)
             .addTag(TAG_DOWNLOAD)
             .build()
         workManager.enqueueUniqueWork(QUEUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)

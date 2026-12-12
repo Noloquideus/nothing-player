@@ -40,6 +40,7 @@ fun CreateSongSheet(
     onSaveMetadata: (MetadataResult) -> Unit,
     onPickMp3: () -> Unit,
     onYouTube: (String) -> Unit,
+    onOpenSources: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -51,7 +52,8 @@ fun CreateSongSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SourceCard("01", "From device", "Select an MP3 file", onPickMp3)
-            SourceCard("02", "From a link", "YouTube or MP3Party") { linkOpen = !linkOpen }
+            SourceCard("02", "Search music sites", "Search six music catalogs together", onOpenSources)
+            SourceCard("03", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = !linkOpen }
             if (linkOpen) {
                 OutlinedTextField(
                     value = url,

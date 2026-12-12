@@ -40,7 +40,9 @@ class DownloadTrackWorker(
         val rawUrl = inputData.getString(KEY_URL).orEmpty()
         val parsedVideoId = YoutubeUrl.parse(rawUrl).getOrNull()
         if (parsedVideoId == null) {
-            return if (Mp3PartyProvider().supports(rawUrl)) externalProviderWork(rawUrl) else failure(DownloadFailure.InvalidUrl())
+            return if (PublicAudioPageProvider().supports(rawUrl) || inputData.getString(KEY_DIRECT_AUDIO)?.isNotBlank() == true) {
+                externalProviderWork(rawUrl)
+            } else failure(DownloadFailure.InvalidUrl())
         }
         val videoId = parsedVideoId
         val normalizedUrl = YoutubeUrl.canonical(videoId)
@@ -102,7 +104,15 @@ class DownloadTrackWorker(
         var title = ""
         try {
             publish(DownloadStage.PREPARING, normalizedUrl = sourceUrl)
-            val providerTrack = Mp3PartyProvider().resolve(sourceUrl)
+            repository.findBySourceUrl(sourceUrl)?.takeIf { it.localFilePath?.let(::File)?.isFile == true }?.let {
+                return success(it.title, sourceUrl, "Already in your library")
+            }
+            val source = inputData.getString(KEY_SOURCE)?.let { runCatching { MusicSource.valueOf(it) }.getOrNull() }
+            val directAudio = inputData.getString(KEY_DIRECT_AUDIO)?.takeIf(String::isNotBlank)
+            val providerTrack = if (source != null && directAudio != null && PublicAudioPageProvider.trustedAudioUrl(source, directAudio)) {
+                ExternalAudioTrack(sourceUrl, directAudio, inputData.getString(KEY_TITLE_HINT).orEmpty(),
+                    inputData.getString(KEY_ARTIST_HINT).orEmpty(), inputData.getString(KEY_ARTWORK_HINT))
+            } else PublicAudioPageProvider().resolve(sourceUrl)
             title = providerTrack.title
             check(workingDir.mkdirs()) { "Could not create download directory" }
             val staged = File(workingDir, "source.mp3")
@@ -255,6 +265,11 @@ class DownloadTrackWorker(
 
     companion object {
         const val KEY_URL = "url"
+        const val KEY_SOURCE = "source"
+        const val KEY_DIRECT_AUDIO = "direct_audio"
+        const val KEY_TITLE_HINT = "title_hint"
+        const val KEY_ARTIST_HINT = "artist_hint"
+        const val KEY_ARTWORK_HINT = "artwork_hint"
         const val KEY_STAGE = "stage"
         const val KEY_PROGRESS = "progress"
         const val KEY_TITLE = "title"

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.DownloadStage
 import dev.noloquideus.nothingplayer.download.DownloadUiState
+import dev.noloquideus.nothingplayer.download.PublicAudioPageProvider
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,16 +73,15 @@ private fun DownloadForm(onStart: (String) -> Unit) {
         value.startsWith("https://www.youtube.com/", ignoreCase = true) ||
             value.startsWith("https://youtube.com/", ignoreCase = true) ||
             value.startsWith("https://youtu.be/", ignoreCase = true) ||
-            value.startsWith("https://mp3party.net/", ignoreCase = true) ||
-            value.startsWith("https://www.mp3party.net/", ignoreCase = true)
+            PublicAudioPageProvider().supports(value)
     }
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text("YouTube or MP3Party link") },
+        label = { Text("YouTube or supported music link") },
         placeholder = { Text("https://www.youtube.com/watch?v=…") },
         supportingText = {
-            if (url.isNotBlank() && !isValid) Text("Use a YouTube or public mp3party.net link")
+            if (url.isNotBlank() && !isValid) Text("Use YouTube, MP3Party, Muzofond or Hitmo track link")
         },
         isError = url.isNotBlank() && !isValid,
         singleLine = true,

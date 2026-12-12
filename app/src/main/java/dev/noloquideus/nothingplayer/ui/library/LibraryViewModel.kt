@@ -5,9 +5,14 @@ import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.data.MetadataResult
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.DownloadUiState
+import dev.noloquideus.nothingplayer.download.MusicSearchResult
+import dev.noloquideus.nothingplayer.download.MusicSource
+import dev.noloquideus.nothingplayer.download.MusicSourceSearchRepository
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +42,16 @@ class LibraryViewModel(
     val metadataResults = _metadataResults.asStateFlow()
     private val _metadataSearching = MutableStateFlow(false)
     val metadataSearching = _metadataSearching.asStateFlow()
+    private val sourceSearch = MusicSourceSearchRepository()
+    private val _sourceSearchOpen = MutableStateFlow(false)
+    val sourceSearchOpen = _sourceSearchOpen.asStateFlow()
+    private val _sourceResults = MutableStateFlow<List<MusicSearchResult>>(emptyList())
+    val sourceResults = _sourceResults.asStateFlow()
+    private val _sourceErrors = MutableStateFlow<Map<MusicSource, String>>(emptyMap())
+    val sourceErrors = _sourceErrors.asStateFlow()
+    private val _sourceSearching = MutableStateFlow(false)
+    val sourceSearching = _sourceSearching.asStateFlow()
+    private var sourceSearchJob: Job? = null
     private val _createSongOpen = MutableStateFlow(false)
     val createSongOpen = _createSongOpen.asStateFlow()
     private val _artistSheetOpen = MutableStateFlow(false)
@@ -87,6 +102,43 @@ class LibraryViewModel(
     }
     fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
     fun closeCreateSong() { _createSongOpen.value = false }
+    fun openSourceSearch() { _sourceSearchOpen.value = true }
+    fun closeSourceSearch() {
+        sourceSearchJob?.cancel()
+        sourceSearchJob = null
+        _sourceSearching.value = false
+        _sourceSearchOpen.value = false
+    }
+    fun searchMusicSources(value: String, sources: Set<MusicSource>) {
+        if (value.isBlank() || sources.isEmpty()) return
+        sourceSearchJob?.cancel()
+        sourceSearchJob = scope.launch {
+            _sourceSearching.value = true
+            _sourceResults.value = emptyList()
+            _sourceErrors.value = emptyMap()
+            try {
+                val outcome = sourceSearch.search(value.trim(), sources)
+                _sourceResults.value = outcome.results
+                _sourceErrors.value = outcome.errors
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _message.value = error.message ?: "Music search failed"
+            } finally {
+                if (sourceSearchJob == coroutineContext[Job]) _sourceSearching.value = false
+            }
+        }
+    }
+    fun importMusicResult(result: MusicSearchResult) {
+        runCatching { downloads.enqueueResult(result) }
+            .onSuccess {
+                dismissedDownload.value = null
+                _sourceSearchOpen.value = false
+                _createSongOpen.value = false
+                _downloadSheetOpen.value = true
+            }
+            .onFailure { _message.value = it.message ?: "Could not import this track" }
+    }
     fun closeMetadataSearch() { _metadataSearchOpen.value = false }
     fun searchMetadata(value: String) {
         if (value.isBlank()) return
@@ -182,7 +234,7 @@ class LibraryViewModel(
                 dismissedDownload.value = null
                 _downloadSheetOpen.value = true
             }
-            .onFailure { _message.value = it.message ?: "Paste a supported YouTube video link" }
+            .onFailure { _message.value = it.message ?: "Paste a supported music link" }
     }
     fun cancelDownload() { downloadState.value.id?.let(downloads::cancel) }
     fun retryDownload() {

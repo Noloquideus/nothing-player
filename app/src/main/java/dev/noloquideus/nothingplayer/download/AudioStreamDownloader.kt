@@ -24,7 +24,7 @@ class AudioStreamDownloader(
         .build(),
 ) {
     suspend fun downloadDirect(url: String, destination: File, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("User-Agent", "NothingPlayer/0.4 (Android)").build()
+        val request = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android; Nothing Player)").build()
         client.newCall(request).useCancellable { response ->
             if (!response.isSuccessful) throw DownloadFailure.Network(IOException("HTTP ${response.code}"))
             val body = response.body ?: throw DownloadFailure.Network()
@@ -154,7 +154,8 @@ class AudioStreamDownloader(
     }
 
     private fun isSafeThumbnail(url: HttpUrl) = url.scheme == "https" &&
-        (url.host == "i.ytimg.com" || url.host.endsWith(".ytimg.com") || url.host.endsWith(".ggpht.com"))
+        listOf("ytimg.com", "ggpht.com", "mp3party.net", "muzofond.fm", "hitmo.net", "tunemir.com")
+            .any { host -> url.host == host || url.host.endsWith(".$host") }
 
     private fun requiredSpace(downloadBytes: Long) = downloadBytes * 3 + MIN_FREE_BYTES
 

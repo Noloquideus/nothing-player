@@ -88,6 +88,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
     val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
     val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
+    val sourceSearchOpen by viewModel.sourceSearchOpen.collectAsStateWithLifecycle()
+    val sourceResults by viewModel.sourceResults.collectAsStateWithLifecycle()
+    val sourceErrors by viewModel.sourceErrors.collectAsStateWithLifecycle()
+    val sourceSearching by viewModel.sourceSearching.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
     val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
@@ -241,7 +245,18 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 viewModel.closeCreateSong()
                 viewModel.startDownload(url)
             },
+            onOpenSources = viewModel::openSourceSearch,
             onDismiss = viewModel::closeCreateSong,
+        )
+    }
+    if (sourceSearchOpen) {
+        MusicSourceSearchScreen(
+            results = sourceResults,
+            errors = sourceErrors,
+            searching = sourceSearching,
+            onSearch = viewModel::searchMusicSources,
+            onImport = viewModel::importMusicResult,
+            onDismiss = viewModel::closeSourceSearch,
         )
     }
     if (artistSheetOpen) {

@@ -35,4 +35,4 @@ data class Track(
     override fun hashCode(): Int = 31 * uri.hashCode() + title.hashCode()
 }
 
-enum class TrackSource { DEVICE, YOUTUBE }
+enum class TrackSource { DEVICE, YOUTUBE, ONLINE }
