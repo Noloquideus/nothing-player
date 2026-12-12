@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.data.MetadataResult
+import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -40,20 +41,37 @@ fun CreateSongSheet(
     onSaveMetadata: (MetadataResult) -> Unit,
     onPickMp3: () -> Unit,
     onYouTube: (String) -> Unit,
-    onOpenSources: () -> Unit,
+    onOpenSources: (Set<MusicSource>, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var linkOpen by remember { mutableStateOf(false) }
+    var audioQuery by remember { mutableStateOf("") }
+    var selectedSources by remember { mutableStateOf(MusicSource.entries.toSet()) }
     FullScreenOverlay("ADD MUSIC", "Choose where your audio comes from", onDismiss) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SourceCard("01", "From device", "Select an MP3 file", onPickMp3)
-            SourceCard("02", "Search music sites", "Search six music catalogs together", onOpenSources)
-            SourceCard("03", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = !linkOpen }
+            Text("SEARCH MUSIC SOURCES", style = MaterialTheme.typography.titleMedium)
+            Text("Choose one or several catalogs, then pick the file to add.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            MusicSourcePicker(selectedSources, onChange = { selectedSources = it })
+            OutlinedTextField(
+                value = audioQuery,
+                onValueChange = { audioQuery = it },
+                label = { Text("Song or artist") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = { onOpenSources(selectedSources, audioQuery.trim()) },
+                enabled = selectedSources.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("CHOOSE AUDIO FILE") }
+            SourceCard("02", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = !linkOpen }
             if (linkOpen) {
                 OutlinedTextField(
                     value = url,
