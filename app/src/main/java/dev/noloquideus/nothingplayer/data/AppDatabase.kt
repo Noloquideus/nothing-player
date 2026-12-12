@@ -9,12 +9,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.noloquideus.nothingplayer.dna.AudioDnaDao
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class], version = 8, exportSchema = false)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, TrackAudioVariant::class], version = 9, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
     abstract fun trackArtistDao(): TrackArtistDao
     abstract fun audioDnaDao(): AudioDnaDao
+    abstract fun trackAudioVariantDao(): TrackAudioVariantDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -24,7 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -79,6 +80,13 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS audio_dna (trackUri TEXT NOT NULL PRIMARY KEY, sourceHash TEXT NOT NULL, analyzedAt INTEGER NOT NULL, bpm INTEGER NOT NULL, musicalKey TEXT NOT NULL, energy INTEGER NOT NULL, bass INTEGER NOT NULL, brightness INTEGER NOT NULL, warmth INTEGER NOT NULL, dynamic INTEGER NOT NULL, rhythmic INTEGER NOT NULL, atmospheric INTEGER NOT NULL, loudnessDbfs REAL NOT NULL, mood TEXT NOT NULL, waveform TEXT NOT NULL)")
+            }
+        }
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN activeAudioVariantId INTEGER")
+                db.execSQL("CREATE TABLE IF NOT EXISTS track_audio_variants (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, trackUri TEXT NOT NULL, label TEXT NOT NULL, sourceType TEXT NOT NULL, sourceUrl TEXT, localFilePath TEXT, durationMs INTEGER NOT NULL, audioHash TEXT, addedAt INTEGER NOT NULL, FOREIGN KEY(trackUri) REFERENCES tracks(uri) ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_track_audio_variants_trackUri ON track_audio_variants(trackUri)")
             }
         }
     }

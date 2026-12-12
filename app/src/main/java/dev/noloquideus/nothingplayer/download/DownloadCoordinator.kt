@@ -30,6 +30,7 @@ data class DownloadUiState(
     val progress: Int? = null,
     val title: String = "",
     val normalizedUrl: String = "",
+    val replacementTrackUri: String? = null,
     val message: String = "",
 ) {
     val isActive: Boolean get() = stage in ACTIVE_STAGES
@@ -54,7 +55,7 @@ class DownloadCoordinator(context: Context) {
         return enqueueWork(workDataOf(DownloadTrackWorker.KEY_URL to normalized))
     }
 
-    fun enqueueResult(result: MusicSearchResult): UUID {
+    fun enqueueResult(result: MusicSearchResult, replacementTrackUri: String? = null): UUID {
         require(result.canImport) { "This source only supports browsing" }
         val page = result.pageUrl.toHttpUrlOrNull() ?: throw DownloadFailure.InvalidUrl()
         if (page.scheme != "https" || page.host != result.source.host) throw DownloadFailure.InvalidUrl()
@@ -67,6 +68,7 @@ class DownloadCoordinator(context: Context) {
             DownloadTrackWorker.KEY_TITLE_HINT to result.title,
             DownloadTrackWorker.KEY_ARTIST_HINT to result.artist,
             DownloadTrackWorker.KEY_ARTWORK_HINT to result.artworkUrl.orEmpty(),
+            DownloadTrackWorker.KEY_REPLACE_TRACK_URI to replacementTrackUri.orEmpty(),
         ))
     }
 
@@ -107,6 +109,7 @@ class DownloadCoordinator(context: Context) {
             progress = values.getInt(DownloadTrackWorker.KEY_PROGRESS, -1).takeIf { it >= 0 },
             title = values.getString(DownloadTrackWorker.KEY_TITLE).orEmpty(),
             normalizedUrl = values.getString(DownloadTrackWorker.KEY_NORMALIZED_URL).orEmpty(),
+            replacementTrackUri = values.getString(DownloadTrackWorker.KEY_REPLACE_TRACK_URI)?.takeIf(String::isNotBlank),
             message = values.getString(DownloadTrackWorker.KEY_MESSAGE).orEmpty(),
         )
     }

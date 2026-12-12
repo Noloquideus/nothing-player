@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
@@ -63,8 +64,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun TrackEditorSheet(
     track: Track,
+    audioVariants: List<TrackAudioVariant>,
     onDismiss: () -> Unit,
     onReplaceAudio: (Uri) -> Unit,
+    onSelectAudioVariant: (Long) -> Unit,
+    onChooseOnlineAudio: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
     onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
@@ -116,10 +120,33 @@ fun TrackEditorSheet(
                         Text("CHANGE COVER")
                     }
                     TextButton(onClick = { audioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) }) {
-                        Text(if (track.isAvailable) "REPLACE AUDIO" else "ATTACH AUDIO")
+                        Text(if (track.isAvailable) "ADD LOCAL AUDIO" else "ATTACH AUDIO")
                     }
                 }
             }
+            Text("AUDIO FILES", style = MaterialTheme.typography.titleMedium)
+            if (audioVariants.isEmpty()) {
+                Text(if (track.isAvailable) "Current file · ${track.sourceUrl ?: "On this device"}" else "No audio file attached",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else audioVariants.forEach { variant ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text(variant.label, style = MaterialTheme.typography.bodyMedium)
+                        Text(variant.sourceUrl?.takeUnless { it.startsWith("local:") } ?: "On this device", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    if (variant.id == track.activeAudioVariantId) {
+                        Text("PLAYING", color = MaterialTheme.colorScheme.primary)
+                    } else {
+                        TextButton(onClick = { onSelectAudioVariant(variant.id) }) { Text("USE") }
+                    }
+                }
+            }
+            TextButton(
+                onClick = { onChooseOnlineAudio(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, null) },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("FIND ANOTHER AUDIO FILE") }
             Text("METADATA", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(

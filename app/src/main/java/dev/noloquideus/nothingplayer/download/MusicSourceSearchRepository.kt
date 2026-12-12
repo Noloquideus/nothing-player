@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.download
 
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -11,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import dev.noloquideus.nothingplayer.data.ArtistNameParser
 
 enum class MusicSource(val label: String, val host: String) {
     MUZOFOND("Muzofond", "muzofond.fm"),
@@ -50,6 +52,41 @@ data class MusicSearchOutcome(
     val results: List<MusicSearchResult>,
     val errors: Map<MusicSource, String>,
 )
+
+data class MusicSearchGroup(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val options: List<MusicSearchResult>,
+)
+
+fun groupMusicResults(results: List<MusicSearchResult>): List<MusicSearchGroup> {
+    val grouped = linkedMapOf<String, MutableList<MusicSearchResult>>()
+    results.forEach { result ->
+        // A browse-only catalog entry is a navigation action, not a recording.
+        val key = if (result.browseOnly) "browse:${result.source.name}"
+        else musicIdentity(result.title, result.artist) ?: "${result.source.name}:${result.pageUrl}"
+        grouped.getOrPut(key) { mutableListOf() }.add(result)
+    }
+    return grouped.map { (key, options) ->
+        val representative = options.first()
+        MusicSearchGroup(key, representative.title, representative.artist, options)
+    }
+}
+
+fun musicIdentity(title: String, artist: String): String? {
+    val cleanTitle = normalizedMusicName(title)
+    val cleanArtist = normalizedMusicName(artist)
+    if (cleanTitle.isBlank() || cleanArtist.isBlank() || cleanArtist in setOf("unknown artist", "неизвестный исполнитель")) return null
+    val artists = ArtistNameParser.split(artist).map(::normalizedMusicName).sorted().joinToString("+")
+    return "$cleanTitle|$artists"
+}
+
+private fun normalizedMusicName(value: String): String = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFKC)
+    .replace('ё', 'е')
+    .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+    .trim()
+    .replace(Regex("\\s+"), " ")
 
 class MusicSourceSearchRepository(
     private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(14, TimeUnit.SECONDS).build(),

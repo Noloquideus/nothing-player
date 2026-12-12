@@ -57,7 +57,7 @@ fun DownloadTrackSheet(
                 state.isActive -> ActiveDownload(state, onCancel)
                 state.stage == DownloadStage.COMPLETE -> ResultDownload(state, success = true, onRetry = null)
                 state.stage == DownloadStage.FAILED || state.stage == DownloadStage.CANCELLED -> {
-                    ResultDownload(state, success = false, onRetry = onRetry)
+                    ResultDownload(state, success = false, onRetry = onRetry.takeIf { state.replacementTrackUri == null })
                 }
                 else -> DownloadForm(onStart)
             }
@@ -130,6 +130,7 @@ private fun ResultDownload(state: DownloadUiState, success: Boolean, onRetry: ((
     )
     if (state.title.isNotBlank()) Text(state.title)
     if (state.message.isNotBlank()) Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!success && state.replacementTrackUri != null) Text("Open the song editor to choose this source again.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (onRetry != null && state.normalizedUrl.isNotBlank()) {
         Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("TRY AGAIN") }
     }

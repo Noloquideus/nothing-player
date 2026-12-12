@@ -101,11 +101,18 @@ class DownloadTrackWorker(
 
     private suspend fun externalProviderWork(sourceUrl: String): Result {
         val workingDir = File(applicationContext.filesDir, "download-staging/$id")
+        val replacementUri = inputData.getString(KEY_REPLACE_TRACK_URI)?.takeIf(String::isNotBlank)
         var title = ""
         try {
             publish(DownloadStage.PREPARING, normalizedUrl = sourceUrl)
-            repository.findBySourceUrl(sourceUrl)?.takeIf { it.localFilePath?.let(::File)?.isFile == true }?.let {
-                return success(it.title, sourceUrl, "Already in your library")
+            if (replacementUri != null) {
+                if (repository.activateDownloadedSource(replacementUri, sourceUrl)) {
+                    return success("Audio source selected", sourceUrl, "Using the saved audio file")
+                }
+            } else {
+                repository.findBySourceUrl(sourceUrl)?.takeIf { it.localFilePath?.let(::File)?.isFile == true }?.let {
+                    return success(it.title, sourceUrl, "Already in your library")
+                }
             }
             val source = inputData.getString(KEY_SOURCE)?.let { runCatching { MusicSource.valueOf(it) }.getOrNull() }
             val directAudio = inputData.getString(KEY_DIRECT_AUDIO)?.takeIf(String::isNotBlank)
@@ -119,12 +126,24 @@ class DownloadTrackWorker(
             publish(DownloadStage.DOWNLOADING, 0, title, sourceUrl)
             downloader.downloadDirect(providerTrack.audioUrl, staged) { progress -> reportProgress(DownloadStage.DOWNLOADING, progress, title, sourceUrl) }
             validateMp3(staged)
-            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(providerTrack.thumbnailUrl?.toHttpUrlOrNull()))
-            val target = File(applicationContext.filesDir, "music/${hashSource(sourceUrl)}.mp3").apply { parentFile?.mkdirs() }
+            val artwork = if (replacementUri == null) repository.normalizeArtwork(downloader.downloadArtwork(providerTrack.thumbnailUrl?.toHttpUrlOrNull())) else null
+            val target = File(applicationContext.filesDir, "music/${hashSource(if (replacementUri == null) sourceUrl else "$replacementUri:$id")}.mp3").apply { parentFile?.mkdirs() }
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = sourceUrl)
             moveAtomically(staged, target)
-            importAtomically(target, sourceUrl, providerTrack.title, providerTrack.artist, artwork)
-            return success(title, sourceUrl, "Saved to your library")
+            if (replacementUri == null) {
+                importAtomically(target, sourceUrl, providerTrack.title, providerTrack.artist, artwork)
+                return success(title, sourceUrl, "Saved to your library")
+            }
+            try {
+                val added = repository.addDownloadedAudioVariant(replacementUri, sourceUrl, providerTrack.title.ifBlank { "Online audio" } + " · " + (source?.label ?: "Online"), target)
+                if (!added) target.delete()
+            } catch (error: Exception) {
+                target.delete()
+                throw error
+            }
+            return success(title, sourceUrl, "Audio version saved; older files remain available")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: DownloadFailure) {
             return failure(failure, title, sourceUrl)
         } catch (error: Exception) {
@@ -261,6 +280,7 @@ class DownloadTrackWorker(
         KEY_TITLE to title,
         KEY_NORMALIZED_URL to normalizedUrl,
         KEY_MESSAGE to message,
+        KEY_REPLACE_TRACK_URI to inputData.getString(KEY_REPLACE_TRACK_URI).orEmpty(),
     )
 
     companion object {
@@ -270,6 +290,7 @@ class DownloadTrackWorker(
         const val KEY_TITLE_HINT = "title_hint"
         const val KEY_ARTIST_HINT = "artist_hint"
         const val KEY_ARTWORK_HINT = "artwork_hint"
+        const val KEY_REPLACE_TRACK_URI = "replace_track_uri"
         const val KEY_STAGE = "stage"
         const val KEY_PROGRESS = "progress"
         const val KEY_TITLE = "title"

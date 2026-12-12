@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import androidx.room.withTransaction
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackSource
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
@@ -22,6 +23,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class TrackRepository(
     private val context: Context,
@@ -29,6 +32,7 @@ class TrackRepository(
 ) {
     private val artistDao = AppDatabase.get(context).artistDao()
     private val trackArtistDao = AppDatabase.get(context).trackArtistDao()
+    private val variantDao = AppDatabase.get(context).trackAudioVariantDao()
     private val artworkLookup = ArtworkLookup()
     private val lyricsLookup = GeniusLyricsRepository()
     private val lyricDownLookup = LyricDownLyricsRepository()
@@ -38,6 +42,7 @@ class TrackRepository(
     val mostPlayed: Flow<List<Track>> = dao.observeMostPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val neverPlayed: Flow<List<Track>> = dao.observeNeverPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val favorites: Flow<List<Track>> = dao.observeFavorites().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    fun audioVariants(trackUri: String): Flow<List<TrackAudioVariant>> = variantDao.observeForTrack(trackUri)
 
     suspend fun recordPlayStart(uri: String) = withContext(Dispatchers.IO) { dao.recordPlayStart(uri, System.currentTimeMillis()) }
     suspend fun recordPlayedMillis(uri: String, deltaMs: Long) = withContext(Dispatchers.IO) { if (deltaMs in 1..5_000) dao.recordPlayedMillis(uri, deltaMs) }
@@ -179,7 +184,7 @@ class TrackRepository(
 
     suspend fun refreshAvailability() = withContext(Dispatchers.IO) {
         dao.getAll().forEach { row ->
-            val available = runCatching {
+            val available = row.localFilePath?.let { File(it).isFile } ?: runCatching {
                 context.contentResolver.openFileDescriptor(Uri.parse(row.uri), "r")?.use { true } ?: false
             }.getOrDefault(false)
             if (available != row.isAvailable) dao.setAvailable(row.uri, available)
@@ -188,17 +193,115 @@ class TrackRepository(
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
         val row = dao.getByUri(uri) ?: return@withContext
+        val variants = variantDao.getForTrack(uri)
         dao.deleteByUri(uri)
         AppDatabase.get(context).audioDnaDao().delete(uri)
-        if (row.sourceType == TrackSource.YOUTUBE.name || row.sourceType == TrackSource.ONLINE.name) {
-            row.localFilePath?.let { path -> runCatching { File(path).delete() } }
-        } else {
+        (variants.mapNotNull { it.localFilePath } + listOfNotNull(row.localFilePath)).distinct().forEach { path ->
+            if (File(path).startsWith(File(context.filesDir, "music"))) runCatching { File(path).delete() }
+        }
+        if (uri.startsWith("content:")) {
             runCatching {
                 context.contentResolver.releasePersistableUriPermission(
                     Uri.parse(uri),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
+        }
+    }
+
+    suspend fun activateAudioVariant(trackUri: String, variantId: Long): Track? = withContext(Dispatchers.IO) {
+        val variant = variantDao.getById(trackUri, variantId) ?: return@withContext null
+        val available = variant.localFilePath?.let { File(it).isFile } ?: runCatching {
+            context.contentResolver.openFileDescriptor(Uri.parse(trackUri), "r")?.use { true } ?: false
+        }.getOrDefault(false)
+        if (!available) return@withContext null
+        val database = AppDatabase.get(context)
+        database.withTransaction {
+            dao.setActiveAudioVariant(trackUri, variant.id, variant.sourceType, variant.sourceUrl,
+                variant.localFilePath, variant.durationMs, variant.audioHash, true)
+            database.audioDnaDao().delete(trackUri)
+        }
+        dao.getByUri(trackUri)?.asExternalModel()
+    }
+
+    suspend fun activateDownloadedSource(trackUri: String, sourceUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val current = dao.getByUri(trackUri) ?: return@withContext false
+        if (current.sourceUrl == sourceUrl && current.isAvailable && current.localFilePath?.let { File(it).isFile } == true) return@withContext true
+        val variant = variantDao.getBySource(trackUri, sourceUrl) ?: return@withContext false
+        activateAudioVariant(trackUri, variant.id) != null
+    }
+
+    suspend fun addLocalAudioVariant(trackUri: String, audioUri: Uri): Track? = withContext(Dispatchers.IO) {
+        if (dao.getByUri(trackUri) == null) return@withContext null
+        val extension = DocumentFile.fromSingleUri(context, audioUri)?.name?.substringAfterLast('.', "")?.lowercase()
+            ?.takeIf { it in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") } ?: "mp3"
+        val target = File(context.filesDir, "music/${UUID.randomUUID()}.$extension").apply { parentFile?.mkdirs() }
+        try {
+            context.contentResolver.openInputStream(audioUri)?.use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var written = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        written += count
+                        if (written > 512L * 1024 * 1024) error("Audio file is too large")
+                        output.write(buffer, 0, count)
+                    }
+                }
+            } ?: error("Could not read the selected audio file")
+            val hash = hashFile(target) ?: error("Could not read the copied audio file")
+            val added = addDownloadedAudioVariant(trackUri, "local:$hash", "Local file", target, TrackSource.DEVICE, hash)
+            if (!added) target.delete()
+            dao.getByUri(trackUri)?.asExternalModel()
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+    }
+
+    suspend fun addDownloadedAudioVariant(trackUri: String, sourceUrl: String, label: String, file: File, sourceType: TrackSource = TrackSource.ONLINE, precomputedHash: String? = null): Boolean = withContext(Dispatchers.IO) {
+        val metadata = readMetadata(Uri.fromFile(file))
+        val hash = precomputedHash ?: hashFile(file)
+        val database = AppDatabase.get(context)
+        database.withTransaction {
+            val current = dao.getByUri(trackUri) ?: error("Song was removed during download")
+            if (variantDao.getForTrack(trackUri).isEmpty() && current.isAvailable) {
+                variantDao.insert(TrackAudioVariant(
+                    trackUri = trackUri,
+                    label = current.sourceUrl?.toHttpUrlOrNull()?.host ?: if (current.sourceType == TrackSource.DEVICE.name) "Device file" else "Original file",
+                    sourceType = current.sourceType,
+                    sourceUrl = current.sourceUrl,
+                    localFilePath = current.localFilePath,
+                    durationMs = current.durationMs,
+                    audioHash = current.audioHash,
+                    addedAt = current.importedAt,
+                ))
+            }
+            val existing = variantDao.getBySource(trackUri, sourceUrl)
+            if (existing != null && existing.localFilePath?.let { File(it).isFile } == true) {
+                dao.setActiveAudioVariant(trackUri, existing.id, existing.sourceType, existing.sourceUrl,
+                    existing.localFilePath, existing.durationMs, existing.audioHash, true)
+                database.audioDnaDao().delete(trackUri)
+                return@withTransaction false
+            }
+            val id = if (existing != null) {
+                variantDao.updateFile(existing.id, file.absolutePath, metadata.durationMs, hash, System.currentTimeMillis())
+                existing.id
+            } else variantDao.insert(TrackAudioVariant(
+                trackUri = trackUri,
+                label = label,
+                sourceType = sourceType.name,
+                sourceUrl = sourceUrl,
+                localFilePath = file.absolutePath,
+                durationMs = metadata.durationMs,
+                audioHash = hash,
+                addedAt = System.currentTimeMillis(),
+            ))
+            dao.setActiveAudioVariant(trackUri, id, sourceType.name, sourceUrl,
+                file.absolutePath, metadata.durationMs, hash, true)
+            database.audioDnaDao().delete(trackUri)
+            true
         }
     }
 

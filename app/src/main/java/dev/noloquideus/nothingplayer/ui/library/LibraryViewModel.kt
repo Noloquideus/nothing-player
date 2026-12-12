@@ -2,12 +2,14 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.data.MetadataResult
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.download.MusicSearchResult
 import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.download.MusicSourceSearchRepository
+import dev.noloquideus.nothingplayer.download.musicIdentity
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,9 @@ class LibraryViewModel(
     val message = _message.asStateFlow()
     private val _editingTrack = MutableStateFlow<Track?>(null)
     val editingTrack = _editingTrack.asStateFlow()
+    private val _audioVariants = MutableStateFlow<List<TrackAudioVariant>>(emptyList())
+    val audioVariants = _audioVariants.asStateFlow()
+    private var audioVariantsJob: Job? = null
     private val dismissedDownload = MutableStateFlow<java.util.UUID?>(null)
     private val _downloadSheetOpen = MutableStateFlow(false)
     val downloadSheetOpen = _downloadSheetOpen.asStateFlow()
@@ -45,6 +50,12 @@ class LibraryViewModel(
     private val sourceSearch = MusicSourceSearchRepository()
     private val _sourceSearchOpen = MutableStateFlow(false)
     val sourceSearchOpen = _sourceSearchOpen.asStateFlow()
+    private val _sourceTargetTrackUri = MutableStateFlow<String?>(null)
+    val sourceTargetTrackUri = _sourceTargetTrackUri.asStateFlow()
+    private val _sourceInitialQuery = MutableStateFlow("")
+    val sourceInitialQuery = _sourceInitialQuery.asStateFlow()
+    private val _sourceCurrentUrl = MutableStateFlow<String?>(null)
+    val sourceCurrentUrl = _sourceCurrentUrl.asStateFlow()
     private val _sourceResults = MutableStateFlow<List<MusicSearchResult>>(emptyList())
     val sourceResults = _sourceResults.asStateFlow()
     private val _sourceErrors = MutableStateFlow<Map<MusicSource, String>>(emptyMap())
@@ -102,7 +113,22 @@ class LibraryViewModel(
     }
     fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
     fun closeCreateSong() { _createSongOpen.value = false }
-    fun openSourceSearch() { _sourceSearchOpen.value = true }
+    fun openSourceSearch() {
+        _sourceTargetTrackUri.value = null
+        _sourceInitialQuery.value = ""
+        _sourceCurrentUrl.value = null
+        _sourceResults.value = emptyList()
+        _sourceErrors.value = emptyMap()
+        _sourceSearchOpen.value = true
+    }
+    private fun openSourceSearchForTrack(track: Track, title: String, artist: String) {
+        _sourceTargetTrackUri.value = track.uri
+        _sourceInitialQuery.value = "$artist $title".trim()
+        _sourceCurrentUrl.value = track.sourceUrl.takeIf { track.isAvailable }
+        _sourceResults.value = emptyList()
+        _sourceErrors.value = emptyMap()
+        _sourceSearchOpen.value = true
+    }
     fun closeSourceSearch() {
         sourceSearchJob?.cancel()
         sourceSearchJob = null
@@ -130,11 +156,14 @@ class LibraryViewModel(
         }
     }
     fun importMusicResult(result: MusicSearchResult) {
-        runCatching { downloads.enqueueResult(result) }
+        val identity = musicIdentity(result.title, result.artist)
+        val matchingUri = identity?.let { key -> allTracks.value.firstOrNull { musicIdentity(it.title, it.artist) == key }?.uri }
+        runCatching { downloads.enqueueResult(result, _sourceTargetTrackUri.value ?: matchingUri) }
             .onSuccess {
                 dismissedDownload.value = null
                 _sourceSearchOpen.value = false
                 _createSongOpen.value = false
+                cancelEdit()
                 _downloadSheetOpen.value = true
             }
             .onFailure { _message.value = it.message ?: "Could not import this track" }
@@ -197,10 +226,51 @@ class LibraryViewModel(
             if (attached != null) _message.value = "MP3 attached to ${attached.title}"
         }
     }
+    fun addLocalAudioVariant(track: Track, uri: Uri) {
+        scope.launch {
+            runCatching { repository.addLocalAudioVariant(track.uri, uri) }
+                .onSuccess { updated ->
+                    if (updated != null) {
+                        if (_editingTrack.value?.uri == track.uri) _editingTrack.value = updated
+                        _message.value = "Audio file added; previous versions are still available"
+                    } else _message.value = "Song no longer exists"
+                }
+                .onFailure { _message.value = it.message ?: "Could not add audio file" }
+        }
+    }
     fun moveUp(track: Track) = scope.launch { repository.move(track.uri, -1) }
     fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
-    fun beginEdit(track: Track) { _editingTrack.value = track }
-    fun cancelEdit() { _editingTrack.value = null }
+    fun beginEdit(track: Track) {
+        _editingTrack.value = track
+        audioVariantsJob?.cancel()
+        _audioVariants.value = emptyList()
+        audioVariantsJob = scope.launch { repository.audioVariants(track.uri).collect { _audioVariants.value = it } }
+    }
+    fun cancelEdit() {
+        audioVariantsJob?.cancel()
+        audioVariantsJob = null
+        _audioVariants.value = emptyList()
+        _editingTrack.value = null
+    }
+    fun selectAudioVariant(track: Track, variantId: Long) {
+        scope.launch {
+            val selected = repository.activateAudioVariant(track.uri, variantId)
+            if (selected == null) _message.value = "This audio file is no longer available"
+            else {
+                _editingTrack.value = selected
+                _message.value = "Audio version selected"
+            }
+        }
+    }
+    fun saveEditsAndSearchAudio(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
+        val track = _editingTrack.value ?: return
+        if (title.isBlank()) { _message.value = "Title cannot be empty"; return }
+        scope.launch {
+            applyEdits(track, title, artist, lyrics, lyricsLrc, artwork, glyphMode, glyphIntensity, glyphEnabled)
+            cancelEdit()
+            openSourceSearchForTrack(track, title.trim(), artist.trim())
+        }
+    }
     fun saveEdits(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
         val track = _editingTrack.value ?: return
         val cleanTitle = title.trim()
@@ -209,18 +279,21 @@ class LibraryViewModel(
             return
         }
         scope.launch {
-            repository.updateMetadata(
-                uri = track.uri,
-                title = cleanTitle,
-                artist = artist.trim().ifBlank { "Unknown artist" },
-                lyrics = lyrics.trim(),
-                lyricsLrc = lyricsLrc.trim(),
-                artwork = artwork,
-            )
-            repository.updateGlyphOverride(track.uri, glyphMode, glyphIntensity, glyphEnabled)
-            _editingTrack.value = null
+            applyEdits(track, cleanTitle, artist, lyrics, lyricsLrc, artwork, glyphMode, glyphIntensity, glyphEnabled)
+            cancelEdit()
             _message.value = "Track updated"
         }
+    }
+    private suspend fun applyEdits(track: Track, title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
+        repository.updateMetadata(
+            uri = track.uri,
+            title = title.trim(),
+            artist = artist.trim().ifBlank { "Unknown artist" },
+            lyrics = lyrics.trim(),
+            lyricsLrc = lyricsLrc.trim(),
+            artwork = artwork,
+        )
+        repository.updateGlyphOverride(track.uri, glyphMode, glyphIntensity, glyphEnabled)
     }
     fun togglePlayPause() = playback.togglePlayPause()
     fun openDownload() { _downloadSheetOpen.value = true }

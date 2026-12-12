@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
+import java.io.File
 import kotlin.math.abs
 
 class AudioDnaRepository(context: Context) {
@@ -76,7 +77,8 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val database = AppDatabase.get(applicationContext)
         val track = database.trackDao().getByUri(uri) ?: return@withContext Result.failure()
         if (!track.isAvailable || AudioDnaRepository.sourceHash(track.asExternalModel()) != expectedHash) return@withContext Result.failure()
-        runCatching { AudioDnaAnalyzer(applicationContext).analyze(Uri.parse(uri), expectedHash) }
+        val audioUri = track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(uri)
+        runCatching { AudioDnaAnalyzer(applicationContext).analyze(audioUri, expectedHash) }
             .fold(
                 onSuccess = { profile ->
                     val latest = database.trackDao().getByUri(uri)
