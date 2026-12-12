@@ -1,4 +1,15 @@
 <resources>
     <string name="app_name">Nothing Player</string>
-    <string name="widget_description">Nothing Player playback controls</string>
+    <string name="widget_description_compact">Compact music controls</string>
+    <string name="widget_description_large">Music controls with song progress</string>
+    <string name="widget_name_compact">Nothing Player · Compact</string>
+    <string name="widget_name_large">Nothing Player · Wide</string>
+    <string name="widget_empty_artist">Open the app to play music</string>
+    <string name="widget_artwork">Song cover</string>
+    <string name="widget_previous">Previous song</string>
+    <string name="widget_play_pause">Play or pause</string>
+    <string name="widget_next">Next song</string>
+    <string name="widget_stats_name">Nothing Player · Listening</string>
+    <string name="widget_stats_description">Listening time by week, month and year</string>
+    <string name="widget_stats_chart">Listening activity chart</string>
 </resources>

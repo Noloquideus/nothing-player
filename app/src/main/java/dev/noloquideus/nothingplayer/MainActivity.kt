@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.activityVisible = true
         app.playback.connect()
         app.refreshLibrary()
         app.glyphCoordinator.setAudioPermissionGranted(
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        app.activityVisible = false
         app.glyphCoordinator.setAppVisible(false)
         app.playback.disconnect()
         super.onStop()

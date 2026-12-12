@@ -23,21 +23,18 @@ import dev.noloquideus.nothingplayer.ui.library.AlbumViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
-import dev.noloquideus.nothingplayer.widget.NowPlayingLargeWidgetProvider
-import dev.noloquideus.nothingplayer.widget.NowPlayingWidgetProvider
-import dev.noloquideus.nothingplayer.widget.WidgetStateStore
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
-import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import dev.noloquideus.nothingplayer.widget.ListeningStatsWidgetProvider
 
 class NothingPlayerApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var activityVisible: Boolean = false
 
     lateinit var trackRepository: TrackRepository
         private set
@@ -103,15 +100,32 @@ class NothingPlayerApplication : Application() {
         applicationScope.launch { trackRepository.refreshAvailability() }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
         applicationScope.launch {
+            trackRepository.listeningDays.collect { ListeningStatsWidgetProvider.refresh(this@NothingPlayerApplication) }
+        }
+        applicationScope.launch {
             var previousId: String? = null
             var previousPosition = 0L
             var previousPlaying = false
+            var pendingMs = 0L
+            var pendingDay = LocalDate.now().toEpochDay()
             playback.state.collect { state ->
                 val id = state.currentMediaId?.takeUnless { it.startsWith("radio:") }
-                if (id != null && id != previousId && state.isPlaying) trackRepository.recordPlayStart(id)
-                if (id != null && id == previousId && previousPlaying && state.isPlaying) {
-                    trackRepository.recordPlayedMillis(id, state.positionMs - previousPosition)
+                val today = LocalDate.now().toEpochDay()
+                val oldId = previousId
+                if (oldId != null && pendingMs > 0L && (id != oldId || !state.isPlaying || today != pendingDay)) {
+                    trackRepository.recordPlayedMillis(oldId, pendingMs, pendingDay)
+                    pendingMs = 0L
                 }
+                if (id != null && state.isPlaying && (id != previousId || !previousPlaying)) trackRepository.recordPlayStart(id, today)
+                if (id != null && id == previousId && previousPlaying && state.isPlaying) {
+                    val delta = state.positionMs - previousPosition
+                    if (delta in 1..5_000) pendingMs += delta
+                    if (pendingMs >= 5_000L) {
+                        trackRepository.recordPlayedMillis(id, pendingMs, today)
+                        pendingMs = 0L
+                    }
+                }
+                pendingDay = today
                 previousId = id
                 previousPosition = state.positionMs
                 previousPlaying = state.isPlaying
@@ -120,7 +134,15 @@ class NothingPlayerApplication : Application() {
         // Wait for Room's first snapshot before deciding whether a restored album still exists.
         val albumRows = albumRepository.memberships
         val albumList = albumRepository.albums
-        combine(trackRepository.tracks, albumRows, albumList, playback.controller, playback.activeAlbumId) { tracks, members, albums, controller, albumId ->
+        val queueTracks = trackRepository.tracks.distinctUntilChangedBy { tracks ->
+            tracks.map { track -> listOf(
+                track.uri, track.title, track.artist, track.artwork?.contentHashCode(), track.isAvailable,
+                track.localFilePath, track.sortOrder, track.glyphMode, track.glyphIntensity,
+                track.glyphCustomPresetId, track.eqEnabled, track.eqPreset, track.eqGains,
+                track.crossfadeEnabled, track.crossfadeDurationMs,
+            ) }
+        }
+        combine(queueTracks, albumRows, albumList, playback.controller, playback.activeAlbumId) { tracks, members, albums, controller, albumId ->
             QueueSnapshot(tracks, members, albums, controller != null, albumId)
         }.collectIn(applicationScope) { snapshot ->
             if (snapshot.connected) {
@@ -153,13 +175,6 @@ class NothingPlayerApplication : Application() {
             track?.personalSettings()?.equalizer ?: global
         }.distinctUntilChangedBy { it }
             .collectIn(applicationScope, PlaybackService::applyEqualizer)
-        combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } to state }
-            .distinctUntilChangedBy { (track, state) -> listOf(track?.uri, state.isPlaying, state.positionMs / 1_000L, state.durationMs) }
-            .collectIn(applicationScope) { (track, state) ->
-                WidgetStateStore(this).update(state, track)
-                updateWidgets(NowPlayingWidgetProvider::class.java)
-                updateWidgets(NowPlayingLargeWidgetProvider::class.java)
-            }
     }
 
     private data class QueueSnapshot(
@@ -174,12 +189,6 @@ class NothingPlayerApplication : Application() {
         applicationScope.launch { trackRepository.refreshAvailability() }
     }
 
-    private fun updateWidgets(provider: Class<*>) {
-        val manager = AppWidgetManager.getInstance(this)
-        val ids = manager.getAppWidgetIds(ComponentName(this, provider))
-        if (ids.isEmpty()) return
-        sendBroadcast(Intent(this, provider).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
-    }
 }
 
 private fun <T> kotlinx.coroutines.flow.Flow<T>.collectIn(

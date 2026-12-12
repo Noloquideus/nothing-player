@@ -59,4 +59,6 @@ class AlbumViewModel(
             .mapNotNull { membership -> libraryByUri[membership.trackUri]?.let(membership::applyTo) }.toList()
         queue.firstOrNull { it.uri == trackUri }?.let { playback.playAlbumTrack(albumId, it, queue) }
     }
+
+    fun togglePlayPause() = playback.togglePlayPause()
 }

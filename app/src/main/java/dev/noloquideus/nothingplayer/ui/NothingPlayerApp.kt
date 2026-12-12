@@ -123,7 +123,13 @@ fun NothingPlayerApp(
                 },
             )
         }
-        composable(Routes.Wrapped) { WrappedScreen(libraryViewModel.allTracks.collectAsStateWithLifecycle().value, navController::popBackStack) }
+        composable(Routes.Wrapped) {
+            WrappedScreen(
+                libraryViewModel.allTracks.collectAsStateWithLifecycle().value,
+                trackRepository.listeningDays.collectAsStateWithLifecycle(initialValue = emptyList()).value,
+                navController::popBackStack,
+            )
+        }
         composable(Routes.AudioDna) { entry ->
             AudioDnaScreen(
                 trackUri = entry.arguments?.getString("uri").orEmpty(),

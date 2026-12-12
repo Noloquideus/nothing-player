@@ -69,6 +69,7 @@ import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
 import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
+import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -79,12 +80,15 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
     val library by viewModel.libraryTracks.collectAsStateWithLifecycle()
+    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+    val activeAlbumId by viewModel.activeAlbumId.collectAsStateWithLifecycle()
     val selectedId by viewModel.selectedAlbumId.collectAsStateWithLifecycle()
     val editingUri by viewModel.editingTrackUri.collectAsStateWithLifecycle()
     val presets by libraryViewModel.glyphPresets.collectAsStateWithLifecycle()
     val globalEq by libraryViewModel.globalEqualizer.collectAsStateWithLifecycle()
     val selected = albums.firstOrNull { it.id == selectedId }
     val libraryByUri = remember(library) { library.associateBy(Track::uri) }
+    val currentTrack = playback.currentMediaId?.let(libraryByUri::get)
     val albumTracks = remember(selectedId, memberships, library) {
         memberships.asSequence().filter { it.albumId == selectedId }.sortedBy { it.sortOrder }
             .mapNotNull { member -> libraryByUri[member.trackUri]?.let { member to it } }.toList()
@@ -120,11 +124,11 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
         Spacer(Modifier.height(12.dp))
         if (selected == null) {
             if (albums.isEmpty()) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Your albums start with songs in Library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { createOpen = true }) { Text("CREATE ALBUM") }
                 }
-            } else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(albums, key = { it.id }) { album ->
                     val members = memberships.filter { it.albumId == album.id }
                     val cover = album.artwork ?: members.firstNotNullOfOrNull { libraryByUri[it.trackUri]?.artwork }
@@ -145,20 +149,28 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
             }
             Spacer(Modifier.height(10.dp))
             if (albumTracks.isEmpty()) {
-                Text("No songs yet. Add them from your local library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("No songs yet. Add them from your local library.", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(albumTracks, key = { it.first.trackUri }) { (member, track) ->
-                    Row(Modifier.fillMaxWidth().background(NothingSurfaceHigh, RoundedCornerShape(12.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val playingHere = playback.currentMediaId == track.uri && activeAlbumId == selected.id
+                    Row(Modifier.fillMaxWidth().background(NothingSurfaceHigh, RoundedCornerShape(12.dp))
+                        .clickable(enabled = track.isAvailable) {
+                            if (playingHere) onOpenPlayer() else viewModel.play(selected.id, track.uri)
+                        }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ArtworkImage(track.artwork, "Artwork", Modifier.size(46.dp), 46.dp)
-                        Column(Modifier.weight(1f).clickable { viewModel.play(selected.id, track.uri); onOpenPlayer() }.padding(start = 10.dp)) {
-                            Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(track.title, style = MaterialTheme.typography.bodyLarge, color = if (playingHere) NothingRed else MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (track.isAvailable) track.artist else "File unavailable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { viewModel.requestEdit(track.uri) }) { Icon(Icons.Default.Tune, "Album track effects", tint = NothingRed) }
                         IconButton(onClick = { viewModel.removeTrack(selected.id, track.uri) }) { Icon(Icons.Default.Delete, "Remove from album") }
                     }
                 }
             }
+        }
+        if (currentTrack != null) {
+            Spacer(Modifier.height(6.dp))
+            MiniPlayer(currentTrack, playback, onOpenPlayer, viewModel::togglePlayPause)
         }
     }
 
