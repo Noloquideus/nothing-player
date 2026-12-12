@@ -128,7 +128,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     NothingDotTitle("LIBARY", compact = true)
                     Text("${allTracks.size} songs · On this device", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("WRAPPED", modifier = Modifier.clickable(onClick = onOpenWrapped).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text("LISTENING", modifier = Modifier.clickable(onClick = onOpenWrapped).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
             if (searchOpen) {
                 OutlinedTextField(

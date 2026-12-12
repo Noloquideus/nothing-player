@@ -12,12 +12,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.widget.WidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private var mediaSession: MediaSession? = null
     private val equalizer = EqualizerController()
+    private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var widgetJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -46,14 +57,27 @@ class PlaybackService : MediaSessionService() {
                         exoPlayer.play()
                     }
                 }
+
+                override fun onEvents(player: Player, events: Player.Events) {
+                    WidgetUpdater.publish(this@PlaybackService, player)
+                }
             })
         }
         mediaSession = MediaSession.Builder(this, player).build()
+        widgetJob = widgetScope.launch {
+            while (isActive) {
+                delay(2_000L)
+                if (player.isPlaying) WidgetUpdater.publish(this@PlaybackService, player)
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        widgetJob?.cancel()
+        widgetScope.cancel()
+        WidgetUpdater.stopped(this)
         _isPlaying.value = false
         _audioSessionId.value = 0
         equalizer.release()

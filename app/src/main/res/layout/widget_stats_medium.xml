@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/stat_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="LISTENING STATS"
+            android:fontFamily="monospace" android:textSize="11sp" android:letterSpacing="0.09" android:textColor="#F4F4F4" />
+        <TextView android:id="@+id/stat_tab_all" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ALL" android:padding="5dp" android:textSize="10sp" />
+        <TextView android:id="@+id/stat_tab_week" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="WEEK" android:padding="5dp" android:textSize="10sp" />
+        <TextView android:id="@+id/stat_tab_month" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MONTH" android:padding="5dp" android:textSize="10sp" />
+        <TextView android:id="@+id/stat_tab_year" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="YEAR" android:padding="5dp" android:textSize="10sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/stat_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="monospace" android:textSize="25sp" android:textColor="#F4F4F4" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/stat_period" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="monospace" android:textSize="10sp" android:letterSpacing="0.1" android:textColor="#FF3933" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="56dp" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:id="@+id/stat_tracks" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#F4F4F4" android:textSize="18sp" android:gravity="center" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="TRACKS" android:textColor="#AAAAAA" android:textSize="9sp" android:gravity="center" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="56dp" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:id="@+id/stat_plays" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#F4F4F4" android:textSize="18sp" android:gravity="center" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="PLAYS" android:textColor="#AAAAAA" android:textSize="9sp" android:gravity="center" />
+        </LinearLayout>
+    </LinearLayout>
+    <ImageView android:id="@+id/stat_chart" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp"
+        android:scaleType="fitXY" android:contentDescription="@string/widget_stats_chart" />
+</LinearLayout>

@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
+    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks")
+    suspend fun listeningTotals(): ListeningTotals
+
     @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
     fun observeAll(): Flow<List<TrackEntity>>
 
@@ -92,3 +95,5 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE isAvailable = 1 AND favorite = 1 ORDER BY lastPlayedAt DESC")
     fun observeFavorites(): Flow<List<TrackEntity>>
 }
+
+data class ListeningTotals(val milliseconds: Long, val plays: Int, val tracks: Int)
