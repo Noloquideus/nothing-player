@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.MusicSearchResult
 import dev.noloquideus.nothingplayer.download.MusicSource
+import dev.noloquideus.nothingplayer.download.groupMusicResults
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.ui.components.NothingOutlineCard
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -38,18 +40,25 @@ fun MusicSourceSearchScreen(
     results: List<MusicSearchResult>,
     errors: Map<MusicSource, String>,
     searching: Boolean,
+    initialQuery: String,
+    replacementTrackUri: String?,
+    currentSourceUrl: String?,
     onSearch: (String, Set<MusicSource>) -> Unit,
     onImport: (MusicSearchResult) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var selected by remember { mutableStateOf(MusicSource.entries.toSet()) }
+    val groups = remember(results) { groupMusicResults(results) }
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) onSearch(initialQuery, MusicSource.entries.toSet())
+    }
     fun open(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
-    FullScreenOverlay("MUSIC SOURCES", "Search several catalogs at once", onDismiss) {
+    FullScreenOverlay("MUSIC SOURCES", if (replacementTrackUri == null) "Search several catalogs at once" else "Choose an audio file for this song", onDismiss) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -77,21 +86,38 @@ fun MusicSourceSearchScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (searching) "SEARCHING…" else "SEARCH SELECTED SOURCES") }
         Text(
-            "Musopen opens its online catalog. Other sites show tracks here when their public pages are available.",
+            "Matching songs are grouped here. If a song is already in your library, its new audio file is added as another version. Musopen opens its online catalog.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(results, key = { "${it.source.name}:${it.pageUrl}" }) { item ->
+            items(groups, key = { it.key }) { group ->
+                var expanded by remember(group.key) { mutableStateOf(group.options.size == 1) }
                 NothingOutlineCard {
-                    Text(item.source.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = NothingRed)
-                    Text(item.title, style = MaterialTheme.typography.titleMedium)
-                    Text(item.artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (item.canImport) {
-                            Button(onClick = { onImport(item) }) { Text("IMPORT MP3") }
+                    Text(group.title, style = MaterialTheme.typography.titleMedium)
+                    Text(group.artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        group.options.map { it.source.label }.distinct().joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = NothingRed,
+                    )
+                    if (group.options.size > 1) {
+                        OutlinedButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "HIDE FILES" else "CHOOSE FILE · ${group.options.size} OPTIONS")
                         }
-                        OutlinedButton(onClick = { open(item.pageUrl) }) { Text(if (item.browseOnly) "BROWSE" else "OPEN SITE") }
+                    }
+                    if (expanded) group.options.forEachIndexed { index, item ->
+                        Text("${item.source.label}${if (group.options.count { it.source == item.source } > 1) " ${index + 1}" else ""} · ${item.title}",
+                            style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (replacementTrackUri != null && item.pageUrl == currentSourceUrl) {
+                                Text("CURRENT FILE", color = NothingRed, style = MaterialTheme.typography.labelMedium)
+                            } else if (item.canImport) {
+                                Button(onClick = { onImport(item) }) {
+                                    Text(if (replacementTrackUri == null) "IMPORT MP3" else "DOWNLOAD & USE")
+                                }
+                            }
+                            OutlinedButton(onClick = { open(item.pageUrl) }) { Text(if (item.browseOnly) "BROWSE" else "OPEN SITE") }
+                        }
                     }
                 }
             }

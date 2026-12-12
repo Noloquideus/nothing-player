@@ -83,6 +83,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
+    val audioVariants by viewModel.audioVariants.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
     val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
@@ -92,6 +93,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val sourceResults by viewModel.sourceResults.collectAsStateWithLifecycle()
     val sourceErrors by viewModel.sourceErrors.collectAsStateWithLifecycle()
     val sourceSearching by viewModel.sourceSearching.collectAsStateWithLifecycle()
+    val sourceTargetTrackUri by viewModel.sourceTargetTrackUri.collectAsStateWithLifecycle()
+    val sourceInitialQuery by viewModel.sourceInitialQuery.collectAsStateWithLifecycle()
+    val sourceCurrentUrl by viewModel.sourceCurrentUrl.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
     val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
@@ -108,7 +112,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val track = pendingAttach
         pendingAttach = null
-        if (uri != null && track != null) viewModel.attachAudio(track, uri)
+        if (uri != null && track != null) viewModel.addLocalAudioVariant(track, uri)
     }
     LaunchedEffect(message) {
         message?.let { snackbars.showSnackbar(it); viewModel.clearMessage() }
@@ -212,12 +216,14 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     editingTrack?.let { track ->
         TrackEditorSheet(
             track = track,
+            audioVariants = audioVariants,
             onDismiss = viewModel::cancelEdit,
             onReplaceAudio = { uri ->
-                viewModel.attachAudio(track, uri)
-                viewModel.cancelEdit()
+                viewModel.addLocalAudioVariant(track, uri)
             },
             onSave = viewModel::saveEdits,
+            onSelectAudioVariant = { id -> viewModel.selectAudioVariant(track, id) },
+            onChooseOnlineAudio = viewModel::saveEditsAndSearchAudio,
         )
     }
     if (downloadSheetOpen) {
@@ -254,6 +260,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             results = sourceResults,
             errors = sourceErrors,
             searching = sourceSearching,
+            initialQuery = sourceInitialQuery,
+            replacementTrackUri = sourceTargetTrackUri,
+            currentSourceUrl = sourceCurrentUrl,
             onSearch = viewModel::searchMusicSources,
             onImport = viewModel::importMusicResult,
             onDismiss = viewModel::closeSourceSearch,

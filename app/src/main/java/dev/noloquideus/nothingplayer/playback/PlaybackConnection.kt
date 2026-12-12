@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import java.io.File
 
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -105,7 +106,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         val items = tracks.filter(Track::isAvailable).map { track ->
             MediaItem.Builder()
                 .setMediaId(track.uri)
-                .setUri(Uri.parse(track.uri))
+                .setUri(track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(track.uri))
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(track.title)
@@ -121,13 +122,26 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         val existing = (0 until player.mediaItemCount).map(player::getMediaItemAt)
         if (items.map(MediaItem::mediaId).toSet() == existing.map(MediaItem::mediaId).toSet()) {
+            val savedPosition = player.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = player.isPlaying
+            var currentAudioChanged = false
             items.forEachIndexed { targetIndex, item ->
                 val currentIndex = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == item.mediaId }
                 if (currentIndex != null && currentIndex != targetIndex) player.moveMediaItem(currentIndex, targetIndex)
             }
             items.forEachIndexed { index, item ->
                 val old = player.getMediaItemAt(index)
-                if (old.mediaMetadata != item.mediaMetadata || old.localConfiguration?.uri != item.localConfiguration?.uri) player.replaceMediaItem(index, item)
+                if (old.mediaMetadata != item.mediaMetadata || old.localConfiguration?.uri != item.localConfiguration?.uri) {
+                    if (old.mediaId == currentUri && old.localConfiguration?.uri != item.localConfiguration?.uri) currentAudioChanged = true
+                    player.replaceMediaItem(index, item)
+                }
+            }
+            if (currentAudioChanged) {
+                val currentIndex = items.indexOfFirst { it.mediaId == currentUri }
+                if (currentIndex >= 0) {
+                    player.seekTo(currentIndex, savedPosition)
+                    if (wasPlaying) player.play()
+                }
             }
             return
         }
@@ -382,7 +396,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
 
     private fun mediaItem(track: Track): MediaItem = MediaItem.Builder()
         .setMediaId(track.uri)
-        .setUri(Uri.parse(track.uri))
+        .setUri(track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(track.uri))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).apply {
             track.artwork?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
         }.build()).build()

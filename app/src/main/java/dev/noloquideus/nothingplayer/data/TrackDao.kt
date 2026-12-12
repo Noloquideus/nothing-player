@@ -35,6 +35,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET durationMs = :durationMs, isAvailable = 1 WHERE uri = :uri")
     suspend fun refreshImportedFile(uri: String, durationMs: Long)
 
+    @Query("UPDATE tracks SET activeAudioVariantId = :variantId, sourceType = :sourceType, sourceUrl = :sourceUrl, localFilePath = :localFilePath, durationMs = :durationMs, audioHash = :audioHash, isAvailable = :available WHERE uri = :uri")
+    suspend fun setActiveAudioVariant(uri: String, variantId: Long, sourceType: String, sourceUrl: String?, localFilePath: String?, durationMs: Long, audioHash: String?, available: Boolean)
+
     @Query("UPDATE tracks SET title = :title, artist = :artist, lyrics = :lyrics, artwork = :artwork WHERE uri = :uri")
     suspend fun updateMetadata(uri: String, title: String, artist: String, lyrics: String, artwork: ByteArray?)
 
