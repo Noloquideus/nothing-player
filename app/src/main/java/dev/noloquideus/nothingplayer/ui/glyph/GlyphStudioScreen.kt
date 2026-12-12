@@ -97,7 +97,6 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.setAudioPermissionGranted(granted)
-        viewModel.setEnabled(granted)
     }
     val hasAudioPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val scrollState = rememberScrollState()
@@ -173,26 +172,13 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             }
             Switch(checked = settings.nightMode, onCheckedChange = viewModel::setNightMode)
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Glyph enabled", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    analysisLabel(analysisStatus, hasAudioPermission),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Switch(
-                checked = settings.enabled,
-                onCheckedChange = { enabled ->
-                    if (enabled && !hasAudioPermission) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        viewModel.setEnabled(enabled)
-                    }
-                },
-            )
+        Text(
+            "Glyph follows the system switch on your phone. ${analysisLabel(analysisStatus, hasAudioPermission)}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (glyphStatus is GlyphStatus.SystemDisabled) {
+            Text("Turn on Glyph in your phone settings to resume the light effects.", color = NothingRed)
         }
         }
         if (glyphStatus is GlyphStatus.Error) {
@@ -324,11 +310,12 @@ private fun patternBrightness(mode: GlyphMode, x: Int, y: Int, count: Int): Floa
 }
 
 private fun statusLabel(status: GlyphStatus): String = when (status) {
-    GlyphStatus.Disabled -> "OFF"
+    GlyphStatus.Disabled -> "STANDBY"
     GlyphStatus.Connecting -> "CONNECTING"
     GlyphStatus.Ready -> "READY"
     GlyphStatus.Active -> "ACTIVE"
     GlyphStatus.Background -> "FOREGROUND ONLY"
+    GlyphStatus.SystemDisabled -> "SYSTEM GLYPHS OFF"
     GlyphStatus.UnsupportedDevice -> "PHONE 4A PRO REQUIRED"
     GlyphStatus.UpdateRequired -> "SYSTEM UPDATE REQUIRED"
     is GlyphStatus.Error -> "ERROR"

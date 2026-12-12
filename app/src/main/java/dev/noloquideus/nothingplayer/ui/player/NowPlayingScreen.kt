@@ -96,7 +96,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { showLyricsSearch = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { showLyricsSearch = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, viewModel::seekTo, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
@@ -174,7 +174,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     }
 }
 
-@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, whisperModel: WhisperModel, whisperModelInstalled: Boolean, whisperDownload: WhisperModelDownloadState, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onFindOnline: () -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onWhisperModelChange: (WhisperModel) -> Unit, onDownloadWhisperModel: () -> Unit, onDeleteWhisperModel: () -> Unit, onEdit: (Track) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
+@Composable private fun LyricsContent(track: Track?, positionMs: Long, loading: Boolean, error: String?, synced: Boolean, source: LyricsSource, generationMethod: LrcGenerationMethod, whisperModel: WhisperModel, whisperModelInstalled: Boolean, whisperDownload: WhisperModelDownloadState, onSyncedChange: (Boolean) -> Unit, onSourceChange: (LyricsSource) -> Unit, onFindOnline: () -> Unit, onGenerationMethodChange: (LrcGenerationMethod) -> Unit, onWhisperModelChange: (WhisperModel) -> Unit, onDownloadWhisperModel: () -> Unit, onDeleteWhisperModel: () -> Unit, onEdit: (Track) -> Unit, onSeekToLine: (Long) -> Unit, onGenerate: () -> Unit, modifier: Modifier) {
     val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
@@ -284,7 +284,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                                             line.text,
                                             color = color,
                                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).padding(horizontal = 14.dp, vertical = 11.dp),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).clickable { onSeekToLine(line.timeMs) }.padding(horizontal = 14.dp, vertical = 11.dp),
                                         )
                                     }
                                 }
@@ -448,4 +448,4 @@ private fun RowScope.DockButton(label: String, selected: Boolean, onClick: () ->
         onSeekFinished = onSeekFinished,
     )
 }
-private fun glyphStatusText(status: GlyphStatus): String = when (status) { GlyphStatus.Disabled -> "OFF"; GlyphStatus.Connecting -> "CONNECTING"; GlyphStatus.Ready -> "READY"; GlyphStatus.Active -> "ACTIVE"; GlyphStatus.Background -> "FOREGROUND ONLY"; GlyphStatus.UnsupportedDevice -> "UNSUPPORTED DEVICE"; GlyphStatus.UpdateRequired -> "UPDATE REQUIRED"; is GlyphStatus.Error -> status.message.uppercase() }
+private fun glyphStatusText(status: GlyphStatus): String = when (status) { GlyphStatus.Disabled -> "STANDBY"; GlyphStatus.Connecting -> "CONNECTING"; GlyphStatus.Ready -> "READY"; GlyphStatus.Active -> "ACTIVE"; GlyphStatus.Background -> "FOREGROUND ONLY"; GlyphStatus.SystemDisabled -> "SYSTEM GLYPHS OFF"; GlyphStatus.UnsupportedDevice -> "UNSUPPORTED DEVICE"; GlyphStatus.UpdateRequired -> "UPDATE REQUIRED"; is GlyphStatus.Error -> status.message.uppercase() }

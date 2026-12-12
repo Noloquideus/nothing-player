@@ -9,7 +9,6 @@ data class GlyphSettings(
     val mode: GlyphMode = GlyphMode.BEAT,
     val customPresetId: String? = null,
     val intensity: Float = 0.75f,
-    val enabled: Boolean = true,
     val batterySaver: Boolean = true,
     val nightMode: Boolean = true,
     val nightIntensity: Float = 0.35f,

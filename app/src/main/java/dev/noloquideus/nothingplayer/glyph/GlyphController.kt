@@ -18,6 +18,7 @@ sealed interface GlyphStatus {
     data object Ready : GlyphStatus
     data object Active : GlyphStatus
     data object Background : GlyphStatus
+    data object SystemDisabled : GlyphStatus
     data object UnsupportedDevice : GlyphStatus
     data object UpdateRequired : GlyphStatus
     data class Error(val message: String) : GlyphStatus
@@ -32,12 +33,14 @@ class GlyphController(context: Context) : AutoCloseable {
     private var initialized = false
     private var connected = false
     private var visible = false
+    private var systemEnabled = true
     private var lastFrameAt = 0L
     private var matrixSize = 13
     private var pendingSend: Runnable? = null
 
     private val callback = object : GlyphMatrixManager.Callback {
         override fun onServiceConnected(componentName: ComponentName?) {
+            if (!visible || !systemEnabled) return
             runCatching {
                 if (!manager.register(Glyph.DEVICE_25111p)) error("Glyph registration rejected")
                 matrixSize = Common.getDeviceMatrixLength().takeIf { it > 0 } ?: Glyph.DEVICE_25111p_MATRIX_LENGTH
@@ -55,12 +58,13 @@ class GlyphController(context: Context) : AutoCloseable {
         override fun onServiceDisconnected(componentName: ComponentName?) {
             connected = false
             initialized = false
-            _status.value = GlyphStatus.Error("Glyph service disconnected")
+            _status.value = if (systemEnabled) GlyphStatus.Error("Glyph service disconnected") else GlyphStatus.SystemDisabled
         }
     }
 
     fun setVisible(value: Boolean) {
         main.post {
+            if (visible == value) return@post
             visible = value
             if (!value) {
                 pendingSend?.let(main::removeCallbacks)
@@ -72,16 +76,43 @@ class GlyphController(context: Context) : AutoCloseable {
                 if (initialized) runCatching { manager.unInit() }
                 connected = false
                 initialized = false
-                if (_status.value !is GlyphStatus.UnsupportedDevice) _status.value = GlyphStatus.Background
-            } else if (connected) {
-                _status.value = GlyphStatus.Ready
+                if (_status.value !is GlyphStatus.UnsupportedDevice) {
+                    _status.value = if (systemEnabled) GlyphStatus.Background else GlyphStatus.SystemDisabled
+                }
+            } else {
+                _status.value = when {
+                    !systemEnabled -> GlyphStatus.SystemDisabled
+                    connected -> GlyphStatus.Ready
+                    else -> GlyphStatus.Disabled
+                }
+            }
+        }
+    }
+
+    fun setSystemEnabled(value: Boolean) {
+        main.post {
+            if (systemEnabled == value) return@post
+            systemEnabled = value
+            pendingSend?.let(main::removeCallbacks)
+            pendingSend = null
+            if (connected) {
+                runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
+                runCatching { manager.closeAppMatrix() }
+            }
+            if (initialized) runCatching { manager.unInit() }
+            connected = false
+            initialized = false
+            _status.value = when {
+                !value -> GlyphStatus.SystemDisabled
+                visible -> GlyphStatus.Disabled
+                else -> GlyphStatus.Background
             }
         }
     }
 
     fun initializeIfSupported() {
         main.post {
-            if (initialized) return@post
+            if (initialized || !visible || !systemEnabled) return@post
             if (!runCatching { Common.is25111p() }.getOrDefault(false)) {
                 _status.value = GlyphStatus.UnsupportedDevice
                 return@post
@@ -100,13 +131,13 @@ class GlyphController(context: Context) : AutoCloseable {
     }
 
     fun send(frame: GlyphFrame, intensity: Float) {
-        if (!visible || !connected || frame.width != matrixSize || frame.height != matrixSize) return
+        if (!visible || !systemEnabled || !connected || frame.width != matrixSize || frame.height != matrixSize) return
         val values = frame.asBrightnessArray(intensity)
         main.post {
             pendingSend?.let(main::removeCallbacks)
             val runnable = Runnable {
                 pendingSend = null
-                if (!visible || !connected) return@Runnable
+                if (!visible || !systemEnabled || !connected) return@Runnable
                 lastFrameAt = System.currentTimeMillis()
                 runCatching { manager.setAppMatrixFrame(values) }
                     .onSuccess { _status.value = GlyphStatus.Active }
@@ -116,6 +147,7 @@ class GlyphController(context: Context) : AutoCloseable {
                         connected = false
                         initialized = false
                         pendingSend = null
+                        runCatching { manager.unInit() }
                         _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed")
                     }
             }
@@ -133,7 +165,7 @@ class GlyphController(context: Context) : AutoCloseable {
                 runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
                 if (closeSession) runCatching { manager.closeAppMatrix() }
             }
-            if (visible) _status.value = GlyphStatus.Ready
+            if (visible && connected && systemEnabled) _status.value = GlyphStatus.Ready
         }
     }
 

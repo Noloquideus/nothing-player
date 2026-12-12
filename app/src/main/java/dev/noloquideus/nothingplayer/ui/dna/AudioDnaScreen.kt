@@ -127,7 +127,7 @@ fun AudioDnaScreen(
             if (running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = NothingRed) }
             if (validProfile != null) {
                 item { ProfileCard(validProfile!!) }
-                item { SuggestedGlyph(validProfile!!, onApply = { mode, intensity -> scope.launch { trackRepository.updateGlyphOverride(trackUri, mode.name, intensity, true); Toast.makeText(context, "Glyph preset applied", Toast.LENGTH_SHORT).show() } }) }
+                item { SuggestedGlyph(validProfile!!, onApply = { mode, intensity -> scope.launch { trackRepository.updateGlyphOverride(trackUri, mode.name, intensity, null); Toast.makeText(context, "Glyph preset applied", Toast.LENGTH_SHORT).show() } }) }
                 item { Text("SIMILAR TRACKS", letterSpacing = 2.sp, fontSize = 13.sp) }
                 if (similar.isEmpty()) item { Text("Add more songs to build a mix", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(similar.take(5), key = { it.uri }) { candidate ->
