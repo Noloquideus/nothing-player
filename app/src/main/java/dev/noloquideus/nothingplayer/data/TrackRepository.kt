@@ -190,7 +190,7 @@ class TrackRepository(
         val row = dao.getByUri(uri) ?: return@withContext
         dao.deleteByUri(uri)
         AppDatabase.get(context).audioDnaDao().delete(uri)
-        if (row.sourceType == TrackSource.YOUTUBE.name) {
+        if (row.sourceType == TrackSource.YOUTUBE.name || row.sourceType == TrackSource.ONLINE.name) {
             row.localFilePath?.let { path -> runCatching { File(path).delete() } }
         } else {
             runCatching {
@@ -303,7 +303,7 @@ class TrackRepository(
             lyricsLrc = foundLyrics.second,
             isAvailable = true,
             importedAt = System.currentTimeMillis(),
-            sourceType = TrackSource.YOUTUBE.name,
+            sourceType = if (sourceUrl.startsWith("https://www.youtube.com/") || sourceUrl.startsWith("https://youtube.com/")) TrackSource.YOUTUBE.name else TrackSource.ONLINE.name,
             sourceUrl = sourceUrl,
             localFilePath = file.absolutePath,
             sortOrder = System.currentTimeMillis(),
