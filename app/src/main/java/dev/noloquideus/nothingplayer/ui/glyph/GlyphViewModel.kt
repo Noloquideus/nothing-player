@@ -47,7 +47,6 @@ class GlyphViewModel(
     }
     fun deleteCustomPreset(id: String) = deletePreset(id)
     fun setIntensity(value: Float) { scope.launch { settingsRepository.setIntensity(value) } }
-    fun setEnabled(value: Boolean) { scope.launch { settingsRepository.setEnabled(value) } }
     fun setBatterySaver(value: Boolean) { scope.launch { settingsRepository.setBatterySaver(value) } }
     fun setNightMode(value: Boolean) { scope.launch { settingsRepository.setNightMode(value) } }
     fun setNightIntensity(value: Float) { scope.launch { settingsRepository.setNightIntensity(value) } }

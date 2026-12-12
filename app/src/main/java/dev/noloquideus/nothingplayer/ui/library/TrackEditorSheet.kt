@@ -35,7 +35,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +75,6 @@ fun TrackEditorSheet(
     var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
     var glyphMode by remember(track.uri) { mutableStateOf(track.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() }) }
     var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
-    var glyphEnabled by remember(track.uri) { mutableStateOf(track.glyphEnabled ?: true) }
     var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var editingLyrics by remember(track.uri) { mutableStateOf(false) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
@@ -141,10 +139,6 @@ fun TrackEditorSheet(
                     FilterChip(selected = glyphMode == mode, onClick = { glyphMode = if (glyphMode == mode) null else mode }, label = { Text(mode.name) })
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Enabled", modifier = Modifier.weight(1f))
-                Switch(checked = glyphEnabled, onCheckedChange = { glyphEnabled = it })
-            }
             Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,7 +196,7 @@ fun TrackEditorSheet(
         Button(
             onClick = {
                 if (editingLyrics) editingLyrics = false
-                else onSave(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, glyphEnabled)
+                else onSave(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, null)
             },
             enabled = title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),

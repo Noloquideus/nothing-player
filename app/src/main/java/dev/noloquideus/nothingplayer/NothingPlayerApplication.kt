@@ -113,10 +113,10 @@ class NothingPlayerApplication : Application() {
             }
         combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } }
             .distinctUntilChangedBy { track ->
-                track?.let { listOf(it.uri, it.glyphMode, it.glyphIntensity, it.glyphEnabled) }
+                track?.let { listOf(it.uri, it.glyphMode, it.glyphIntensity) }
             }
             .collectIn(applicationScope) { track ->
-                glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphEnabled)
+                glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity)
                 if (track != null) glyphCoordinator.triggerTrackEvent()
             }
         combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } to state }
