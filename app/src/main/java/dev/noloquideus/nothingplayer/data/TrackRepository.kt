@@ -189,6 +189,7 @@ class TrackRepository(
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
         val row = dao.getByUri(uri) ?: return@withContext
         dao.deleteByUri(uri)
+        AppDatabase.get(context).audioDnaDao().delete(uri)
         if (row.sourceType == TrackSource.YOUTUBE.name) {
             row.localFilePath?.let { path -> runCatching { File(path).delete() } }
         } else {

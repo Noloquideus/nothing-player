@@ -76,7 +76,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit, onOpenAudioDna: (String) -> Unit) {
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -172,6 +172,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                             onClick = { if (playback.currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
                             onEdit = { viewModel.beginEdit(track) },
+                            onAudioDna = { onOpenAudioDna(track.uri) },
                             onPlayNext = { viewModel.playNext(track) },
                             onAddToQueue = { viewModel.addToQueue(track) },
                             onAttach = { pendingAttach = track; attachLauncher.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
@@ -278,6 +279,7 @@ private fun TrackRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onEdit: () -> Unit,
+    onAudioDna: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAttach: () -> Unit,
@@ -338,6 +340,7 @@ private fun TrackRow(
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
                         onClick = { menuOpen = false; onEdit() },
                     )
+                    DropdownMenuItem(text = { Text("Audio DNA", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onAudioDna() })
                     DropdownMenuItem(text = { Text("Play next", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onPlayNext() })
                     DropdownMenuItem(text = { Text("Add to queue", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onAddToQueue() })
                     DropdownMenuItem(

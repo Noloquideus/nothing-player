@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.ui
 
 import androidx.compose.runtime.Composable
+import android.net.Uri
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -17,6 +18,9 @@ import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
+import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
+import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 
 private object Routes {
     const val Library = "library"
@@ -28,6 +32,7 @@ private object Routes {
     const val Radio = "radio"
     const val Identify = "identify"
     const val Wrapped = "wrapped"
+    const val AudioDna = "audio_dna/{uri}"
 }
 
 @Composable
@@ -37,8 +42,11 @@ fun NothingPlayerApp(
     glyphViewModel: GlyphViewModel,
     equalizerViewModel: EqualizerViewModel,
     radioViewModel: RadioViewModel,
+    trackRepository: TrackRepository,
+    playback: PlaybackConnection,
 ) {
     val navController = rememberNavController()
+    val openAudioDna: (String) -> Unit = { uri -> navController.navigate("audio_dna/${Uri.encode(uri)}") }
     NavHost(navController, startDestination = Routes.Library) {
         composable(Routes.Library) {
             LibraryScreen(
@@ -49,6 +57,7 @@ fun NothingPlayerApp(
                 onOpenRadio = { navController.navigate(Routes.Radio) },
                 onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
+                onOpenAudioDna = openAudioDna,
             )
         }
         composable(Routes.Player) {
@@ -58,6 +67,7 @@ fun NothingPlayerApp(
                 equalizerViewModel = equalizerViewModel,
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onOpenAudioDna = openAudioDna,
                 onEditTrack = { track ->
                     libraryViewModel.beginEdit(track)
                     navController.popBackStack(Routes.Library, inclusive = false)
@@ -71,6 +81,7 @@ fun NothingPlayerApp(
                 equalizerViewModel = equalizerViewModel,
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
+                onOpenAudioDna = openAudioDna,
                 onEditTrack = { track ->
                     libraryViewModel.beginEdit(track)
                     navController.popBackStack(Routes.Library, inclusive = false)
@@ -103,5 +114,14 @@ fun NothingPlayerApp(
             )
         }
         composable(Routes.Wrapped) { WrappedScreen(libraryViewModel.allTracks.collectAsStateWithLifecycle().value, navController::popBackStack) }
+        composable(Routes.AudioDna) { entry ->
+            AudioDnaScreen(
+                trackUri = entry.arguments?.getString("uri").orEmpty(),
+                trackRepository = trackRepository,
+                playback = playback,
+                onBack = navController::popBackStack,
+                onOpenTrack = openAudioDna,
+            )
+        }
     }
 }
