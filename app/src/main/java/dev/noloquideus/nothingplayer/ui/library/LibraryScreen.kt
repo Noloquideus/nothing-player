@@ -215,16 +215,17 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         }
     }
     editingTrack?.let { track ->
+        val latestTrack = allTracks.firstOrNull { it.uri == track.uri } ?: track
         TrackEditorSheet(
-            track = track,
+            track = latestTrack,
             audioVariants = audioVariants,
             onDismiss = viewModel::cancelEdit,
             onReplaceAudio = { uri ->
-                viewModel.addLocalAudioVariant(track, uri)
+                viewModel.addLocalAudioVariant(latestTrack, uri)
             },
             onSave = viewModel::saveEdits,
-            onSelectAudioVariant = { id -> viewModel.selectAudioVariant(track, id) },
-            onChooseOnlineAudio = viewModel::saveEditsAndSearchAudio,
+            onSelectAudioVariant = { id -> viewModel.selectAudioVariant(latestTrack, id) },
+            onChooseOnlineAudio = viewModel::chooseOnlineAudio,
         )
     }
     if (downloadSheetOpen) {

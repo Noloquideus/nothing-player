@@ -167,7 +167,6 @@ class LibraryViewModel(
                 dismissedDownload.value = null
                 _sourceSearchOpen.value = false
                 _createSongOpen.value = false
-                cancelEdit()
                 _downloadSheetOpen.value = true
             }
             .onFailure { _message.value = it.message ?: "Could not import this track" }
@@ -266,14 +265,9 @@ class LibraryViewModel(
             }
         }
     }
-    fun saveEditsAndSearchAudio(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?, sources: Set<MusicSource>, query: String) {
+    fun chooseOnlineAudio(sources: Set<MusicSource>, query: String) {
         val track = _editingTrack.value ?: return
-        if (title.isBlank()) { _message.value = "Title cannot be empty"; return }
-        scope.launch {
-            applyEdits(track, title, artist, lyrics, lyricsLrc, artwork, glyphMode, glyphIntensity, glyphEnabled)
-            cancelEdit()
-            openSourceSearchForTrack(track, title.trim(), sources, query.trim())
-        }
+        openSourceSearchForTrack(track, track.title, sources, query.trim())
     }
     fun saveEdits(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
         val track = _editingTrack.value ?: return
