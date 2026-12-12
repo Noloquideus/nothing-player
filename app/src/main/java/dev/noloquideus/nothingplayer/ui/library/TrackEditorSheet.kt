@@ -69,7 +69,7 @@ fun TrackEditorSheet(
     onDismiss: () -> Unit,
     onReplaceAudio: (Uri) -> Unit,
     onSelectAudioVariant: (Long) -> Unit,
-    onChooseOnlineAudio: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?, sources: Set<MusicSource>, query: String) -> Unit,
+    onChooseOnlineAudio: (sources: Set<MusicSource>, query: String) -> Unit,
     onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
@@ -137,7 +137,7 @@ fun TrackEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(
-                onClick = { onChooseOnlineAudio(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, null, selectedSources, audioQuery.trim()) },
+                onClick = { onChooseOnlineAudio(selectedSources, audioQuery.trim()) },
                 enabled = title.isNotBlank() && selectedSources.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("CHOOSE ONLINE FILE") }
