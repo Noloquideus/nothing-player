@@ -53,12 +53,11 @@ class GlyphCoordinator(
             val resolved = resolve(state.settings, override)
             state.copy(
                 settings = resolved,
-                customPreset = presets.firstOrNull { it.id == resolved.customPresetId }
-                    ?.takeIf { override?.mode == null },
+                customPreset = presets.firstOrNull { it.id == resolved.customPresetId },
             )
         }.onEach { state ->
             settings = state.settings
-            if (state.settings.customPresetId != null && state.customPreset == null) {
+            if (trackOverride.value == null && state.settings.customPresetId != null && state.customPreset == null) {
                 scope.launch { settingsRepository.setCustomPresetId(null) }
             }
             active = state.playing && state.sessionId > 0 && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
@@ -93,8 +92,9 @@ class GlyphCoordinator(
         audioPermissionGranted.value = value
     }
 
-    fun setTrackOverride(mode: String?, intensity: Float?) {
-        trackOverride.value = if (mode == null && intensity == null) null else TrackGlyphOverride(mode, intensity)
+    fun setTrackOverride(mode: String?, intensity: Float?, customPresetId: String? = null) {
+        trackOverride.value = if (mode == null && intensity == null && customPresetId == null) null
+            else TrackGlyphOverride(mode, intensity, customPresetId)
     }
 
     fun triggerTrackEvent() {
@@ -106,6 +106,7 @@ class GlyphCoordinator(
         global.copy(
             mode = it.mode?.let { value -> runCatching { GlyphMode.valueOf(value) }.getOrNull() } ?: global.mode,
             intensity = it.intensity ?: global.intensity,
+            customPresetId = it.customPresetId ?: if (it.mode != null) null else global.customPresetId,
         )
     } ?: global
 
@@ -140,7 +141,7 @@ class GlyphCoordinator(
     private fun GlyphStatus.canRenderFrames(): Boolean = this is GlyphStatus.Ready || this is GlyphStatus.Active
     private fun GlyphStatus.canInitialize(): Boolean = this is GlyphStatus.Disabled || this is GlyphStatus.Background
 
-    private data class TrackGlyphOverride(val mode: String?, val intensity: Float?)
+    private data class TrackGlyphOverride(val mode: String?, val intensity: Float?, val customPresetId: String?)
 
     private companion object {
         const val SYSTEM_GLYPH_SETTING = "led_effect_enable"

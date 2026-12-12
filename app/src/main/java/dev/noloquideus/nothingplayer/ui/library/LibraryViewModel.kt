@@ -11,6 +11,10 @@ import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.download.MusicSourceSearchRepository
 import dev.noloquideus.nothingplayer.download.musicIdentity
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
+import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -28,7 +32,11 @@ class LibraryViewModel(
     private val playback: PlaybackConnection,
     private val downloads: DownloadCoordinator,
     private val scope: CoroutineScope,
+    glyphPresetRepository: GlyphPresetRepository,
+    equalizerSettingsRepository: EqualizerSettingsRepository,
 ) {
+    val glyphPresets = glyphPresetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val globalEqualizer = equalizerSettingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     private val query = MutableStateFlow("")
     val searchQuery = query.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
@@ -269,7 +277,7 @@ class LibraryViewModel(
         val track = _editingTrack.value ?: return
         openSourceSearchForTrack(track, track.title, sources, query.trim())
     }
-    fun saveEdits(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
+    fun saveEdits(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, personalSettings: TrackPersonalSettings) {
         val track = _editingTrack.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
@@ -277,12 +285,12 @@ class LibraryViewModel(
             return
         }
         scope.launch {
-            applyEdits(track, cleanTitle, artist, lyrics, lyricsLrc, artwork, glyphMode, glyphIntensity, glyphEnabled)
+            applyEdits(track, cleanTitle, artist, lyrics, lyricsLrc, artwork, personalSettings)
             cancelEdit()
             _message.value = "Track updated"
         }
     }
-    private suspend fun applyEdits(track: Track, title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
+    private suspend fun applyEdits(track: Track, title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, personalSettings: TrackPersonalSettings) {
         repository.updateMetadata(
             uri = track.uri,
             title = title.trim(),
@@ -291,7 +299,7 @@ class LibraryViewModel(
             lyricsLrc = lyricsLrc.trim(),
             artwork = artwork,
         )
-        repository.updateGlyphOverride(track.uri, glyphMode, glyphIntensity, glyphEnabled)
+        repository.updatePersonalSettings(track.uri, personalSettings)
     }
     fun togglePlayPause() = playback.togglePlayPause()
     fun openDownload() { _downloadSheetOpen.value = true }

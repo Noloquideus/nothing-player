@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
             NothingPlayerTheme {
                 NothingPlayerApp(
                     libraryViewModel = app.libraryViewModel,
+                    albumViewModel = app.albumViewModel,
                     playerViewModel = app.playerViewModel,
                     glyphViewModel = app.glyphViewModel,
                     equalizerViewModel = app.equalizerViewModel,

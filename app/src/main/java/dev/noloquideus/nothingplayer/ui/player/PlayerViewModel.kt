@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.player
 
 import android.content.Context
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Job
 
 class PlayerViewModel(
     private val trackRepository: TrackRepository,
+    albumRepository: AlbumRepository,
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
     context: Context,
@@ -65,8 +67,10 @@ class PlayerViewModel(
     val whisperDownload = _whisperDownload.asStateFlow()
     private var whisperDownloadJob: Job? = null
     val playbackState = playback.state
-    val currentTrack: StateFlow<Track?> = combine(trackRepository.tracks, playback.state) { tracks, state ->
-        tracks.firstOrNull { it.uri == state.currentMediaId }
+    val currentTrack: StateFlow<Track?> = combine(trackRepository.tracks, albumRepository.memberships, playback.state, playback.activeAlbumId) { tracks, members, state, albumId ->
+        tracks.firstOrNull { it.uri == state.currentMediaId }?.let { track ->
+            members.firstOrNull { it.albumId == albumId && it.trackUri == track.uri }?.applyTo(track) ?: track
+        }
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     fun togglePlayPause() = playback.togglePlayPause()

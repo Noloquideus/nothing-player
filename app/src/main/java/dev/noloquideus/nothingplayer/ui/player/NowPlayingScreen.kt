@@ -42,6 +42,7 @@ import dev.noloquideus.nothingplayer.lyrics.LrcGenerationMethod
 import dev.noloquideus.nothingplayer.lyrics.WhisperModel
 import dev.noloquideus.nothingplayer.lyrics.WhisperModelDownloadState
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
@@ -91,17 +92,16 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     LaunchedEffect(track?.uri, track?.lyrics, track?.lyricsLrc, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { if (openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 22.dp, vertical = 18.dp)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 22.dp, vertical = if (panel == PlayerPanel.LYRICS) 8.dp else 18.dp)) {
             PlayerHeader(if (panel == PlayerPanel.MAIN) "NOW PLAYING" else panelTitle(panel), { if (panel == PlayerPanel.MAIN || openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }, track?.let { { onOpenAudioDna(it.uri) } })
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (panel == PlayerPanel.LYRICS) 4.dp else 12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
                 PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { showLyricsSearch = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, viewModel::seekTo, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
-                PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
-                PlayerPanel.EQUALIZER -> EqualizerContent(eqSettings, equalizerViewModel, Modifier.weight(1f))
-                PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, Modifier.weight(1f))
+                PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, track, onEditTrack, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
+                PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
+                PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }
-            if (panel == PlayerPanel.LYRICS) Spacer(Modifier.height(16.dp))
             PlayerDock(track, playback, panel, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::seekTo)
         }
     }
@@ -180,7 +180,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
     var section by remember(track?.uri) { mutableStateOf(if (value.isBlank()) LyricsSection.GROQ else LyricsSection.DISPLAY) }
     LaunchedEffect(value) { if (value.isNotBlank()) section = LyricsSection.DISPLAY }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 LyricsSection.DISPLAY to "LYRICS",
@@ -200,7 +200,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                                 LyricsSection.DISPLAY -> Unit
                             }
                         }
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -237,12 +237,7 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                 }
             }
             LyricsSection.DISPLAY -> {
-                TextButton(onClick = onFindOnline, enabled = track != null) { Text("FIND LRC / PLAIN ONLINE", color = NothingRed) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleMedium)
-                        Text(if (synced) "SYNCED LYRICS" else "PLAIN TEXT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (lrcLines.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(true to "Synced", false to "Plain").forEach { (isSynced, label) ->
@@ -251,13 +246,14 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                                     modifier = Modifier.clip(RoundedCornerShape(20.dp))
                                         .background(if (synced == isSynced) NothingRed else NothingSurfaceHigh)
                                         .clickable { onSyncedChange(isSynced) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
                             }
                         }
                     }
+                    TextButton(onClick = onFindOnline, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
@@ -276,15 +272,15 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
                                 }
                             }
                             Box(Modifier.fillMaxSize()) {
-                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 160.dp)) {
+                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)) {
                                     itemsIndexed(lrcLines) { index, line ->
                                         val active = index == activeLine
                                         val color by animateColorAsState(if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label = "lrc-line-color")
                                         Text(
                                             line.text,
                                             color = color,
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).clickable { onSeekToLine(line.timeMs) }.padding(horizontal = 14.dp, vertical = 11.dp),
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).clickable { onSeekToLine(line.timeMs) }.padding(horizontal = 12.dp, vertical = 6.dp),
                                         )
                                     }
                                 }
@@ -346,7 +342,7 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-@Composable private fun AudioContent(speed: Float, pitch: Float, playback: PlaybackState, viewModel: PlayerViewModel, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
+@Composable private fun AudioContent(speed: Float, pitch: Float, playback: PlaybackState, viewModel: PlayerViewModel, track: Track?, onEditTrack: (Track) -> Unit, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Playback controls", style = MaterialTheme.typography.titleMedium)
         Text("Speed ${(speed * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -365,21 +361,51 @@ private fun formatBytes(bytes: Long): String = when {
                 Text("Crossfade", style = MaterialTheme.typography.titleMedium)
                 Text("Fade between queued tracks", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(playback.crossfadeEnabled, viewModel::setCrossfadeEnabled)
+            Switch(playback.crossfadeEnabled, viewModel::setCrossfadeEnabled, enabled = !playback.crossfadeOverridden)
         }
         Text("Duration ${(playback.crossfadeDurationMs / 1000L).coerceAtLeast(1L)} sec", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider((playback.crossfadeDurationMs / 1000f).coerceIn(1f, 12f), { viewModel.setCrossfadeDuration(it.toInt()) }, valueRange = 1f..12f, steps = 10)
-        Text("Changes apply immediately to the current player.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider((playback.crossfadeDurationMs / 1000f).coerceIn(1f, 12f), { viewModel.setCrossfadeDuration(it.toInt()) }, valueRange = 1f..12f, steps = 10, enabled = !playback.crossfadeOverridden)
+        if (playback.crossfadeOverridden && track != null) {
+            Text("This song uses its own crossfade setting.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { onEditTrack(track) }) { Text("EDIT TRACK SETTINGS") }
+        }
     }
 }
 
-@Composable private fun EqualizerContent(settings: dev.noloquideus.nothingplayer.equalizer.EqualizerSettings, viewModel: EqualizerViewModel, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled) }; Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PARAMETRIC", style = MaterialTheme.typography.labelLarge); Switch(settings.parametric, viewModel::setParametric) }; EqualizerPreset.entries.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { row.forEach { preset -> FilterChip(settings.preset == preset, { viewModel.setPreset(preset) }, label = { Text(preset.name) }) } } }; settings.gains.forEachIndexed { index, gain -> Column { Text(listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")[index]); Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f) } } } }
+@Composable private fun EqualizerContent(settings: dev.noloquideus.nothingplayer.equalizer.EqualizerSettings, viewModel: EqualizerViewModel, track: Track?, onEditTrack: (Track) -> Unit, modifier: Modifier) {
+    val overridden = track?.eqEnabled != null
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (overridden) {
+            Text("This song uses its own equalizer.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            track?.let { TextButton(onClick = { onEditTrack(it) }) { Text("EDIT TRACK SETTINGS") } }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled, enabled = !overridden) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PARAMETRIC", style = MaterialTheme.typography.labelLarge); Switch(settings.parametric, viewModel::setParametric, enabled = !overridden) }
+        EqualizerPreset.entries.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { row.forEach { preset -> FilterChip(settings.preset == preset, { viewModel.setPreset(preset) }, label = { Text(preset.name) }, enabled = !overridden) } } }
+        settings.gains.forEachIndexed { index, gain -> Column { Text(listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")[index]); Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f, enabled = !overridden) } }
+    }
+}
 
-@Composable private fun GlyphContent(frame: GlyphFrame, settings: GlyphSettings, status: GlyphStatus, viewModel: GlyphViewModel, modifier: Modifier) { Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 320.dp), settings.intensity); Text("${settings.mode.name} / ${glyphStatusText(status)}", color = NothingRed); GlyphMode.entries.chunked(2).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { row.forEach { mode -> FilterChip(settings.mode == mode, { viewModel.setMode(mode) }, label = { Text(mode.name) }, modifier = Modifier.weight(1f)) } } }; Text("INTENSITY ${(settings.intensity * 100).toInt()}%"); Slider(settings.intensity, viewModel::setIntensity) } }
+@Composable private fun GlyphContent(frame: GlyphFrame, settings: GlyphSettings, status: GlyphStatus, viewModel: GlyphViewModel, track: Track?, onEditTrack: (Track) -> Unit, modifier: Modifier) {
+    val overridden = track?.glyphMode != null || track?.glyphCustomPresetId != null || track?.glyphIntensity != null
+    val mode = track?.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() } ?: settings.mode
+    val intensity = track?.glyphIntensity ?: settings.intensity
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 320.dp), intensity)
+        Text("${track?.glyphCustomPresetId?.let { "CUSTOM" } ?: mode.name} / ${glyphStatusText(status)}", color = NothingRed)
+        if (overridden) {
+            Text("This song uses its own Glyph preset.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            track?.let { TextButton(onClick = { onEditTrack(it) }) { Text("EDIT TRACK SETTINGS") } }
+        }
+        GlyphMode.entries.chunked(2).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { row.forEach { item -> FilterChip(!overridden && settings.mode == item, { viewModel.setMode(item) }, label = { Text(item.name) }, modifier = Modifier.weight(1f), enabled = !overridden) } } }
+        Text("INTENSITY ${(intensity * 100).toInt()}%")
+        Slider(intensity, viewModel::setIntensity, enabled = !overridden)
+    }
+}
 
 @Composable
 private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPanel, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, seek: (Long) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
             DockButton("LYRICS", selected == PlayerPanel.LYRICS, lyrics, Modifier.weight(1f))
             DockButton("GLYPH", selected == PlayerPanel.GLYPH, glyph, Modifier.weight(1f))
@@ -406,27 +432,23 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
 
 @Composable private fun LyricsMiniDock(track: Track?, state: PlaybackState, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, seek: (Long) -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = NothingSurface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkImage(track?.artwork, "Artwork", Modifier.size(48.dp), 48.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(track?.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold); Text(track?.artist ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                ArtworkImage(track?.artwork, "Artwork", Modifier.size(30.dp), 30.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) { Text(track?.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold); Text(track?.artist ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = previous, enabled = track != null, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.SkipPrevious, "Previous") }
+                IconButton(onClick = toggle, enabled = track != null, modifier = Modifier.size(38.dp)) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play") }
+                IconButton(onClick = next, enabled = track != null, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.SkipNext, "Next") }
             }
-            WaveformSeekBar(track?.uri, state.positionMs, state.durationMs, track != null, seek)
+            DottedWaveformSeekBar(trackKey = track?.uri, positionMs = state.positionMs, durationMs = state.durationMs, enabled = track != null, height = 20.dp, showBackground = false, showMarker = false, onSeekFinished = seek)
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall); Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelSmall) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = previous, enabled = track != null) { Icon(Icons.Default.SkipPrevious, "Previous") }
-                Spacer(Modifier.width(22.dp))
-                IconButton(onClick = toggle, enabled = track != null) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play") }
-                Spacer(Modifier.width(22.dp))
-                IconButton(onClick = next, enabled = track != null) { Icon(Icons.Default.SkipNext, "Next") }
-            }
         }
     }
 }
 @Composable
 private fun RowScope.DockButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.height(44.dp)
+        modifier = modifier.height(38.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(if (selected) NothingSurface else Color.Transparent)
             .clickable(onClick = onClick)
