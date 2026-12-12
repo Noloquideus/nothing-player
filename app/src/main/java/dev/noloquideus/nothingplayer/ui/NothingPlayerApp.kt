@@ -10,6 +10,8 @@ import dev.noloquideus.nothingplayer.ui.glyph.GlyphStudioScreen
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryScreen
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
+import dev.noloquideus.nothingplayer.ui.library.AlbumViewModel
+import dev.noloquideus.nothingplayer.ui.library.AlbumsScreen
 import dev.noloquideus.nothingplayer.ui.library.WrappedScreen
 import dev.noloquideus.nothingplayer.ui.player.NowPlayingScreen
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
@@ -33,11 +35,13 @@ private object Routes {
     const val Identify = "identify"
     const val Wrapped = "wrapped"
     const val AudioDna = "audio_dna/{uri}"
+    const val Albums = "albums"
 }
 
 @Composable
 fun NothingPlayerApp(
     libraryViewModel: LibraryViewModel,
+    albumViewModel: AlbumViewModel,
     playerViewModel: PlayerViewModel,
     glyphViewModel: GlyphViewModel,
     equalizerViewModel: EqualizerViewModel,
@@ -47,6 +51,17 @@ fun NothingPlayerApp(
 ) {
     val navController = rememberNavController()
     val openAudioDna: (String) -> Unit = { uri -> navController.navigate("audio_dna/${Uri.encode(uri)}") }
+    val editTrack: (dev.noloquideus.nothingplayer.model.Track) -> Unit = { track ->
+        val albumId = playback.activeAlbumId.value
+        if (albumId != null) {
+            albumViewModel.selectAlbum(albumId)
+            albumViewModel.requestEdit(track.uri)
+            if (!navController.popBackStack(Routes.Albums, inclusive = false)) navController.navigate(Routes.Albums)
+        } else {
+            libraryViewModel.beginEdit(track)
+            navController.popBackStack(Routes.Library, inclusive = false)
+        }
+    }
     NavHost(navController, startDestination = Routes.Library) {
         composable(Routes.Library) {
             LibraryScreen(
@@ -57,6 +72,7 @@ fun NothingPlayerApp(
                 onOpenRadio = { navController.navigate(Routes.Radio) },
                 onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
+                onOpenAlbums = { navController.navigate(Routes.Albums) },
                 onOpenAudioDna = openAudioDna,
             )
         }
@@ -68,10 +84,7 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
-                onEditTrack = { track ->
-                    libraryViewModel.beginEdit(track)
-                    navController.popBackStack(Routes.Library, inclusive = false)
-                },
+                onEditTrack = editTrack,
             )
         }
         composable(Routes.PlayerAudio) {
@@ -82,10 +95,7 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
-                onEditTrack = { track ->
-                    libraryViewModel.beginEdit(track)
-                    navController.popBackStack(Routes.Library, inclusive = false)
-                },
+                onEditTrack = editTrack,
                 openAudioOnStart = true,
             )
         }
@@ -122,6 +132,9 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenTrack = openAudioDna,
             )
+        }
+        composable(Routes.Albums) {
+            AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) })
         }
     }
 }

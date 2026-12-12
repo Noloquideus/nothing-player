@@ -76,7 +76,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit, onOpenAudioDna: (String) -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -84,6 +84,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val message by viewModel.message.collectAsStateWithLifecycle()
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val audioVariants by viewModel.audioVariants.collectAsStateWithLifecycle()
+    val glyphPresets by viewModel.glyphPresets.collectAsStateWithLifecycle()
+    val globalEqualizer by viewModel.globalEqualizer.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
     val downloadSheetOpen by viewModel.downloadSheetOpen.collectAsStateWithLifecycle()
     val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
@@ -151,6 +153,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         }.padding(horizontal = 16.dp, vertical = 9.dp),
                         color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
                 }
+                Text("Albums", modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(NothingSurfaceHigh)
+                    .clickable(onClick = onOpenAlbums).padding(horizontal = 16.dp, vertical = 9.dp),
+                    color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
                 IconButton(onClick = { searchOpen = !searchOpen }) {
                     Icon(Icons.Default.Search, "Search", tint = if (searchOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -219,6 +224,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         TrackEditorSheet(
             track = latestTrack,
             audioVariants = audioVariants,
+            glyphPresets = glyphPresets,
+            globalEqualizer = globalEqualizer,
             onDismiss = viewModel::cancelEdit,
             onReplaceAudio = { uri ->
                 viewModel.addLocalAudioVariant(latestTrack, uri)

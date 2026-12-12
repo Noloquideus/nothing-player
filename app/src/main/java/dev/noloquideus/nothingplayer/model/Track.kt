@@ -21,6 +21,13 @@ data class Track(
     val glyphMode: String? = null,
     val glyphIntensity: Float? = null,
     val glyphEnabled: Boolean? = null,
+    val glyphCustomPresetId: String? = null,
+    val eqEnabled: Boolean? = null,
+    val eqParametric: Boolean? = null,
+    val eqPreset: String? = null,
+    val eqGains: String? = null,
+    val crossfadeEnabled: Boolean? = null,
+    val crossfadeDurationMs: Long? = null,
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
     val totalPlayedMs: Long = 0L,
@@ -31,7 +38,11 @@ data class Track(
             durationMs == other.durationMs && artwork.contentEquals(other.artwork) &&
             isAvailable == other.isAvailable && lyrics == other.lyrics &&
             sourceType == other.sourceType && sourceUrl == other.sourceUrl &&
-            localFilePath == other.localFilePath && activeAudioVariantId == other.activeAudioVariantId
+            localFilePath == other.localFilePath && activeAudioVariantId == other.activeAudioVariantId &&
+            glyphMode == other.glyphMode && glyphIntensity == other.glyphIntensity &&
+            glyphCustomPresetId == other.glyphCustomPresetId && eqEnabled == other.eqEnabled &&
+            eqParametric == other.eqParametric && eqPreset == other.eqPreset && eqGains == other.eqGains &&
+            crossfadeEnabled == other.crossfadeEnabled && crossfadeDurationMs == other.crossfadeDurationMs
 
     override fun hashCode(): Int = 31 * uri.hashCode() + title.hashCode()
 }

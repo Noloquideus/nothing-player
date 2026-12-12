@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer
 
 import android.app.Application
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.glyph.AudioReactiveEngine
 import dev.noloquideus.nothingplayer.glyph.GlyphController
 import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
@@ -14,8 +15,11 @@ import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
+import dev.noloquideus.nothingplayer.model.personalSettings
+import dev.noloquideus.nothingplayer.playback.PlaybackService
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
+import dev.noloquideus.nothingplayer.ui.library.AlbumViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
@@ -36,6 +40,10 @@ class NothingPlayerApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     lateinit var trackRepository: TrackRepository
+        private set
+    lateinit var albumRepository: AlbumRepository
+        private set
+    lateinit var albumViewModel: AlbumViewModel
         private set
     lateinit var playback: PlaybackConnection
         private set
@@ -63,6 +71,7 @@ class NothingPlayerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         trackRepository = TrackRepository(this)
+        albumRepository = AlbumRepository(this)
         downloadCoordinator = DownloadCoordinator(this)
         applicationScope.launch(Dispatchers.IO) { EmbeddedYtDlp.initialize(this@NothingPlayerApplication) }
         playback = PlaybackConnection(this)
@@ -86,8 +95,9 @@ class NothingPlayerApplication : Application() {
             engine = AudioReactiveEngine(),
             controller = GlyphController(this),
         )
-        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope)
-        playerViewModel = PlayerViewModel(trackRepository, playback, applicationScope, this)
+        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope, glyphPresets, equalizerSettings)
+        albumViewModel = AlbumViewModel(albumRepository, trackRepository, playback, applicationScope)
+        playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.refreshAvailability() }
@@ -107,18 +117,42 @@ class NothingPlayerApplication : Application() {
                 previousPlaying = state.isPlaying
             }
         }
-        combine(trackRepository.tracks, playback.controller) { tracks, controller -> tracks to controller }
-            .collectIn(applicationScope) { (tracks, controller) ->
-                if (controller != null) playback.setQueue(tracks)
+        // Wait for Room's first snapshot before deciding whether a restored album still exists.
+        val albumRows = albumRepository.memberships
+        val albumList = albumRepository.albums
+        combine(trackRepository.tracks, albumRows, albumList, playback.controller, playback.activeAlbumId) { tracks, members, albums, controller, albumId ->
+            QueueSnapshot(tracks, members, albums, controller != null, albumId)
+        }.collectIn(applicationScope) { snapshot ->
+            if (snapshot.connected) {
+                val albumId = snapshot.albumId
+                when {
+                    albumId == null -> playback.setQueue(snapshot.tracks)
+                    snapshot.albums.none { it.id == albumId } -> playback.setQueue(snapshot.tracks, force = true, albumId = null)
+                    else -> playback.setQueue(
+                        snapshot.members.asSequence().filter { it.albumId == albumId }.sortedBy { it.sortOrder }
+                            .mapNotNull { member -> snapshot.tracks.firstOrNull { it.uri == member.trackUri }?.let(member::applyTo) }.toList(),
+                        albumId = albumId,
+                    )
+                }
             }
-        combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } }
+        }
+        val effectiveTrack = combine(trackRepository.tracks, albumRows, playback.state, playback.activeAlbumId) { tracks, members, state, albumId ->
+            tracks.firstOrNull { it.uri == state.currentMediaId }?.let { track ->
+                members.firstOrNull { it.albumId == albumId && it.trackUri == track.uri }?.applyTo(track) ?: track
+            }
+        }
+        effectiveTrack
             .distinctUntilChangedBy { track ->
-                track?.let { listOf(it.uri, it.glyphMode, it.glyphIntensity) }
+                track?.let { listOf(it.uri, it.glyphMode, it.glyphIntensity, it.glyphCustomPresetId) }
             }
             .collectIn(applicationScope) { track ->
-                glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity)
+                glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphCustomPresetId)
                 if (track != null) glyphCoordinator.triggerTrackEvent()
             }
+        combine(effectiveTrack, equalizerSettings.settings) { track, global ->
+            track?.personalSettings()?.equalizer ?: global
+        }.distinctUntilChangedBy { it }
+            .collectIn(applicationScope, PlaybackService::applyEqualizer)
         combine(trackRepository.tracks, playback.state) { tracks, state -> tracks.firstOrNull { it.uri == state.currentMediaId } to state }
             .distinctUntilChangedBy { (track, state) -> listOf(track?.uri, state.isPlaying, state.positionMs / 1_000L, state.durationMs) }
             .collectIn(applicationScope) { (track, state) ->
@@ -127,6 +161,14 @@ class NothingPlayerApplication : Application() {
                 updateWidgets(NowPlayingLargeWidgetProvider::class.java)
             }
     }
+
+    private data class QueueSnapshot(
+        val tracks: List<dev.noloquideus.nothingplayer.model.Track>,
+        val members: List<dev.noloquideus.nothingplayer.data.AlbumTrackEntity>,
+        val albums: List<dev.noloquideus.nothingplayer.data.AlbumEntity>,
+        val connected: Boolean,
+        val albumId: Long?,
+    )
 
     fun refreshLibrary() {
         applicationScope.launch { trackRepository.refreshAvailability() }

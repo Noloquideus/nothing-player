@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
+import dev.noloquideus.nothingplayer.model.personalSettings
+import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.defaultGains
+import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
@@ -66,11 +73,13 @@ import kotlinx.coroutines.launch
 fun TrackEditorSheet(
     track: Track,
     audioVariants: List<TrackAudioVariant>,
+    glyphPresets: List<CustomGlyphPreset>,
+    globalEqualizer: EqualizerSettings,
     onDismiss: () -> Unit,
     onReplaceAudio: (Uri) -> Unit,
     onSelectAudioVariant: (Long) -> Unit,
     onChooseOnlineAudio: (sources: Set<MusicSource>, query: String) -> Unit,
-    onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
+    onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, personalSettings: TrackPersonalSettings) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
     var artist by remember(track.uri) { mutableStateOf(track.artist) }
@@ -81,7 +90,12 @@ fun TrackEditorSheet(
     var editingSynced by remember(track.uri) { mutableStateOf(false) }
     var artwork by remember(track.uri) { mutableStateOf(track.artwork) }
     var glyphMode by remember(track.uri) { mutableStateOf(track.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() }) }
-    var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity ?: 0.75f) }
+    var glyphCustomPresetId by remember(track.uri) { mutableStateOf(track.glyphCustomPresetId) }
+    var glyphIntensity by remember(track.uri) { mutableStateOf(track.glyphIntensity) }
+    var trackEqualizer by remember(track.uri) { mutableStateOf(track.personalSettings().equalizer) }
+    var trackCrossfadeEnabled by remember(track.uri) { mutableStateOf(track.crossfadeEnabled) }
+    var trackCrossfadeDuration by remember(track.uri) { mutableStateOf((track.crossfadeDurationMs ?: 4_000L).toFloat() / 1_000f) }
+    var eqExpanded by remember(track.uri) { mutableStateOf(false) }
     var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var editingLyrics by remember(track.uri) { mutableStateOf(false) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
@@ -173,12 +187,70 @@ fun TrackEditorSheet(
                 Text("LYRICS & TIMING   ›")
             }
             Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
+            Text("System Glyph setting still controls whether the lights can run.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilterChip(selected = glyphMode == null && glyphCustomPresetId == null && glyphIntensity == null,
+                onClick = { glyphMode = null; glyphCustomPresetId = null; glyphIntensity = null }, label = { Text("USE GLOBAL GLYPH") })
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlyphMode.entries.forEach { mode ->
-                    FilterChip(selected = glyphMode == mode, onClick = { glyphMode = if (glyphMode == mode) null else mode }, label = { Text(mode.name) })
+                    FilterChip(selected = glyphMode == mode, onClick = { glyphMode = mode; glyphCustomPresetId = null; if (glyphIntensity == null) glyphIntensity = 0.75f }, label = { Text(mode.name) })
                 }
             }
-            Slider(value = glyphIntensity, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
+            if (glyphPresets.isNotEmpty()) {
+                Text("MY GLYPH PRESETS", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    glyphPresets.forEach { preset ->
+                        FilterChip(selected = glyphCustomPresetId == preset.id, onClick = {
+                            glyphCustomPresetId = preset.id; glyphMode = null; if (glyphIntensity == null) glyphIntensity = 0.75f
+                        }, label = { Text(preset.name) })
+                    }
+                }
+            }
+            if (glyphMode != null || glyphCustomPresetId != null || glyphIntensity != null) {
+                Text("Intensity ${((glyphIntensity ?: 0.75f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                Slider(value = glyphIntensity ?: 0.75f, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
+            }
+            Text("TRACK EQUALIZER", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = trackEqualizer == null, onClick = { trackEqualizer = null; eqExpanded = false }, label = { Text("USE GLOBAL") })
+                FilterChip(selected = trackEqualizer != null, onClick = { trackEqualizer = trackEqualizer ?: globalEqualizer; eqExpanded = true }, label = { Text("CUSTOM FOR TRACK") })
+            }
+            trackEqualizer?.let { eq ->
+                TextButton(onClick = { eqExpanded = !eqExpanded }) { Text(if (eqExpanded) "HIDE EQ CONTROLS" else "EDIT EQ · ${eq.preset.name}") }
+                if (eqExpanded) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Enabled", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = eq.enabled, onCheckedChange = { trackEqualizer = eq.copy(enabled = it) })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Parametric", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = eq.parametric, onCheckedChange = { trackEqualizer = eq.copy(parametric = it) })
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EqualizerPreset.entries.forEach { preset ->
+                            FilterChip(selected = eq.preset == preset, onClick = {
+                                trackEqualizer = eq.copy(preset = preset, gains = if (preset == EqualizerPreset.CUSTOM) eq.gains else preset.defaultGains())
+                            }, label = { Text(preset.name) })
+                        }
+                    }
+                    eq.gains.forEachIndexed { index, gain ->
+                        Text("${listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")[index]} Hz · ${(gain * 12).toInt()} dB", style = MaterialTheme.typography.labelSmall)
+                        Slider(value = gain, onValueChange = { value ->
+                            trackEqualizer = eq.copy(preset = EqualizerPreset.CUSTOM,
+                                gains = eq.gains.toMutableList().also { it[index] = value })
+                        }, valueRange = -1f..1f)
+                    }
+                }
+            }
+            Text("TRACK CROSSFADE", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(null to "GLOBAL", true to "ON", false to "OFF").forEach { (value, label) ->
+                    FilterChip(selected = trackCrossfadeEnabled == value, onClick = { trackCrossfadeEnabled = value }, label = { Text(label) })
+                }
+            }
+            if (trackCrossfadeEnabled == true) {
+                Text("Fade duration ${trackCrossfadeDuration.toInt()} sec", style = MaterialTheme.typography.labelMedium)
+                Slider(value = trackCrossfadeDuration, onValueChange = { trackCrossfadeDuration = it }, valueRange = 1f..12f, steps = 10)
+            }
             } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!editingSynced, onClick = { editingSynced = false }, label = { Text("PLAIN TEXT") })
@@ -235,7 +307,14 @@ fun TrackEditorSheet(
         Button(
             onClick = {
                 if (editingLyrics) editingLyrics = false
-                else onSave(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, null)
+                else onSave(title, artist, lyrics, lyricsLrc, artwork, TrackPersonalSettings(
+                    glyphMode = glyphMode?.name,
+                    glyphCustomPresetId = glyphCustomPresetId,
+                    glyphIntensity = glyphIntensity,
+                    equalizer = trackEqualizer,
+                    crossfadeEnabled = trackCrossfadeEnabled,
+                    crossfadeDurationMs = if (trackCrossfadeEnabled == null) null else (trackCrossfadeDuration.toInt() * 1_000L),
+                ))
             },
             enabled = title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),

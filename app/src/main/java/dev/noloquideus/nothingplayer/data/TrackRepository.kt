@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
 import dev.noloquideus.nothingplayer.model.TrackSource
 import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
@@ -33,6 +34,7 @@ class TrackRepository(
     private val artistDao = AppDatabase.get(context).artistDao()
     private val trackArtistDao = AppDatabase.get(context).trackArtistDao()
     private val variantDao = AppDatabase.get(context).trackAudioVariantDao()
+    private val albumDao = AppDatabase.get(context).albumDao()
     private val artworkLookup = ArtworkLookup()
     private val lyricsLookup = GeniusLyricsRepository()
     private val lyricDownLookup = LyricDownLyricsRepository()
@@ -116,6 +118,7 @@ class TrackRepository(
                 return@withContext it.asExternalModel()
             }
         }
+        val albumMemberships = albumDao.albumsForTrack(metadataUri)
         dao.deleteByUri(metadataUri)
         val row = TrackEntity(
             uri = audioUri.toString(),
@@ -130,8 +133,18 @@ class TrackRepository(
             sortOrder = placeholder.sortOrder,
             artistId = placeholder.artistId ?: ensureArtistIds(placeholder.artist).firstOrNull(),
             audioHash = hash,
+            glyphMode = placeholder.glyphMode,
+            glyphIntensity = placeholder.glyphIntensity,
+            glyphCustomPresetId = placeholder.glyphCustomPresetId,
+            eqEnabled = placeholder.eqEnabled,
+            eqParametric = placeholder.eqParametric,
+            eqPreset = placeholder.eqPreset,
+            eqGains = placeholder.eqGains,
+            crossfadeEnabled = placeholder.crossfadeEnabled,
+            crossfadeDurationMs = placeholder.crossfadeDurationMs,
         )
         dao.upsert(row)
+        albumMemberships.forEach { albumDao.insertTrack(it.copy(trackUri = row.uri)) }
         linkArtists(row.uri, row.artist)
         row.asExternalModel()
     }
@@ -351,6 +364,22 @@ class TrackRepository(
 
     suspend fun updateGlyphOverride(uri: String, mode: String?, intensity: Float?, enabled: Boolean?) = withContext(Dispatchers.IO) {
         dao.updateGlyphOverride(uri, mode, intensity, enabled)
+    }
+
+    suspend fun updatePersonalSettings(uri: String, settings: TrackPersonalSettings) = withContext(Dispatchers.IO) {
+        val eq = settings.equalizer
+        dao.updatePersonalSettings(
+            uri = uri,
+            glyphMode = settings.glyphMode,
+            glyphCustomPresetId = settings.glyphCustomPresetId,
+            glyphIntensity = settings.glyphIntensity?.coerceIn(0f, 1f),
+            eqEnabled = eq?.enabled,
+            eqParametric = eq?.parametric,
+            eqPreset = eq?.preset?.name,
+            eqGains = eq?.gains?.take(10)?.joinToString(",") { it.coerceIn(-1f, 1f).toString() },
+            crossfadeEnabled = settings.crossfadeEnabled,
+            crossfadeDurationMs = settings.crossfadeDurationMs?.coerceIn(1_000L, 12_000L),
+        )
     }
 
     suspend fun move(uri: String, direction: Int) = withContext(Dispatchers.IO) {
