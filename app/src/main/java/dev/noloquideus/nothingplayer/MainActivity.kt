@@ -24,6 +24,8 @@ class MainActivity : ComponentActivity() {
                     glyphViewModel = app.glyphViewModel,
                     equalizerViewModel = app.equalizerViewModel,
                     radioViewModel = app.radioViewModel,
+                    trackRepository = app.trackRepository,
+                    playback = app.playback,
                 )
             }
         }

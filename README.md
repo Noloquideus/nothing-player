@@ -73,6 +73,12 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 The arm64 SongRec library and its complete Rust source are in `app/src/main`. The release workflow rebuilds the native library with Rust 1.95 and the pinned Android NDK. See [third-party notices](THIRD_PARTY_NOTICES.md) for licenses.
 
+## Audio DNA
+
+Open **Audio DNA** from a song's three-dot menu or from Now Playing. The app decodes the local audio in a background worker and saves a per-song profile: estimated BPM and key, energy, bass, brightness, warmth, dynamics, rhythmic and atmospheric traits, a waveform, and a suggested Glyph mode. RMS loudness is shown in dBFS; it is not a LUFS measurement. Mood and musical key are estimates, not authoritative metadata.
+
+Profiles are cached on the device and re-analyzed when the song's audio identity changes. The screen ranks other analyzed songs by their audio traits, can start a smart playback queue, applies the suggested Glyph preset on request, and exports its data as JSON. Analysis runs entirely offline and does not send audio to a server.
+
 ## Audio-download scope
 
 Use the downloader only for audio you own or have permission to download. Version 0.2 supports ordinary public, non-live YouTube videos without login. Age-restricted, private, members-only, paid, live, DRM-protected, or otherwise access-controlled content is intentionally unsupported. The app does not accept cookies, credentials, or account sessions and does not attempt to bypass restrictions.
