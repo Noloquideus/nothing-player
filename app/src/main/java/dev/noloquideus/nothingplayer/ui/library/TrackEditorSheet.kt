@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
+import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
@@ -68,11 +69,13 @@ fun TrackEditorSheet(
     onDismiss: () -> Unit,
     onReplaceAudio: (Uri) -> Unit,
     onSelectAudioVariant: (Long) -> Unit,
-    onChooseOnlineAudio: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
+    onChooseOnlineAudio: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?, sources: Set<MusicSource>, query: String) -> Unit,
     onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) -> Unit,
 ) {
     var title by remember(track.uri) { mutableStateOf(track.title) }
     var artist by remember(track.uri) { mutableStateOf(track.artist) }
+    var audioQuery by remember(track.uri) { mutableStateOf(track.title) }
+    var selectedSources by remember(track.uri) { mutableStateOf(MusicSource.entries.toSet()) }
     var lyrics by remember(track.uri) { mutableStateOf(track.lyrics) }
     var lyricsLrc by remember(track.uri) { mutableStateOf(track.lyricsLrc) }
     var editingSynced by remember(track.uri) { mutableStateOf(false) }
@@ -124,7 +127,21 @@ fun TrackEditorSheet(
                     }
                 }
             }
-            Text("AUDIO FILES", style = MaterialTheme.typography.titleMedium)
+            Text("FIND AUDIO BY SOURCE", style = MaterialTheme.typography.titleMedium)
+            MusicSourcePicker(selectedSources, onChange = { selectedSources = it })
+            OutlinedTextField(
+                value = audioQuery,
+                onValueChange = { audioQuery = it },
+                label = { Text("Song or artist") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = { onChooseOnlineAudio(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, null, selectedSources, audioQuery.trim()) },
+                enabled = title.isNotBlank() && selectedSources.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("CHOOSE ONLINE FILE") }
+            Text("SAVED AUDIO FILES", style = MaterialTheme.typography.titleMedium)
             if (audioVariants.isEmpty()) {
                 Text(if (track.isAvailable) "Current file · ${track.sourceUrl ?: "On this device"}" else "No audio file attached",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -142,11 +159,6 @@ fun TrackEditorSheet(
                     }
                 }
             }
-            TextButton(
-                onClick = { onChooseOnlineAudio(title, artist, lyrics, lyricsLrc, artwork, glyphMode?.name, glyphIntensity, null) },
-                enabled = title.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("FIND ANOTHER AUDIO FILE") }
             Text("METADATA", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(

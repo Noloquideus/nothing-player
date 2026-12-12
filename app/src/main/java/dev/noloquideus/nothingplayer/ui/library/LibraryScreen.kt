@@ -95,6 +95,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val sourceSearching by viewModel.sourceSearching.collectAsStateWithLifecycle()
     val sourceTargetTrackUri by viewModel.sourceTargetTrackUri.collectAsStateWithLifecycle()
     val sourceInitialQuery by viewModel.sourceInitialQuery.collectAsStateWithLifecycle()
+    val sourceSelectedSources by viewModel.sourceSelectedSources.collectAsStateWithLifecycle()
     val sourceCurrentUrl by viewModel.sourceCurrentUrl.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
@@ -261,6 +262,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             errors = sourceErrors,
             searching = sourceSearching,
             initialQuery = sourceInitialQuery,
+            initialSources = sourceSelectedSources,
             replacementTrackUri = sourceTargetTrackUri,
             currentSourceUrl = sourceCurrentUrl,
             onSearch = viewModel::searchMusicSources,

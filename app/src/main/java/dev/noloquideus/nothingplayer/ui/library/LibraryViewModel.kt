@@ -54,6 +54,8 @@ class LibraryViewModel(
     val sourceTargetTrackUri = _sourceTargetTrackUri.asStateFlow()
     private val _sourceInitialQuery = MutableStateFlow("")
     val sourceInitialQuery = _sourceInitialQuery.asStateFlow()
+    private val _sourceSelectedSources = MutableStateFlow(MusicSource.entries.toSet())
+    val sourceSelectedSources = _sourceSelectedSources.asStateFlow()
     private val _sourceCurrentUrl = MutableStateFlow<String?>(null)
     val sourceCurrentUrl = _sourceCurrentUrl.asStateFlow()
     private val _sourceResults = MutableStateFlow<List<MusicSearchResult>>(emptyList())
@@ -113,17 +115,19 @@ class LibraryViewModel(
     }
     fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
     fun closeCreateSong() { _createSongOpen.value = false }
-    fun openSourceSearch() {
+    fun openSourceSearch(sources: Set<MusicSource>, query: String) {
         _sourceTargetTrackUri.value = null
-        _sourceInitialQuery.value = ""
+        _sourceInitialQuery.value = query
+        _sourceSelectedSources.value = sources
         _sourceCurrentUrl.value = null
         _sourceResults.value = emptyList()
         _sourceErrors.value = emptyMap()
         _sourceSearchOpen.value = true
     }
-    private fun openSourceSearchForTrack(track: Track, title: String, artist: String) {
+    private fun openSourceSearchForTrack(track: Track, title: String, sources: Set<MusicSource>, query: String) {
         _sourceTargetTrackUri.value = track.uri
-        _sourceInitialQuery.value = "$artist $title".trim()
+        _sourceInitialQuery.value = query.ifBlank { title }
+        _sourceSelectedSources.value = sources
         _sourceCurrentUrl.value = track.sourceUrl.takeIf { track.isAvailable }
         _sourceResults.value = emptyList()
         _sourceErrors.value = emptyMap()
@@ -262,13 +266,13 @@ class LibraryViewModel(
             }
         }
     }
-    fun saveEditsAndSearchAudio(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
+    fun saveEditsAndSearchAudio(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?, sources: Set<MusicSource>, query: String) {
         val track = _editingTrack.value ?: return
         if (title.isBlank()) { _message.value = "Title cannot be empty"; return }
         scope.launch {
             applyEdits(track, title, artist, lyrics, lyricsLrc, artwork, glyphMode, glyphIntensity, glyphEnabled)
             cancelEdit()
-            openSourceSearchForTrack(track, title.trim(), artist.trim())
+            openSourceSearchForTrack(track, title.trim(), sources, query.trim())
         }
     }
     fun saveEdits(title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, glyphMode: String?, glyphIntensity: Float?, glyphEnabled: Boolean?) {
