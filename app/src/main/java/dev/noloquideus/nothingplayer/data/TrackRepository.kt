@@ -281,11 +281,6 @@ class TrackRepository(
         StorageHealth(missing, orphaned)
     }
 
-    /** Explicit cleanup for the settings screen; only app-managed files are eligible. */
-    suspend fun deleteOrphanedManagedFiles(): Int = withContext(Dispatchers.IO) {
-        reconcileStorage().orphanedManagedFiles.count { path -> fileManager.deleteManaged(path); !File(path).exists() }
-    }
-
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
         dao.getByUri(uri) ?: return@withContext
         database.withTransaction {
@@ -695,7 +690,16 @@ class TrackRepository(
         val metadata = readMetadata(uri)
         require(metadata.durationMs > 0) { "Invalid audio" }
         val existing = dao.findByAudioHash(hash) ?: dao.getByUri(uri.toString())
-        if (existing != null && fileManager.isAvailable(existing.uri, existing.localFilePath)) return false
+        if (existing != null && fileManager.isAvailable(existing.uri, existing.localFilePath)) {
+            if (sidecar != null) {
+                database.withTransaction {
+                    val current = dao.getByUri(existing.uri) ?: return@withTransaction
+                    dao.updateFoundLyrics(current.uri, current.lyrics.ifBlank { sidecar.optString("lyrics") },
+                        current.lyricsLrc.ifBlank { sidecar.optString("lrc") }, current.lyricsSource ?: "BACKUP", System.currentTimeMillis())
+                }
+            }
+            return false
+        }
         if (existing != null) {
             // Keep the original database identity, albums and lyrics when repairing a missing file.
             val target = path?.let(::File) ?: File(context.filesDir, "music/recovered-${UUID.randomUUID()}.${extension.lowercase().takeIf { it in LibraryProtection.AUDIO_EXTENSIONS } ?: "mp3"}")
