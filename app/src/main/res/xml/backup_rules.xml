@@ -4,6 +4,5 @@
     <exclude domain="file" path="." />
     <exclude domain="sharedpref" path="." />
     <exclude domain="external" path="." />
-    <exclude domain="cache" path="." />
-    <exclude domain="noBackup" path="." />
+    <!-- Cache and noBackupFilesDir are excluded by Android automatically. -->
 </full-backup-content>
