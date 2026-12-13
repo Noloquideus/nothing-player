@@ -107,8 +107,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.exportLibrary(uri)
     }
-    val recoverFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.recoverMusicFolder(uri)
+    val folderProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
+    val mp3Folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) viewModel.importMp3Folder(uri)
     }
     if (protectionOpen) {
         androidx.compose.material3.AlertDialog(
@@ -116,11 +117,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             title = { Text("LIBRARY PROTECTION") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("New downloads have a second copy in Music/Nothing Player or your chosen folder. Existing audio is never moved or deleted by backup or recovery.")
+                    Text("New downloads have a second copy in Music/Nothing Player or your chosen folder. Existing audio is never moved or deleted by backup.")
                     viewModel.musicBackupWarning()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     androidx.compose.material3.TextButton(onClick = { protectionOpen = false; exportFolder.launch(null) }, enabled = !protectionBusy) { Text("EXPORT LIBRARY / CHOOSE FOLDER") }
-                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; recoverFolder.launch(null) }, enabled = !protectionBusy) { Text("RECOVER FROM MUSIC FOLDER") }
-                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; viewModel.recoverManagedMusic() }, enabled = !protectionBusy) { Text("RECOVER UNLINKED LOCAL FILES") }
                     androidx.compose.material3.TextButton(onClick = { protectionOpen = false; viewModel.useDefaultMusicFolder() }, enabled = !protectionBusy) { Text("USE DEFAULT MUSIC FOLDER") }
                 }
             },
@@ -153,7 +152,14 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 }
             }
             androidx.compose.material3.TextButton(onClick = { protectionOpen = true }, enabled = !protectionBusy) {
-                Text(if (protectionBusy) "LIBRARY BACKUP / RECOVERY…" else "BACKUP / RECOVER LIBRARY")
+                Text(if (protectionBusy) "LIBRARY BUSY…" else "BACKUP LIBRARY")
+            }
+            folderProgress?.let { (completed, total) ->
+                Text(if (total == 0) "Scanning MP3 folder…" else "Importing MP3: $completed / $total",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (total > 0) androidx.compose.material3.LinearProgressIndicator(
+                    progress = { completed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             if (searchOpen) {
                 OutlinedTextField(
@@ -190,6 +196,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 Text("Recently added  ↓", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 IconButton(
                     onClick = viewModel::openCreateSong,
+                    enabled = !protectionBusy,
                     modifier = Modifier.size(48.dp).background(NothingRed, CircleShape),
                 ) {
                     Icon(Icons.Default.Add, "Add song", tint = MaterialTheme.colorScheme.onBackground)
@@ -284,6 +291,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onPickMp3 = {
                 viewModel.closeCreateSong()
                 importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*"))
+            },
+            onPickFolder = {
+                viewModel.closeCreateSong()
+                mp3Folder.launch(null)
             },
             onYouTube = { url ->
                 viewModel.closeCreateSong()
