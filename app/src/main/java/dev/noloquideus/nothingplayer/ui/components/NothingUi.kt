@@ -29,6 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
@@ -46,7 +49,10 @@ private val DotTitleStyle = TextStyle(
 fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = NothingWhite) {
     val value = text.uppercase().map { CyrillicDotMap[it] ?: it }.joinToString("")
     if (value.all { it in DotGlyphs }) {
-        BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp)) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp).semantics {
+            contentDescription = text
+            heading()
+        }) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
                 val rows = 7
                 val columns = value.sumOf { DotGlyphs[it]!!.first().length + 1 } - 1
@@ -75,7 +81,10 @@ fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolea
             }
         }
     } else {
-        Text(value, modifier = modifier, color = color, style = if (compact) DotTitleStyle.copy(fontSize = 18.sp) else DotTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, modifier = modifier.semantics {
+            contentDescription = text
+            heading()
+        }, color = color, style = if (compact) DotTitleStyle.copy(fontSize = 18.sp) else DotTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
