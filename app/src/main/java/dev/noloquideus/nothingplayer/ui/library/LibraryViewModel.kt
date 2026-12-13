@@ -240,22 +240,25 @@ class LibraryViewModel(
 
     fun exportLibrary(uri: Uri) = libraryOperation {
         val result = repository.exportLibrary(uri)
-        "Exported ${result.imported} audio files; ${result.errors.size} failed. Future downloads use the selected folder."
+        "Exported ${result.imported} audio files; ${result.errors.size} failed."
     }
 
-    fun recoverManagedMusic() = libraryOperation {
-        val result = repository.recoverManagedMusic()
-        "Recovered ${result.imported} local tracks; ${result.errors.size} failed"
-    }
+    private val _folderImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val folderImportProgress = _folderImportProgress.asStateFlow()
 
-    fun recoverMusicFolder(uri: Uri) = libraryOperation {
-        val result = repository.recoverMusicFolder(uri)
-        "Recovered ${result.imported} tracks; ${result.errors.size} failed"
-    }
-
-    fun useDefaultMusicFolder() = libraryOperation {
-        repository.useDefaultMusicBackupFolder()
-        "New downloads will be copied to Music/Nothing Player"
+    fun importMp3Folder(uri: Uri) = libraryOperation {
+        _folderImportProgress.value = 0 to 0
+        try {
+            val result = repository.importMp3Folder(uri) { completed, total ->
+                _folderImportProgress.value = completed to total
+            }
+            if (result.imported == 0 && result.skipped == 0 && result.errors.isEmpty()) {
+                "No MP3 files in the selected folder"
+            } else {
+                "Added ${result.imported} MP3 · ${result.skipped} duplicates · ${result.errors.size} failed" +
+                    (result.errors.firstOrNull()?.let { " · $it" } ?: "")
+            }
+        } finally { _folderImportProgress.value = null }
     }
 
     fun musicBackupWarning(): String? = repository.musicBackupWarning()
@@ -330,7 +333,7 @@ class LibraryViewModel(
             val deleted = runCatching { repository.deleteAudioVariant(track.uri, variantId) }
                 .onFailure { _message.value = it.message ?: "Could not delete audio file" }
                 .getOrDefault(false)
-            if (deleted) _message.value = "Audio version removed; file kept for recovery"
+            if (deleted) _message.value = "Audio version removed; original file kept"
         }
     }
     fun chooseOnlineAudio(sources: Set<MusicSource>, query: String) {

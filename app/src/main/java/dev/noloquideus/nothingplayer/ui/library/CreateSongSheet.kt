@@ -40,6 +40,7 @@ fun CreateSongSheet(
     onSearch: (String) -> Unit,
     onSaveMetadata: (MetadataResult) -> Unit,
     onPickMp3: () -> Unit,
+    onPickFolder: () -> Unit,
     onYouTube: (String) -> Unit,
     onOpenSources: (Set<MusicSource>, String) -> Unit,
     onDismiss: () -> Unit,
@@ -54,7 +55,8 @@ fun CreateSongSheet(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SourceCard("01", "From device", "Select an MP3 file", onPickMp3)
+            SourceCard("01", "From device", "Select one or more audio files", onPickMp3)
+            SourceCard("02", "Import MP3 folder", "Add all MP3 files in the selected folder", onPickFolder)
             Text("SEARCH MUSIC SOURCES", style = MaterialTheme.typography.titleMedium)
             Text("Choose one or several catalogs, then pick the file to add.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -71,7 +73,7 @@ fun CreateSongSheet(
                 enabled = selectedSources.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("CHOOSE AUDIO FILE") }
-            SourceCard("02", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = true }
+            SourceCard("03", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = true }
             Text("Files are stored locally.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("FIND TRACK DETAILS", style = MaterialTheme.typography.titleLarge)
             Text("Add a song using its title now; attach an MP3 later if needed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

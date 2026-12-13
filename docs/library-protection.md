@@ -1,16 +1,22 @@
-# Library protection and lyrics search (0.10.1)
+# Library protection, folder import and lyrics search
 
 ## Upgrade without losing audio
 
-Install the update over the signed v0.10.0 release. Do not clear application data or uninstall. The database remains version 16, with its existing non-destructive migration chain. No automatic move or deletion of existing audio is performed.
+Install the update over an existing release signed with the same permanent key. Do not clear application data or uninstall. The database remains version 16, with its existing non-destructive migration chain. No automatic move or deletion of existing audio is performed.
 
-In **Library → Backup / Recover Library**:
-- **Export Library / Choose Folder**: select a folder using Android's file picker. An independent timestamped snapshot includes audio, LRC, JSON metadata, album membership and metadata-only tracks. Each copied audio file is verified using SHA-256. Existing files are never overwritten.
-- **Recover from Music Folder**: select a folder containing music, a previous snapshot, or MP3/LRC pairs. Recovery is offline, additive, and hash-deduplicated. Existing entries are not overwritten; missing files can be reattached. Album membership is restored by audio hash or backup metadata ID.
-- **Recover Unlinked Local Files**: scan private app-managed music for unreferenced audio without deleting it.
-- **Use Default Music Folder**: future downloaded audio is mirrored to shared Music/Nothing Player via MediaStore. When a folder is explicitly chosen, new audio and sidecars are mirrored there instead.
+## Shared file storage
 
-A failed backup does not delete a successfully imported track. Check the warning in the protection dialog and export again if necessary. The internal copy remains the playback source, so backup needs additional space. Removing a library entry or version leaves its audio intact for recovery. Existing private MP3 files are not automatically copied until an explicit export. The default MediaStore destination contains audio only; choose a folder and export for LRC and metadata. Backup does not include credentials, full settings, listening history, or complete audio-variant relationships. Tracks removed by a previous uninstall or data clear cannot be restored by this feature unless another copy exists.
+New downloaded music and lyrics are stored in the visible internal-storage folder **Download/Nothing Player/** using Android MediaStore Downloads. There is no permanent private copy of newly downloaded audio. Files are staged in the app cache while downloading/converting, verified by SHA-256, published with IS_PENDING and then referenced by content URI. The temporary file is discarded after processing. Playback, audio variants, Audio DNA, ReplayGain and lyrics transcription resolve the same audio location, including legacy paths and imported document URIs.
+
+Synchronized lyrics are saved as UTF-8 .lrc, plain lyrics as .txt. New or edited lyrics are saved on import, search result application, manual edits and transcription. Identical versions are reused; changed lyrics get a timestamped revision without overwriting existing files. Room retains a local text copy and library metadata for fast display; the public files are independently accessible. If publication fails, the text remains in Room and the Library backup dialog displays a warning. A missing text is not fabricated. Folder-imported audio remains in the selected original folder; its saved lyrics are also written to the public Nothing Player folder.
+
+In **Library → Backup Library → Export Library**, select a separate destination using Android's file picker. An independent timestamped snapshot includes audio, LRC/TXT, JSON metadata, album membership and metadata-only tracks. Each copied audio file is verified using SHA-256. Existing files are never overwritten. The export choice does not change primary storage.
+
+Public files are designed to survive uninstall/data clearing; after reinstall grant access again using the folder importer. Database metadata/settings are not guaranteed to survive uninstall, and no Recovery/JSON reconstruction is provided. Existing private MP3 files from older versions are not moved or deleted automatically; export them explicitly if needed. Removing an entry or variant leaves its original audio intact.
+
+## Bulk MP3 import
+
+Open **Library → + → Import MP3 folder**, select a directory in Android's system file picker, and grant access. Every directly contained .mp3 file (case-insensitive extension) is indexed. Subdirectories are not scanned. The app persists read access to the selected tree and plays the original files without moving or copying them. The original files must remain accessible. Existing rows and matching audio hashes, including alternative audio versions, are skipped; a bad file does not prevent other files from being imported. ID3 metadata and embedded artwork are read locally; matching .lrc and .txt files, including the latest Nothing Player lyric revisions, are imported without a network request. The operation reports added, skipped and failed counts. No automatic provider search runs during the batch; use the existing lyrics search afterwards. The individual/multi-file picker remains available.
 
 ## Lyrics Search
 
@@ -21,5 +27,5 @@ Provider limits and availability can still reduce the number of results. No clai
 ## Verification
 
 - JVM regression tests use synthetic LRCLIB responses including valid LRC after item 8, provider failures and duration ranking.
-- Instrumentation tests check removal without deleting audio, preservation of existing LRC and Room migration 15 → 16.
-- On a physical ARM64 device before broad rollout: install over v0.10.0, verify track count and playback; export to a folder, inspect the files and hashes; recover from the folder without duplicates; remove an entry and recover it; verify public copies survive uninstall on a disposable test library only; test several real tracks across providers.
+- Instrumentation tests check public audio after staging cleanup, public lyric extensions and revisions, legacy and content URI resolution, removal without deleting audio, preservation of existing LRC and Room migration 15 → 16.
+- On a physical ARM64 device before broad rollout: install over the current signed release, verify track count and playback; select a folder with multiple MP3s, a matching LRC, duplicates and a corrupt file; repeat the import and restart the app to verify persisted read access; download a permitted MP3 and play it directly from the shared folder, edit or generate lyrics and inspect the resulting files, exercise ReplayGain and Audio DNA; verify export files and hashes; verify public files survive uninstall on a disposable test library only; test several real tracks across providers.
