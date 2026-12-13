@@ -94,11 +94,18 @@ internal class LibraryProtection(private val context: Context) {
                 if (text.isBlank()) return
                 val bytes = text.toByteArray(Charsets.UTF_8)
                 val sum = digest(bytes)
-                val primary = "$base.$ext"
-                val existing = findShared(primary)
-                val target = if (existing.isEmpty() || existing.any { matches(it, sum) }) primary
-                    else "$base [lyrics-${sum.take(12)}].$ext"
-                publish(target, "text/plain", sum) { bytes.inputStream() }
+                synchronized(publicWriteLock) {
+                    val primary = "$base.$ext"
+                    val previous = findLatestLyrics(base, ext)
+                    if (previous != null && matches(previous, sum)) return@synchronized
+                    val target = if (previous == null) primary
+                        else "$base [lyrics-${System.currentTimeMillis()}-${sum.take(12)}].$ext"
+                    // MediaStore derives filename extensions from MIME types. Use the
+                    // platform mapping, including unknown .lrc, instead of text/plain.
+                    val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                        ?: "application/octet-stream"
+                    publish(target, type, sum) { bytes.inputStream() }
+                }
             }
             save(track.lyricsLrc, "lrc")
             save(track.lyrics, "txt")
@@ -126,6 +133,22 @@ internal class LibraryProtection(private val context: Context) {
             }
         }.orEmpty()
 
+    private fun findLatestLyrics(base: String, ext: String): Uri? {
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
+        return resolver.query(collection, columns,
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0 AND (${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)",
+            arrayOf(publicPath, "$base.$ext", "$base [lyrics-%].$ext"),
+            "${MediaStore.MediaColumns._ID} DESC")?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1)
+                if (name == "$base.$ext" || (name.startsWith("$base [lyrics-") && name.endsWith("].$ext"))) {
+                    return@use android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+                }
+            }
+            null
+        }
+    }
+
     private fun matches(uri: Uri, expected: String): Boolean = runCatching { hash(uri) == expected }.getOrDefault(false)
 
     private fun publish(filename: String, type: String, expected: String, input: () -> InputStream): Uri =
@@ -142,6 +165,9 @@ internal class LibraryProtection(private val context: Context) {
                 input().use { source -> requireNotNull(resolver.openOutputStream(destination, "w")).use { source.copyTo(it) } }
                 check(hash(destination) == expected) { "Shared file checksum mismatch" }
                 check(resolver.update(destination, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+                val actual = resolver.query(destination, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                check(actual?.substringAfterLast('.')?.equals(filename.substringAfterLast('.'), true) == true) { "Android changed the file extension" }
                 destination
             } catch (error: Exception) {
                 // Only discard the incomplete row created by this invocation.
