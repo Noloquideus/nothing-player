@@ -12,10 +12,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import dev.noloquideus.nothingplayer.network.SharedHttpClient
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 enum class LyricsKind { SYNCED, PLAIN }
 
@@ -30,8 +30,7 @@ data class LyricsMatch(
 
 /** Search providers are deliberately independent: a failed provider cannot hide the next one. */
 class LyricsLookupRepository(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .callTimeout(12, TimeUnit.SECONDS).build(),
+    private val client: OkHttpClient = SharedHttpClient.metadata,
 ) {
     suspend fun search(
         title: String,

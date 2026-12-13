@@ -12,10 +12,11 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import dev.noloquideus.nothingplayer.network.SharedHttpClient
 
 class RadioSourcesRepository(
     private val radioBrowser: RadioBrowserRepository,
-    private val client: OkHttpClient = OkHttpClient(),
+    private val client: OkHttpClient = SharedHttpClient.metadata,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     suspend fun featured(source: RadioSource, limit: Int = DEFAULT_LIMIT): Result<List<RadioStation>> = when (source) {
