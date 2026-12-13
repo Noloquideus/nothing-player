@@ -99,8 +99,6 @@ internal class LibraryProtection(private val context: Context) {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.MIME_TYPE, mime(suffix))
             put(MediaStore.Audio.Media.RELATIVE_PATH, path)
-            put(MediaStore.Audio.Media.TITLE, track.title)
-            put(MediaStore.Audio.Media.ARTIST, track.artist)
             put(MediaStore.Audio.Media.IS_PENDING, 1)
         }
         val destination = requireNotNull(resolver.insert(collection, values)) { "Cannot create public music copy" }
@@ -126,6 +124,7 @@ internal class LibraryProtection(private val context: Context) {
             try {
                 source(audio).use { input -> requireNotNull(resolver.openOutputStream(output.uri, "w")).use { input.copyTo(it) } }
                 check(hash(output.uri) == digest) { "Export checksum mismatch" }
+                if (output.name != filename) check(output.renameTo(filename) && output.name == filename) { "Provider cannot preserve audio filename" }
             } catch (error: Exception) {
                 runCatching { output.delete() }
                 throw error
