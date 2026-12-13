@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import java.io.File
 
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -140,7 +139,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         trackCrossfades = tracks.associate { track ->
             track.uri to CrossfadeConfig(track.crossfadeEnabled, track.crossfadeDurationMs)
         }
-        trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(context, audioLocationUri(track.uri, track.localFilePath)) }
+        trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(appContext, audioLocationUri(track.uri, track.localFilePath)) }
         val player = _controller.value ?: return
         runtime.setPauseAtEnd(false)
         val currentUri = player.currentMediaItem?.mediaId
