@@ -73,7 +73,7 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 The arm64 SongRec library and its complete Rust source are in `app/src/main`. The release workflow rebuilds the native library with Rust 1.95 and the pinned Android NDK. See [third-party notices](THIRD_PARTY_NOTICES.md) for licenses.
 
-GitHub releases are built with `assembleRelease`, not a debug APK. For stable updates, configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS`. If the keystore secret is absent, CI creates a temporary signing key so the release remains installable, but that fallback key is not suitable for long-term updates.
+GitHub releases are built with `assembleRelease`, not a debug APK. Configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS` before creating a release tag. The workflow refuses to publish a release when the stable keystore is missing, preventing an APK from being signed with a temporary key that cannot update an installed build.
 
 ## Audio DNA
 
@@ -104,7 +104,7 @@ Downloaded MP3 files are kept in app-owned private storage and are removed by An
 
 ## Privacy
 
-Nothing Player has no account, analytics, or cloud backend. Network access is used only when the user explicitly downloads audio from a pasted public link. Extraction and MP3 conversion run on the device; cookies and credentials are neither requested nor stored. Imported and downloaded tracks stay on the device.
+Nothing Player has no account, analytics, or cloud backend. Network access is opt-in and is used for pasted audio links, artwork and lyrics lookup, radio catalogues, remote music servers, and optional recognition or transcription providers. Audio DNA and local SongRec fingerprint generation run on the device. When the user selects a cloud transcription or recognition provider, the selected audio or fingerprint is sent to that provider and its own limits and privacy policy apply. API keys are encrypted with Android Keystore and are not written to logs. Imported and downloaded tracks stay on the device.
 
 ## Vendor SDK
 
