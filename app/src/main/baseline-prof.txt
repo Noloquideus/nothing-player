@@ -1,5 +1,5 @@
 # Startup hot paths kept deliberately small. The profile is packaged by the
 # Android Gradle plugin and installed by androidx.profileinstaller.
-HSPLdev/noloquideus/nothingplayer/MainActivity;
-HSPLdev/noloquideus/nothingplayer/ui/NothingPlayerAppKt;
-HSPLdev/noloquideus/nothingplayer/NothingPlayerApplication;
+Ldev/noloquideus/nothingplayer/MainActivity;
+Ldev/noloquideus/nothingplayer/ui/NothingPlayerAppKt;
+Ldev/noloquideus/nothingplayer/NothingPlayerApplication;
