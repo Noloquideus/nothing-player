@@ -81,7 +81,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+    val currentMediaId by viewModel.currentMediaId.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val audioVariants by viewModel.audioVariants.collectAsStateWithLifecycle()
@@ -191,8 +191,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         val track = pagedTracks[index] ?: return@items
                         TrackRow(
                             track,
-                            selected = playback.currentMediaId == track.uri,
-                            onClick = { if (playback.currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
+                            selected = currentMediaId == track.uri,
+                            onClick = { if (currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
                             onEdit = { viewModel.beginEdit(track) },
                             onAudioDna = { onOpenAudioDna(track.uri) },
@@ -214,11 +214,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     }
                 }
             }
-            val current = allTracks.firstOrNull { it.uri == playback.currentMediaId }
-            if (current != null) {
-                MiniPlayer(current, playback, onOpenPlayer, viewModel::togglePlayPause)
-                Spacer(Modifier.height(6.dp))
-            }
+            LibraryMiniPlayer(allTracks, viewModel, onOpenPlayer)
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceAround) {
                 Text("▤\nLibrary", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
                 Text("◉\nRadio", modifier = Modifier.clickable(onClick = onOpenRadio).padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
@@ -301,6 +297,24 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onAttachSong = viewModel::attachTrackToArtist,
             onDismiss = viewModel::closeArtists,
         )
+    }
+}
+
+@Composable
+private fun LibraryMiniPlayer(
+    tracks: List<Track>,
+    viewModel: LibraryViewModel,
+    onOpenPlayer: () -> Unit,
+) {
+    // Keep the 500 ms playback clock below the library screen. Scrolling and rows
+    // now recompose only when the current media id or library data changes.
+    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+    val current = remember(tracks, playback.currentMediaId) {
+        tracks.firstOrNull { it.uri == playback.currentMediaId }
+    }
+    if (current != null) {
+        MiniPlayer(current, playback, onOpenPlayer, viewModel::togglePlayPause)
+        Spacer(Modifier.height(6.dp))
     }
 }
 

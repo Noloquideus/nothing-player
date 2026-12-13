@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import kotlinx.coroutines.flow.stateIn
@@ -111,6 +112,12 @@ class LibraryViewModel(
         repository.pagedTracks(search, artistId, artistName)
     }.cachedIn(scope)
     val playbackState = playback.state
+    /** Media id changes only when the track changes; unlike playbackState this does not
+     * invalidate the whole library every 500 ms while the progress clock advances. */
+    val currentMediaId = playback.state
+        .map { it.currentMediaId }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     fun setSearchQuery(value: String) { query.value = value }
     fun openArtists() { _artistSheetOpen.value = true }
