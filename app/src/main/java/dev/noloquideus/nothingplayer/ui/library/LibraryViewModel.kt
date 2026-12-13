@@ -240,7 +240,7 @@ class LibraryViewModel(
 
     fun exportLibrary(uri: Uri) = libraryOperation {
         val result = repository.exportLibrary(uri)
-        "Exported ${result.imported} audio files; ${result.errors.size} failed. Future downloads use the selected folder."
+        "Exported ${result.imported} audio files; ${result.errors.size} failed."
     }
 
     private val _folderImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -259,11 +259,6 @@ class LibraryViewModel(
                     (result.errors.firstOrNull()?.let { " · $it" } ?: "")
             }
         } finally { _folderImportProgress.value = null }
-    }
-
-    fun useDefaultMusicFolder() = libraryOperation {
-        repository.useDefaultMusicBackupFolder()
-        "New downloads will be copied to Music/Nothing Player"
     }
 
     fun musicBackupWarning(): String? = repository.musicBackupWarning()
