@@ -5,6 +5,9 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -52,14 +55,21 @@ class LyricsLookupRepository(
         val ordered = sources.flatMap { source ->
             if (source == LyricsSource.AUTO) defaultSources(kind) else listOf(source)
         }.distinct()
-        ordered.flatMap { source ->
-            if (ordered.size == 1) searchSource(source, title, artist, durationMs)
-            else try { searchSource(source, title, artist, durationMs) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { emptyList() }
-        }.filter { match ->
+        val outcomes = coroutineScope {
+            ordered.map { source ->
+                async {
+                    try { Result.success(searchSource(source, title, artist, durationMs)) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (error: Exception) { Result.failure<List<LyricsMatch>>(error) }
+                }
+            }.awaitAll()
+        }
+        if (outcomes.isNotEmpty() && outcomes.all { it.isFailure }) {
+            error("Lyrics providers unavailable: " + ordered.joinToString { it.title })
+        }
+        outcomes.flatMap { it.getOrDefault(emptyList()) }.filter { match ->
             (if (kind == LyricsKind.SYNCED) match.lrc.isNotBlank() else match.plain.isNotBlank()) &&
-                matchScore(title, artist, match) >= 2
+                matchScore(title, artist, match) >= 1
         }
             .sortedWith(compareByDescending<LyricsMatch> { matchScore(title, artist, it) }
                 .thenBy { ordered.indexOf(it.source) })
@@ -87,7 +97,7 @@ class LyricsLookupRepository(
     }
 
     private fun automaticSources(kind: LyricsKind): List<LyricsSource> = when (kind) {
-        LyricsKind.SYNCED -> listOf(LyricsSource.LRCLIB)
+        LyricsKind.SYNCED -> listOf(LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)
         LyricsKind.PLAIN -> listOf(LyricsSource.GENIUS, LyricsSource.LRCLIB)
     }
 
@@ -154,8 +164,18 @@ class LyricsLookupRepository(
         .replace(Regex("(?i)</p>"), "\n"), Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
     private fun lrclib(title: String, artist: String): List<LyricsMatch> {
-        val root = get("https://lrclib.net/api/search?q=${enc("$artist $title")}").array()
-        return root.take(8).mapNotNull { item ->
+        val cleanTitle = cleanQuery(title)
+        val cleanArtist = cleanQuery(artist).takeUnless { it.equals("Unknown artist", true) }.orEmpty()
+        val queries = listOf(
+            "q=${enc("$cleanArtist $cleanTitle".trim())}",
+            "track_name=${enc(cleanTitle)}" + (if (cleanArtist.isBlank()) "" else "&artist_name=${enc(cleanArtist)}"),
+            "q=${enc(cleanTitle)}",
+        ).distinct()
+        val responses = queries.map { query -> runCatching { get("https://lrclib.net/api/search?$query").array() } }
+        if (responses.all { it.isFailure }) throw responses.first().exceptionOrNull()!!
+        return responses.flatMap { it.getOrDefault(JsonArray(emptyList())) }
+            .distinctBy { item -> item.jsonObject.string("id").ifBlank { item.toString() } }
+            .mapNotNull { item ->
             val row = item.jsonObject
             val name = row.string("trackName").ifBlank { row.string("name") }
             if (name.isBlank()) return@mapNotNull null
@@ -171,15 +191,13 @@ class LyricsLookupRepository(
             .obj().getValue("hits").jsonArray
         return hits.filter { item ->
             val row = item.jsonObject
-            matchScore(title, artist, LyricsMatch(row.string("title"), row.string("artist"), LyricsSource.LRC_RED, "")) >= 2
-        }.take(4).mapNotNull { item ->
+            matchScore(title, artist, LyricsMatch(row.string("title"), row.string("artist"), LyricsSource.LRC_RED, "")) >= 1
+        }.take(20).mapNotNull { item ->
             val row = item.jsonObject
             val name = row.string("title")
             val performer = row.string("artist")
             val isrc = row.string("isrc")
-            val seconds = row["duration"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
-            if (isrc.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.LRC_RED, "")) < 2 ||
-                (durationMs > 0 && seconds != null && kotlin.math.abs(seconds - durationMs / 1000.0) > 8.0)) return@mapNotNull null
+            if (isrc.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.LRC_RED, "")) < 1) return@mapNotNull null
             val url = "https://lrc.red/s/${enc(isrc)}.ttml"
             val ttml = runCatching { get(url, RED_AGENT) }.getOrNull() ?: return@mapNotNull null
             val lrc = ttmlToLrc(ttml)
@@ -189,14 +207,14 @@ class LyricsLookupRepository(
     }
 
     private fun netease(title: String, artist: String): List<LyricsMatch> {
-        val url = "https://music.163.com/api/search/get?s=${enc("$artist $title")}&type=1&limit=8&offset=0"
+        val url = "https://music.163.com/api/search/get?s=${enc("$artist $title")}&type=1&limit=30&offset=0"
         val songs = get(url, NETEASE_AGENT).obj()["result"]?.jsonObject?.get("songs")?.jsonArray ?: return emptyList()
-        return songs.take(8).mapNotNull { item ->
+        return songs.mapNotNull { item ->
             val row = item.jsonObject
             val id = row.string("id")
             val performer = row["artists"]?.jsonArray?.joinToString(", ") { it.jsonObject.string("name") }.orEmpty()
             val name = row.string("name")
-            if (id.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.NETEASE, "")) < 2) return@mapNotNull null
+            if (id.isBlank() || matchScore(title, artist, LyricsMatch(name, performer, LyricsSource.NETEASE, "")) < 1) return@mapNotNull null
             val lyrics = runCatching { get("https://music.163.com/api/song/lyric?id=$id&lv=-1&kv=-1&tv=-1", NETEASE_AGENT).obj() }.getOrNull()
                 ?: return@mapNotNull null
             val lrc = lyrics["lrc"]?.jsonObject?.string("lyric").orEmpty().trim()
@@ -273,8 +291,12 @@ class LyricsLookupRepository(
     private fun JsonObject.string(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun plainFromLrc(value: String) = LrcParser.parse(value).map { it.text.trim() }.filter(String::isNotBlank).joinToString("\n")
+    private fun cleanQuery(value: String): String = value
+        .replace(Regex("""(?i)\s*[\[(](official (music )?video|official audio|lyrics?|lyric video|audio|hd|4k)[\])]"""), "")
+        .trim()
+
     private fun matchScore(title: String, artist: String, match: LyricsMatch): Int {
-        fun normalize(value: String) = value.lowercase().replace("ё", "е").replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        fun normalize(value: String) = java.text.Normalizer.normalize(cleanQuery(value), java.text.Normalizer.Form.NFKC).lowercase(java.util.Locale.ROOT).replace("ё", "е").replace(Regex("[^\\p{L}\\p{N}]+"), "")
         val a = normalize(title)
         val b = normalize(match.title)
         if (a.isBlank() || b.isBlank() || !(a == b || a.contains(b) || b.contains(a))) return 0
