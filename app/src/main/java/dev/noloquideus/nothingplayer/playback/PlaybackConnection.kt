@@ -9,6 +9,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -73,11 +76,14 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private var trackCrossfades: Map<String, CrossfadeConfig> = emptyMap()
     private var trackGain: Map<String, Float> = emptyMap()
     private var previousMediaId: String? = null
-    private var crossfadeJob: Job? = null
     private var radioRetryJob: Job? = null
     private var radioRetryAttempt = 0
     private var playbackError: String? = null
     private var failedMediaId: String? = null
+    private var overlapPlayer: ExoPlayer? = null
+    private var overlapMediaId: String? = null
+    private var overlapJob: Job? = null
+    private var suppressTransitionFade = false
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -89,8 +95,6 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             val player = _controller.value ?: return
-            val hadOutgoing = previousMediaId != null
-            val outgoing = effectiveCrossfade(previousMediaId)
             if (failedMediaId != null && previousMediaId == failedMediaId && mediaItem?.mediaId != failedMediaId) {
                 playbackError = "Skipped ${failedMediaId?.substringAfterLast('/')?.takeLast(48) ?: "track"} after a playback retry failed"
                 failedMediaId = null
@@ -98,10 +102,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                 playbackError = null
             }
             previousMediaId = mediaItem?.mediaId
-            crossfadeJob?.cancel()
-            if (mediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) != true && outgoing.enabled && hadOutgoing) {
-                rampInAfterTransition(player, outgoing.durationMs)
-            } else player.volume = baseVolume(mediaItem?.mediaId)
+            if (suppressTransitionFade) suppressTransitionFade = false
+            else player.volume = baseVolume(mediaItem?.mediaId)
             publish(player)
         }
         override fun onPlayerError(error: PlaybackException) {
@@ -131,6 +133,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     fun setQueue(tracks: List<Track>, force: Boolean = false, albumId: Long? = null) {
+        cancelOverlap()
         if (!force && albumId != _activeAlbumId.value) return
         if (force) setActiveAlbum(albumId)
         trackCrossfades = tracks.associate { track ->
@@ -138,6 +141,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(track.localFilePath) }
         val player = _controller.value ?: return
+        PlaybackService.setPauseAtEndOfMediaItems(false)
         val currentUri = player.currentMediaItem?.mediaId
         if (!force && (currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true || currentUri?.startsWith(REMOTE_MEDIA_PREFIX) == true)) return
         val savedUri = resumePrefs.getString(KEY_MEDIA_ID, null)
@@ -223,6 +227,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     fun playRadio(station: RadioStation, resolvedUrl: String) {
+        cancelOverlap()
         val player = _controller.value ?: return
         setActiveAlbum(null)
         val mediaId = "$RADIO_MEDIA_PREFIX${station.stationUuid}"
@@ -255,6 +260,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     fun playRemoteTrack(track: RemoteTrack, queue: List<RemoteTrack>) {
+        cancelOverlap()
         val player = _controller.value ?: return
         setActiveAlbum(null)
         val items = queue.map { item ->
@@ -275,8 +281,13 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         player.play()
     }
 
-    fun togglePlayPause() = _controller.value?.let { if (it.isPlaying) it.pause() else it.play() } ?: Unit
-    fun seekTo(positionMs: Long) = _controller.value?.seekTo(positionMs) ?: Unit
+    fun togglePlayPause() = _controller.value?.let {
+        if (it.isPlaying) { cancelOverlap(); it.pause() } else it.play()
+    } ?: Unit
+    fun seekTo(positionMs: Long) {
+        cancelOverlap()
+        _controller.value?.seekTo(positionMs)
+    }
     fun setLoopStart() {
         val player = _controller.value ?: return
         loopStartMs = player.currentPosition.coerceAtLeast(0L)
@@ -299,7 +310,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         crossfadeEnabled = enabled
         resumePrefs.edit().putBoolean(KEY_CROSSFADE_ENABLED, enabled).apply()
         if (!effectiveCrossfade(_controller.value?.currentMediaItem?.mediaId).enabled) {
-            crossfadeJob?.cancel()
+            cancelOverlap()
             _controller.value?.let { it.volume = baseVolume(it.currentMediaItem?.mediaId) }
         }
         _controller.value?.let(::publish)
@@ -312,8 +323,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(speed = speed)
     fun setPlaybackPitch(pitch: Float) = setPlaybackParameters(pitch = pitch)
     fun resetPlaybackParameters() = setPlaybackParameters(speed = 1f, pitch = 1f)
-    fun previous() = _controller.value?.seekToPreviousMediaItem() ?: Unit
-    fun next() = _controller.value?.seekToNextMediaItem() ?: Unit
+    fun previous() { cancelOverlap(); _controller.value?.seekToPreviousMediaItem() }
+    fun next() { cancelOverlap(); _controller.value?.seekToNextMediaItem() }
     fun playNext(track: Track) {
         val player = _controller.value ?: return
         val source = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == track.uri } ?: return
@@ -366,7 +377,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             radioRetryJob = null
             radioRetryAttempt = 0
         }
-        applyCrossfadeFadeOut(player)
+        maybeStartTrueCrossfade(player)
         val loopEnd = loopEndMs
         if (loopStartMs != null && loopEnd != null && player.currentPosition >= loopEnd) {
             player.seekTo(loopStartMs!!)
@@ -420,31 +431,82 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
     }
 
-    private fun applyCrossfadeFadeOut(player: Player) {
-        val config = effectiveCrossfade(player.currentMediaItem?.mediaId)
-        if (!config.enabled || !player.hasNextMediaItem() || player.duration <= 0L) {
-            if (crossfadeJob == null && player.volume != baseVolume(player.currentMediaItem?.mediaId)) player.volume = baseVolume(player.currentMediaItem?.mediaId)
+    /**
+     * Starts the next item on a second ExoPlayer before the current item ends.
+     * The MediaSession player is paused exactly at the boundary, moved to the
+     * secondary player's current position, and resumed, preserving the queue.
+     */
+    private fun maybeStartTrueCrossfade(player: Player) {
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        val config = effectiveCrossfade(mediaId)
+        val nextIndex = player.nextMediaItemIndex
+        if (!config.enabled || nextIndex == C.INDEX_UNSET || player.duration <= 0L) {
+            if (overlapJob == null && player.volume != baseVolume(mediaId)) player.volume = baseVolume(mediaId)
             return
         }
+        if (overlapJob != null || overlapMediaId == mediaId) return
         val remaining = player.duration - player.currentPosition
-        if (remaining in 1..config.durationMs) {
-            player.volume = baseVolume(player.currentMediaItem?.mediaId) * (remaining.toFloat() / config.durationMs).coerceIn(0f, 1f)
-        } else if (remaining > config.durationMs && player.volume != baseVolume(player.currentMediaItem?.mediaId) && crossfadeJob == null) {
-            player.volume = baseVolume(player.currentMediaItem?.mediaId)
+        if (remaining !in 1..config.durationMs) return
+        val nextItem = player.getMediaItemAt(nextIndex)
+        val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext).build().also { created ->
+            created.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                false,
+            )
+            created.repeatMode = Player.REPEAT_MODE_OFF
+            overlapPlayer = created
+        }
+        overlapMediaId = mediaId
+        PlaybackService.setPauseAtEndOfMediaItems(true)
+        secondary.stop()
+        secondary.clearMediaItems()
+        secondary.setMediaItem(nextItem)
+        secondary.volume = 0f
+        secondary.prepare()
+        secondary.play()
+        overlapJob = scope.launch {
+            var handedOff = false
+            try {
+                val fadeStart = (player.duration - config.durationMs).coerceAtLeast(0L)
+                while (isActive && player.currentMediaItem?.mediaId == mediaId && player.currentPosition < player.duration) {
+                    val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
+                    player.volume = baseVolume(mediaId) * (1f - progress)
+                    secondary.volume = baseVolume(nextItem.mediaId) * progress
+                    delay(20L)
+                }
+                if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
+                val nextPosition = secondary.currentPosition.coerceAtLeast(0L)
+                secondary.pause()
+                suppressTransitionFade = true
+                PlaybackService.setPauseAtEndOfMediaItems(false)
+                player.seekToNextMediaItem()
+                player.seekTo(nextPosition)
+                player.volume = baseVolume(nextItem.mediaId)
+                player.play()
+                handedOff = true
+                secondary.clearMediaItems()
+                overlapMediaId = nextItem.mediaId
+            } finally {
+                if (!handedOff) {
+                    secondary.pause()
+                    secondary.clearMediaItems()
+                    secondary.volume = 0f
+                }
+                overlapJob = null
+            }
         }
     }
 
-    private fun rampInAfterTransition(player: MediaController, durationMs: Long) {
-        crossfadeJob?.cancel()
-        val targetVolume = baseVolume(player.currentMediaItem?.mediaId)
-        player.volume = 0f
-        crossfadeJob = scope.launch {
-            val steps = (durationMs / 50L).toInt().coerceAtLeast(1)
-            repeat(steps) { step ->
-                player.volume = targetVolume * ((step + 1).toFloat() / steps).coerceIn(0f, 1f)
-                delay(50L)
-            }
-            crossfadeJob = null
+    private fun cancelOverlap() {
+        overlapJob?.cancel()
+        overlapJob = null
+        overlapMediaId = null
+        suppressTransitionFade = false
+        PlaybackService.setPauseAtEndOfMediaItems(false)
+        overlapPlayer?.let { secondary ->
+            secondary.pause()
+            secondary.clearMediaItems()
+            secondary.volume = 0f
         }
     }
 
@@ -490,6 +552,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     }
 
     fun disconnect() {
+        cancelOverlap()
         controllerFuture?.cancel(true)
         controllerFuture = null
         radioRetryJob?.cancel()
@@ -505,6 +568,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         previousMediaId = null
         playbackError = null
         failedMediaId = null
+        overlapPlayer?.release()
+        overlapPlayer = null
         _state.value = _state.value.copy(isConnected = false)
     }
 

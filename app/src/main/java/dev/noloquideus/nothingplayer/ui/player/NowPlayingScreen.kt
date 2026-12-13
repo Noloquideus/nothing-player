@@ -373,7 +373,7 @@ private fun formatBytes(bytes: Long): String = when {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Track transition", style = MaterialTheme.typography.titleMedium)
-                Text("Sequential fade (no track overlap)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Two-player overlap crossfade", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(playback.crossfadeEnabled, viewModel::setCrossfadeEnabled, enabled = !playback.crossfadeOverridden)
         }
