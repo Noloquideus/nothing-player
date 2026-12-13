@@ -45,29 +45,16 @@ internal class LibraryProtection(private val context: Context) {
         digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun backupDownloaded(file: File, track: TrackEntity) {
-        try {
-            val audio = Uri.fromFile(file)
-            val chosen = preferences.getString("folder", null)
-            if (chosen != null) exportTrack(root(Uri.parse(chosen)), audio, file.extension, track)
-            else copyToPublicMusic(audio, track, file.extension)
-            preferences.edit().remove("last_error").apply()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            // A backup failure must not invalidate an already imported track.
-            preferences.edit().putString("last_error", "Automatic backup failed. Export your library from the Library screen.").apply()
-            Log.w("LibraryProtection", "Automatic backup failed", error)
-        }
-    }
-
     fun lastError(): String? = preferences.getString("last_error", null)
 
     private fun safe(value: String): String = value.replace(Regex("""[^\p{L}\p{N} ._()-]"""), "_")
         .trim().trim('.').take(24).ifBlank { "Unknown" }
 
+    private fun stem(title: String, artist: String, hash: String): String =
+        "${safe(artist)} - ${safe(title)} [${hash.take(16)}]"
+
     private fun name(track: TrackEntity, hash: String, extension: String): String =
-        "${safe(track.artist)} - ${safe(track.title)} [${hash.take(16)}].$extension"
+        "${stem(track.title, track.artist, hash)}.$extension"
 
     private fun extension(value: String): String = value.lowercase().takeIf { it in AUDIO_EXTENSIONS } ?: "mp3"
     private fun mime(ext: String): String = when (ext) {
@@ -80,37 +67,89 @@ internal class LibraryProtection(private val context: Context) {
         else -> "application/octet-stream"
     }
 
-    private fun copyToPublicMusic(audio: Uri, track: TrackEntity, ext: String) {
+    /** Publish the validated temporary audio into the shared Downloads collection.
+     * The returned content URI, not a private copy, is used for playback.
+     */
+    fun saveAudio(file: File, title: String, artist: String): Uri {
+        val audio = Uri.fromFile(file)
         val digest = hash(audio)
-        val suffix = extension(ext)
-        val displayName = name(track, digest, suffix)
-        val path = Environment.DIRECTORY_MUSIC + "/Nothing Player/"
-        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        // Existing files are verified; never overwrite a file with the same name.
-        val existing = resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID),
-            "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} = ?",
-            arrayOf(displayName, path), null)?.use { cursor ->
+        val suffix = extension(file.extension)
+        val filename = "${stem(title, artist, digest)}.$suffix"
+        return publish(filename, mime(suffix), digest) { source(audio) }
+    }
+
+    /** Export current lyrics independently of Room. Never overwrite user files:
+     * changed text gets a new revision, while identical bytes reuse the existing file.
+     */
+    fun saveLyrics(track: TrackEntity) {
+        try {
+            if (track.lyrics.isBlank() && track.lyricsLrc.isBlank()) return
+            val location = audioLocationUri(track.uri, track.localFilePath)
+            val sharedName = if (location.scheme == "content" && location.authority == "media") {
+                resolver.query(location, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            } else null
+            val base = sharedName?.substringBeforeLast('.') ?: stem(track.title, track.artist,
+                track.audioHash ?: digest(track.uri.toByteArray(Charsets.UTF_8)))
+            fun save(text: String, ext: String) {
+                if (text.isBlank()) return
+                val bytes = text.toByteArray(Charsets.UTF_8)
+                val sum = digest(bytes)
+                val primary = "$base.$ext"
+                val existing = findShared(primary)
+                val target = if (existing.isEmpty() || existing.any { matches(it, sum) }) primary
+                    else "$base [lyrics-${sum.take(12)}].$ext"
+                publish(target, "text/plain", sum) { bytes.inputStream() }
+            }
+            save(track.lyricsLrc, "lrc")
+            save(track.lyrics, "txt")
+            preferences.edit().remove("last_error").apply()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            preferences.edit().putString("last_error", "Could not save lyrics to Download/Nothing Player. Your text remains in the library.").apply()
+            Log.w("LibraryProtection", "Shared lyrics save failed", error)
+        }
+    }
+
+    private fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    private val publicPath = Environment.DIRECTORY_DOWNLOADS + "/Nothing Player/"
+
+    private fun findShared(filename: String): List<Uri> =
+        resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
+            arrayOf(filename, publicPath), null)?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(android.content.ContentUris.withAppendedId(collection, cursor.getLong(0)))
             }
         }.orEmpty()
-        if (existing.any { runCatching { hash(it) == digest }.getOrDefault(false) }) return
-        val values = ContentValues().apply {
-            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Audio.Media.MIME_TYPE, mime(suffix))
-            put(MediaStore.Audio.Media.RELATIVE_PATH, path)
-            put(MediaStore.Audio.Media.IS_PENDING, 1)
+
+    private fun matches(uri: Uri, expected: String): Boolean = runCatching { hash(uri) == expected }.getOrDefault(false)
+
+    private fun publish(filename: String, type: String, expected: String, input: () -> InputStream): Uri =
+        synchronized(publicWriteLock) {
+            findShared(filename).firstOrNull { matches(it, expected) }?.let { return@synchronized it }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                put(MediaStore.MediaColumns.MIME_TYPE, type)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, publicPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val destination = requireNotNull(resolver.insert(collection, values)) { "Cannot create shared file" }
+            try {
+                input().use { source -> requireNotNull(resolver.openOutputStream(destination, "w")).use { source.copyTo(it) } }
+                check(hash(destination) == expected) { "Shared file checksum mismatch" }
+                check(resolver.update(destination, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+                destination
+            } catch (error: Exception) {
+                // Only discard the incomplete row created by this invocation.
+                runCatching { resolver.delete(destination, null, null) }
+                throw error
+            }
         }
-        val destination = requireNotNull(resolver.insert(collection, values)) { "Cannot create public music copy" }
-        try {
-            source(audio).use { input -> requireNotNull(resolver.openOutputStream(destination, "w")).use { input.copyTo(it) } }
-            check(hash(destination) == digest) { "Public music copy failed checksum verification" }
-            check(resolver.update(destination, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null) == 1)
-        } catch (error: Exception) {
-            runCatching { resolver.delete(destination, null, null) }
-            throw error
-        }
-    }
 
     fun exportTrack(directory: DocumentFile, audio: Uri, ext: String, track: TrackEntity): String {
         val digest = hash(audio)
@@ -152,6 +191,8 @@ internal class LibraryProtection(private val context: Context) {
         }
     }
 
+    fun readLocalText(uri: Uri): String? = runCatching { readBoundedText(uri).removePrefix("\uFEFF") }.getOrNull()
+
     fun readLocalLrc(uri: Uri): Pair<String, String>? = runCatching {
         val lrc = readBoundedText(uri).removePrefix("\uFEFF")
         val lines = dev.noloquideus.nothingplayer.lyrics.LrcParser.parse(lrc)
@@ -171,6 +212,7 @@ internal class LibraryProtection(private val context: Context) {
     }
 
     companion object {
+        private val publicWriteLock = Any()
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus")
     }
 }
