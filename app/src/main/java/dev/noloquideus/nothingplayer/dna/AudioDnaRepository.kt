@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.security.MessageDigest
 import java.io.File
 import kotlin.math.abs
@@ -39,8 +41,16 @@ class AudioDnaRepository(context: Context) {
         manager.enqueueUniqueWork(workName(track.uri), if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
+    /** Enqueues a cancellable batch without decoding audio on the UI thread. */
+    suspend fun analyzeBatch(tracks: Iterable<Track>, force: Boolean = false) {
+        for (track in tracks) {
+            currentCoroutineContext().ensureActive()
+            analyze(track, force)
+        }
+    }
+
     companion object {
-        fun sourceHash(track: Track): String = "${track.audioHash.orEmpty()}:${track.durationMs}:${track.localFilePath.orEmpty()}"
+        fun sourceHash(track: Track): String = "v$AUDIO_DNA_ALGORITHM_VERSION:${track.audioHash.orEmpty()}:${track.durationMs}:${track.localFilePath.orEmpty()}"
 
         private fun workName(uri: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(uri.toByteArray())

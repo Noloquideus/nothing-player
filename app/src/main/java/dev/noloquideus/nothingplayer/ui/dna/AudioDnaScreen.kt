@@ -52,6 +52,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
@@ -175,17 +176,19 @@ fun AudioDnaScreen(
     NothingOutlineCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DnaMetric("BPM", if (profile.bpm == 0) "—" else profile.bpm.toString())
-                DnaMetric("KEY EST.", profile.musicalKey)
-                DnaMetric("ENERGY", "${profile.energy}%")
+                DnaMetric("BPM", if (profile.bpm == 0) "—" else "${profile.bpm} (${(profile.bpmConfidence * 100).roundToInt()}%)")
+                DnaMetric("KEY EST.", "${profile.musicalKey} (${(profile.keyConfidence * 100).roundToInt()}%)")
+                DnaMetric("ENERGY", "${profile.energyNormalized}%")
                 DnaMetric("BASS", "${profile.bass}%")
-                DnaMetric("RMS", String.format(Locale.US, "%.1f dBFS", profile.loudnessDbfs))
+                DnaMetric("LUFS-I", String.format(Locale.US, "%.1f LUFS", profile.loudnessLufs))
+                DnaMetric("TRUE PEAK", String.format(Locale.US, "%.1f dBTP", profile.truePeakDbtp))
+                DnaMetric("DYNAMICS", String.format(Locale.US, "%.1f dB / %.1f LU", profile.crestFactorDb, profile.loudnessRangeLu))
                 DnaMetric("MOOD", profile.mood)
             }
             VerticalDivider(Modifier.height(150.dp), color = MaterialTheme.colorScheme.outlineVariant)
             DnaRadar(profile, Modifier.size(138.dp))
         }
-        DnaWaveform(profile.waveformBars(), Modifier.fillMaxWidth().height(52.dp))
+        DnaWaveform((profile.waveformMedium.ifBlank { profile.waveform }).split(',').mapNotNull(String::toIntOrNull), Modifier.fillMaxWidth().height(52.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("AUDIO TRAITS", letterSpacing = 2.sp, fontSize = 12.sp)
         TraitBar("Rhythmic", profile.rhythmic)

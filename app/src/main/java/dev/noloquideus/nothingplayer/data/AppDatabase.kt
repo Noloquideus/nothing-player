@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.noloquideus.nothingplayer.dna.AudioDnaDao
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 14, exportSchema = true)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 15, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
@@ -27,7 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -125,6 +125,26 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_sourceUrl ON tracks(sourceUrl)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_artistId ON tracks(artistId)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_sortOrder ON tracks(sortOrder)")
+            }
+        }
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN waveformMedium TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN waveformFine TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN analysisVersion INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN bpmConfidence REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN halfTime INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN doubleTime INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN keyConfidence REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN loudnessLufs REAL NOT NULL DEFAULT -70")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN truePeakDbtp REAL NOT NULL DEFAULT -70")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN crestFactorDb REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN loudnessRangeLu REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN energyNormalized INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN bassLow INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN bassMid INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN bassHigh INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN structureJson TEXT")
             }
         }
     }

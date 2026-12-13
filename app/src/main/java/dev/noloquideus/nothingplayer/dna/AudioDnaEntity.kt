@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+const val AUDIO_DNA_ALGORITHM_VERSION = 2
+
 @Entity(tableName = "audio_dna")
 data class AudioDnaEntity(
     @PrimaryKey val trackUri: String,
@@ -24,6 +26,22 @@ data class AudioDnaEntity(
     val loudnessDbfs: Float,
     val mood: String,
     val waveform: String,
+    val waveformMedium: String = "",
+    val waveformFine: String = "",
+    val analysisVersion: Int = 2,
+    val bpmConfidence: Float = 0f,
+    val halfTime: Boolean = false,
+    val doubleTime: Boolean = false,
+    val keyConfidence: Float = 0f,
+    val loudnessLufs: Float = -70f,
+    val truePeakDbtp: Float = -70f,
+    val crestFactorDb: Float = 0f,
+    val loudnessRangeLu: Float = 0f,
+    val energyNormalized: Int = 0,
+    val bassLow: Int = 0,
+    val bassMid: Int = 0,
+    val bassHigh: Int = 0,
+    val structureJson: String? = null,
 ) {
     fun waveformBars(): List<Int> = waveform.split(',').mapNotNull(String::toIntOrNull)
 }
