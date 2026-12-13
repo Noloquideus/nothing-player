@@ -1,5 +1,8 @@
 package dev.noloquideus.nothingplayer.playback
 
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.AudioAttributes
@@ -7,7 +10,10 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.LibraryResult
+import com.google.common.util.concurrent.Futures
+import androidx.media3.common.MediaItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
@@ -23,10 +29,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
+    private lateinit var audioManager: AudioManager
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = reapplyAudioEffects()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = reapplyAudioEffects()
+    }
     private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var widgetJob: Job? = null
     private var errorMediaId: String? = null
@@ -35,8 +46,11 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         serviceInstance = this
+        audioManager = getSystemService(AudioManager::class.java)
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
             exoPlayer.pauseAtEndOfMediaItems = false
+            exoPlayer.skipSilenceEnabled = false
             exoPlayer.setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -80,7 +94,35 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, object : MediaLibraryService.MediaLibrarySession.Callback {
+            override fun onGetLibraryRoot(
+                session: MediaLibraryService.MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                params: MediaLibraryService.LibraryParams?,
+            ) = Futures.immediateFuture(
+                LibraryResult.ofItem(
+                    MediaItem.Builder()
+                        .setMediaId(ROOT_ID)
+                        .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle("Nothing Player").setIsBrowsable(true).setIsPlayable(false).build())
+                        .build(),
+                    params,
+                ),
+            )
+
+            override fun onGetChildren(
+                session: MediaLibraryService.MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                parentId: String,
+                page: Int,
+                pageSize: Int,
+                params: MediaLibraryService.LibraryParams?,
+            ) = Futures.immediateFuture(
+                LibraryResult.ofItemList(
+                    if (parentId == ROOT_ID) (0 until player.mediaItemCount).map { player.getMediaItemAt(it) } else emptyList(),
+                    params,
+                ),
+            )
+        }).build()
         widgetJob = widgetScope.launch {
             while (isActive) {
                 delay(2_000L)
@@ -89,7 +131,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibraryService.MediaLibrarySession? = mediaSession
 
     override fun onDestroy() {
         widgetJob?.cancel()
@@ -98,6 +140,7 @@ class PlaybackService : MediaSessionService() {
         _isPlaying.value = false
         _audioSessionId.value = 0
         equalizer.release()
+        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         mediaSession?.release()
         mediaSession = null
         player.release()
@@ -105,7 +148,13 @@ class PlaybackService : MediaSessionService() {
         serviceInstance = null
     }
 
+    private fun reapplyAudioEffects() {
+        val session = player.audioSessionId.takeIf { it > 0 } ?: return
+        equalizer.attach(session, _equalizerSettings.value)
+    }
+
     companion object {
+        private const val ROOT_ID = "library"
         private val _audioSessionId = MutableStateFlow(0)
         val audioSessionId = _audioSessionId.asStateFlow()
         private val _isPlaying = MutableStateFlow(false)

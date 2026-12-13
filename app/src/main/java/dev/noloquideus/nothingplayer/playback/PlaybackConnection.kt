@@ -36,6 +36,7 @@ data class PlaybackState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val shuffleEnabled: Boolean = false,
     val speed: Float = 1f,
     val pitch: Float = 1f,
     val loopStartMs: Long? = null,
@@ -44,6 +45,7 @@ data class PlaybackState(
     val crossfadeDurationMs: Long = 0L,
     val crossfadeOverridden: Boolean = false,
     val radioReconnecting: Boolean = false,
+    val playbackError: String? = null,
 )
 
 class PlaybackConnection(context: Context) : AutoCloseable {
@@ -69,26 +71,43 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private var crossfadeEnabled = resumePrefs.getBoolean(KEY_CROSSFADE_ENABLED, false)
     private var crossfadeDurationMs = resumePrefs.getLong(KEY_CROSSFADE_DURATION, 4_000L).coerceIn(1_000L, 12_000L)
     private var trackCrossfades: Map<String, CrossfadeConfig> = emptyMap()
+    private var trackGain: Map<String, Float> = emptyMap()
     private var previousMediaId: String? = null
     private var crossfadeJob: Job? = null
     private var radioRetryJob: Job? = null
     private var radioRetryAttempt = 0
+    private var playbackError: String? = null
+    private var failedMediaId: String? = null
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player.isPlaying && failedMediaId == player.currentMediaItem?.mediaId) {
+                playbackError = null
+                failedMediaId = null
+            }
+            publish(player)
+        }
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             val player = _controller.value ?: return
             val hadOutgoing = previousMediaId != null
             val outgoing = effectiveCrossfade(previousMediaId)
+            if (failedMediaId != null && previousMediaId == failedMediaId && mediaItem?.mediaId != failedMediaId) {
+                playbackError = "Skipped ${failedMediaId?.substringAfterLast('/')?.takeLast(48) ?: "track"} after a playback retry failed"
+                failedMediaId = null
+            } else if (failedMediaId == null) {
+                playbackError = null
+            }
             previousMediaId = mediaItem?.mediaId
             crossfadeJob?.cancel()
             if (mediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) != true && outgoing.enabled && hadOutgoing) {
                 rampInAfterTransition(player, outgoing.durationMs)
-            } else player.volume = 1f
+            } else player.volume = baseVolume(mediaItem?.mediaId)
             publish(player)
         }
         override fun onPlayerError(error: PlaybackException) {
             val player = _controller.value ?: return
+            playbackError = error.cause?.message ?: error.message ?: "Audio playback failed"
+            failedMediaId = player.currentMediaItem?.mediaId
             if (player.currentMediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) == true) scheduleRadioReconnect(player)
             publish(player)
         }
@@ -117,6 +136,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         trackCrossfades = tracks.associate { track ->
             track.uri to CrossfadeConfig(track.crossfadeEnabled, track.crossfadeDurationMs)
         }
+        trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(track.localFilePath) }
         val player = _controller.value ?: return
         val currentUri = player.currentMediaItem?.mediaId
         if (!force && (currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true || currentUri?.startsWith(REMOTE_MEDIA_PREFIX) == true)) return
@@ -168,6 +188,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         val restorePosition = if (currentUri != null) player.currentPosition else resumePrefs.getLong(KEY_POSITION, 0L)
         player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
         player.repeatMode = resumePrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
+        player.shuffleModeEnabled = resumePrefs.getBoolean(KEY_SHUFFLE, false)
         player.setPlaybackParameters(
             PlaybackParameters(
                 resumePrefs.getFloat(KEY_SPEED, 1f).coerceIn(0.5f, 2f),
@@ -175,7 +196,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             ),
         )
         player.prepare()
-        if (resumePrefs.getBoolean(KEY_PLAYING, false)) player.play()
+        // Process death restores position and queue, but never starts audio
+        // without an explicit user action.
     }
 
     fun playTrack(track: Track, queue: List<Track>) {
@@ -278,7 +300,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         resumePrefs.edit().putBoolean(KEY_CROSSFADE_ENABLED, enabled).apply()
         if (!effectiveCrossfade(_controller.value?.currentMediaItem?.mediaId).enabled) {
             crossfadeJob?.cancel()
-            _controller.value?.volume = 1f
+            _controller.value?.let { it.volume = baseVolume(it.currentMediaItem?.mediaId) }
         }
         _controller.value?.let(::publish)
     }
@@ -310,6 +332,14 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                 Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                 else -> Player.REPEAT_MODE_OFF
             }
+            publish(player)
+        }
+    }
+
+    fun toggleShuffle() {
+        _controller.value?.let { player ->
+            player.shuffleModeEnabled = !player.shuffleModeEnabled
+            resumePrefs.edit().putBoolean(KEY_SHUFFLE, player.shuffleModeEnabled).apply()
             publish(player)
         }
     }
@@ -364,6 +394,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.takeIf { it > 0 } ?: 0L,
             repeatMode = player.repeatMode,
+            shuffleEnabled = player.shuffleModeEnabled,
             speed = player.playbackParameters.speed,
             pitch = player.playbackParameters.pitch,
             loopStartMs = loopStartMs,
@@ -372,6 +403,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             crossfadeDurationMs = resolvedCrossfade.durationMs,
             crossfadeOverridden = resolvedCrossfade.overridden,
             radioReconnecting = radioRetryJob?.isActive == true,
+            playbackError = playbackError,
         )
     }
 
@@ -391,24 +423,25 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private fun applyCrossfadeFadeOut(player: Player) {
         val config = effectiveCrossfade(player.currentMediaItem?.mediaId)
         if (!config.enabled || !player.hasNextMediaItem() || player.duration <= 0L) {
-            if (crossfadeJob == null && player.volume < 1f) player.volume = 1f
+            if (crossfadeJob == null && player.volume != baseVolume(player.currentMediaItem?.mediaId)) player.volume = baseVolume(player.currentMediaItem?.mediaId)
             return
         }
         val remaining = player.duration - player.currentPosition
         if (remaining in 1..config.durationMs) {
-            player.volume = (remaining.toFloat() / config.durationMs).coerceIn(0f, 1f)
-        } else if (remaining > config.durationMs && player.volume < 1f && crossfadeJob == null) {
-            player.volume = 1f
+            player.volume = baseVolume(player.currentMediaItem?.mediaId) * (remaining.toFloat() / config.durationMs).coerceIn(0f, 1f)
+        } else if (remaining > config.durationMs && player.volume != baseVolume(player.currentMediaItem?.mediaId) && crossfadeJob == null) {
+            player.volume = baseVolume(player.currentMediaItem?.mediaId)
         }
     }
 
     private fun rampInAfterTransition(player: MediaController, durationMs: Long) {
         crossfadeJob?.cancel()
+        val targetVolume = baseVolume(player.currentMediaItem?.mediaId)
         player.volume = 0f
         crossfadeJob = scope.launch {
             val steps = (durationMs / 50L).toInt().coerceAtLeast(1)
             repeat(steps) { step ->
-                player.volume = ((step + 1).toFloat() / steps).coerceIn(0f, 1f)
+                player.volume = targetVolume * ((step + 1).toFloat() / steps).coerceIn(0f, 1f)
                 delay(50L)
             }
             crossfadeJob = null
@@ -422,6 +455,12 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             durationMs = (override?.durationMs ?: crossfadeDurationMs).coerceIn(1_000L, 12_000L),
             overridden = override?.enabled != null,
         )
+    }
+
+    private fun baseVolume(mediaId: String?): Float = when {
+        mediaId.isNullOrBlank() -> 1f
+        mediaId.startsWith(RADIO_MEDIA_PREFIX) || mediaId.startsWith(REMOTE_MEDIA_PREFIX) -> 1f
+        else -> trackGain[mediaId] ?: 1f
     }
 
     private fun setActiveAlbum(albumId: Long?) {
@@ -464,6 +503,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         _controller.value = null
         previousMediaId = null
+        playbackError = null
+        failedMediaId = null
         _state.value = _state.value.copy(isConnected = false)
     }
 
@@ -481,6 +522,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         const val KEY_POSITION = "position_ms"
         const val KEY_PLAYING = "playing"
         const val KEY_REPEAT = "repeat_mode"
+        const val KEY_SHUFFLE = "shuffle_enabled"
         const val KEY_SPEED = "playback_speed"
         const val KEY_PITCH = "playback_pitch"
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"

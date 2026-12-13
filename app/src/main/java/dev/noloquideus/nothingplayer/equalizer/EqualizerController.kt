@@ -35,7 +35,7 @@ class EqualizerController {
                 settings.gains.forEachIndexed { index, gain ->
                     val band = ((index.toFloat() / (sliderCount - 1)) * (bands - 1)).toInt().coerceIn(0, bands - 1).toShort()
                     val range = eq.bandLevelRange
-                    val level = (range[0] + (gain + 1f) / 2f * (range[1] - range[0])).toInt().coerceIn(range[0].toInt(), range[1].toInt()).toShort()
+                    val level = (range[0] + (gain + settings.preampDb / 12f + 1f) / 2f * (range[1] - range[0])).toInt().coerceIn(range[0].toInt(), range[1].toInt()).toShort()
                     eq.setBandLevel(band, level)
                 }
             }
@@ -45,18 +45,29 @@ class EqualizerController {
     private fun applyParametric(settings: EqualizerSettings) {
         val dp = dynamics ?: run {
             val bands = settings.gains.size.coerceIn(3, 10)
-            val config = DynamicsProcessing.Config.Builder(2, 0, false, 0, false, 0, true, bands, false).build()
+            // Keep the limiter stage allocated so it can be toggled without
+            // recreating the audio effect while a track is playing.
+            val config = DynamicsProcessing.Config.Builder(2, 0, false, 0, false, 0, true, bands, true).build()
             DynamicsProcessing(0, sessionId, config).also { dynamics = it }
         }
         dp.enabled = settings.enabled
-        val frequencies = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+        val frequencies = settings.frequenciesHz.take(10)
         for (channel in 0 until dp.channelCount) {
             settings.gains.take(frequencies.size).forEachIndexed { index, gain ->
                 val band = dp.getPostEqBandByChannelIndex(channel, index)
                 band.setEnabled(settings.enabled)
                 band.setCutoffFrequency(frequencies[index])
-                band.setGain(gain * 12f)
+                // Android's DynamicsProcessing EqBand exposes cutoff/gain but
+                // not Q on all API 33+ devices; the Q value is retained in the
+                // settings and used by custom backends when available.
+                band.setGain(gain * 12f + settings.preampDb)
             }
+            val limiter = dp.getLimiterByChannelIndex(channel)
+            limiter.setEnabled(settings.limiterEnabled)
+            limiter.setThreshold(-1f)
+            limiter.setRatio(20f)
+            limiter.setAttackTime(5f)
+            limiter.setReleaseTime(100f)
         }
     }
 

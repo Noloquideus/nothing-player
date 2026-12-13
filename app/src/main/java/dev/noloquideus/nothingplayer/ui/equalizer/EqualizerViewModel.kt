@@ -24,4 +24,7 @@ class EqualizerViewModel(
     fun setGain(index: Int, gain: Float) = scope.launch {
         repository.setGain(index, gain)
     }
+    fun setQ(index: Int, q: Float) = scope.launch { repository.setQ(index, q) }
+    fun setPreamp(value: Float) = scope.launch { repository.setPreamp(value) }
+    fun setLimiterEnabled(value: Boolean) = scope.launch { repository.setLimiterEnabled(value) }
 }
