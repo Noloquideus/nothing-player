@@ -152,25 +152,11 @@ internal class LibraryProtection(private val context: Context) {
         }
     }
 
-    fun sidecar(audio: DocumentFile, directory: DocumentFile, hash: String): JSONObject? {
-        val stem = audio.name?.substringBeforeLast('.') ?: return null
-        val metadata = directory.findFile("$stem.json") ?: return null
-        return runCatching {
-            readMetadataJson(metadata.uri).takeIf { it.optInt("schema") == 1 && it.optString("sha256") == hash }
-        }.getOrNull()
-    }
-
-    fun externalLrc(audio: DocumentFile, directory: DocumentFile): JSONObject? {
-        val stem = audio.name?.substringBeforeLast('.') ?: return null
-        val file = directory.findFile("$stem.lrc") ?: return null
-        return runCatching {
-            val lrc = readBoundedText(file.uri)
-            val lines = dev.noloquideus.nothingplayer.lyrics.LrcParser.parse(lrc)
-            if (lines.isEmpty()) null else JSONObject().put("lrc", lrc).put("lyrics", lines.joinToString("\n") { it.text })
-        }.getOrNull()
-    }
-
-    fun readMetadataJson(uri: Uri): JSONObject = JSONObject(readBoundedText(uri))
+    fun readLocalLrc(uri: Uri): Pair<String, String>? = runCatching {
+        val lrc = readBoundedText(uri).removePrefix("\uFEFF")
+        val lines = dev.noloquideus.nothingplayer.lyrics.LrcParser.parse(lrc)
+        if (lines.isEmpty()) null else lines.joinToString("\n") { it.text } to lrc
+    }.getOrNull()
 
     private fun readBoundedText(uri: Uri): String = source(uri).bufferedReader(Charsets.UTF_8).use { reader ->
         val text = StringBuilder()
