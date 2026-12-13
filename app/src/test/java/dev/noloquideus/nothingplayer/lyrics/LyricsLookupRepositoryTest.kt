@@ -10,8 +10,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyricsLookupRepositoryTest {
-    private fun fixture(index: Int, synced: Boolean = true, artist: String = "Artist", duration: Int = 180): String =
-        """{"id":$index,"trackName":"Song","artistName":"$artist","duration":$duration,"plainLyrics":"Line","syncedLyrics":${if (synced) """"[00:01.00] Line $index"""" else "null"}}"""
+    private fun fixture(index: Int, synced: Boolean = true, artist: String = "Artist", duration: Int = 180): String {
+        val timed = if (synced) "\"[00:01.00] Line $index\"" else "null"
+        return """{"id":$index,"trackName":"Song","artistName":"$artist","duration":$duration,"plainLyrics":"Line","syncedLyrics":$timed}"""
+    }
 
     private fun client(response: (String) -> Pair<Int, String>) = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
