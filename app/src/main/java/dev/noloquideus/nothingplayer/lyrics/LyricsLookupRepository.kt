@@ -32,11 +32,16 @@ data class LyricsMatch(
     val plain: String,
     val lrc: String = "",
     val creditUrl: String? = null,
+    val durationMs: Long? = null,
 )
+
+data class LyricsSearchReport(val matches: List<LyricsMatch>, val failedSources: List<LyricsSource> = emptyList(), val counts: Map<LyricsSource, Int> = emptyMap())
 
 /** Search providers are deliberately independent: a failed provider cannot hide the next one. */
 interface LyricsLookup {
     suspend fun search(title: String, artist: String, kind: LyricsKind, sources: List<LyricsSource>, durationMs: Long = 0L): List<LyricsMatch>
+    suspend fun searchReport(title: String, artist: String, kind: LyricsKind, sources: List<LyricsSource>, durationMs: Long = 0L): LyricsSearchReport =
+        LyricsSearchReport(search(title, artist, kind, sources, durationMs))
     suspend fun first(title: String, artist: String, kind: LyricsKind, durationMs: Long = 0L): LyricsMatch?
 }
 
@@ -45,13 +50,16 @@ class LyricsLookupRepository(
     context: Context? = null,
 ) : LyricsLookup {
     private val apiKeys = context?.let(::ApiKeyStore)
-    override suspend fun search(
+    override suspend fun search(title: String, artist: String, kind: LyricsKind, sources: List<LyricsSource>, durationMs: Long): List<LyricsMatch> =
+        searchReport(title, artist, kind, sources, durationMs).matches
+
+    override suspend fun searchReport(
         title: String,
         artist: String,
         kind: LyricsKind,
         sources: List<LyricsSource>,
         durationMs: Long,
-    ): List<LyricsMatch> = withContext(Dispatchers.IO) {
+    ): LyricsSearchReport = withContext(Dispatchers.IO) {
         val ordered = sources.flatMap { source ->
             if (source == LyricsSource.AUTO) defaultSources(kind) else listOf(source)
         }.distinct()
@@ -64,15 +72,14 @@ class LyricsLookupRepository(
                 }
             }.awaitAll()
         }
-        if (outcomes.isNotEmpty() && outcomes.all { it.isFailure }) {
-            error("Lyrics providers unavailable: " + ordered.joinToString { it.title })
-        }
-        outcomes.flatMap { it.getOrDefault(emptyList()) }.filter { match ->
-            (if (kind == LyricsKind.SYNCED) match.lrc.isNotBlank() else match.plain.isNotBlank()) &&
+        val matches = outcomes.flatMap { it.getOrDefault(emptyList()) }.filter { match ->
+            (if (kind == LyricsKind.SYNCED) LrcParser.parse(match.lrc).isNotEmpty() else match.plain.isNotBlank()) &&
                 matchScore(title, artist, match) >= 1
-        }
-            .sortedWith(compareByDescending<LyricsMatch> { matchScore(title, artist, it) }
-                .thenBy { ordered.indexOf(it.source) })
+        }.sortedWith(compareByDescending<LyricsMatch> { matchScore(title, artist, it) }
+            .thenBy { durationDistance(durationMs, it) }
+            .thenBy { ordered.indexOf(it.source) })
+        LyricsSearchReport(matches, ordered.filterIndexed { index, _ -> outcomes[index].isFailure },
+            ordered.associateWith { source -> matches.count { it.source == source } })
     }
 
     override suspend fun first(
@@ -85,8 +92,8 @@ class LyricsLookupRepository(
             (try { searchSource(source, title, artist, durationMs) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { emptyList() })
-                .filter { if (kind == LyricsKind.SYNCED) it.lrc.isNotBlank() else it.plain.isNotBlank() }
-                .maxByOrNull { matchScore(title, artist, it) }
+                .filter { if (kind == LyricsKind.SYNCED) LrcParser.parse(it.lrc).isNotEmpty() else it.plain.isNotBlank() }
+                .maxWithOrNull(compareBy<LyricsMatch> { matchScore(title, artist, it) }.thenByDescending { durationDistance(durationMs, it) })
                 ?.takeIf { matchScore(title, artist, it) >= 2 }
         }
     }
@@ -182,7 +189,7 @@ class LyricsLookupRepository(
             val lrc = row.string("syncedLyrics")
             LyricsMatch(name, row.string("artistName"), LyricsSource.LRCLIB,
                 row.string("plainLyrics").ifBlank { plainFromLrc(lrc) }, lrc,
-                "https://lrclib.net/api/get/${row.string("id")}")
+                "https://lrclib.net/api/get/${row.string("id")}", row.string("duration").toDoubleOrNull()?.let { (it * 1000).toLong() })
         }
     }
 
@@ -202,7 +209,7 @@ class LyricsLookupRepository(
             val ttml = runCatching { get(url, RED_AGENT) }.getOrNull() ?: return@mapNotNull null
             val lrc = ttmlToLrc(ttml)
             if (lrc.isBlank()) return@mapNotNull null
-            LyricsMatch(name, performer, LyricsSource.LRC_RED, plainFromLrc(lrc), lrc, "https://lrc.red/")
+            LyricsMatch(name, performer, LyricsSource.LRC_RED, plainFromLrc(lrc), lrc, "https://lrc.red/", row.string("duration").toDoubleOrNull()?.let { (it * 1000).toLong() })
         }
     }
 
@@ -219,7 +226,7 @@ class LyricsLookupRepository(
                 ?: return@mapNotNull null
             val lrc = lyrics["lrc"]?.jsonObject?.string("lyric").orEmpty().trim()
             if (lrc.isBlank()) return@mapNotNull null
-            LyricsMatch(name, performer, LyricsSource.NETEASE, plainFromLrc(lrc), lrc, "https://music.163.com/#/song?id=$id")
+            LyricsMatch(name, performer, LyricsSource.NETEASE, plainFromLrc(lrc), lrc, "https://music.163.com/#/song?id=$id", row.string("duration").toLongOrNull())
         }
     }
 
@@ -291,6 +298,9 @@ class LyricsLookupRepository(
     private fun JsonObject.string(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun plainFromLrc(value: String) = LrcParser.parse(value).map { it.text.trim() }.filter(String::isNotBlank).joinToString("\n")
+    private fun durationDistance(expected: Long, match: LyricsMatch): Long =
+        if (expected > 0) match.durationMs?.let { kotlin.math.abs(it - expected) } ?: Long.MAX_VALUE else 0L
+
     private fun cleanQuery(value: String): String = value
         .replace(Regex("""(?i)\s*[\[(](official (music )?video|official audio|lyrics?|lyric video|audio|hd|4k)[\])]"""), "")
         .trim()
