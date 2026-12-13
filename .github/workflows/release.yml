@@ -56,15 +56,16 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           mkdir -p release
-          STORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-nothing-player-ci}"
-          KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$STORE_PASSWORD}"
-          KEY_ALIAS="${ANDROID_KEY_ALIAS:-nothing-player}"
-          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            echo "ANDROID_KEYSTORE_BASE64 is required for a release build; refusing to generate an ephemeral signing key" >&2
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are all required" >&2
             exit 1
-          else
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release/release.keystore
           fi
+          STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+          KEY_ALIAS="$ANDROID_KEY_ALIAS"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release/release.keystore
+          test -s release/release.keystore
+          keytool -list -keystore release/release.keystore -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           echo "ANDROID_SIGNING_STORE_FILE=$GITHUB_WORKSPACE/release/release.keystore" >> "$GITHUB_ENV"
           echo "ANDROID_SIGNING_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ANDROID_SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
