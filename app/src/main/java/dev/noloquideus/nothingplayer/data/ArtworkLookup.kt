@@ -8,11 +8,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import dev.noloquideus.nothingplayer.network.SharedHttpClient
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 class ArtworkLookup(
-    private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build(),
+    private val client: OkHttpClient = SharedHttpClient.metadata,
 ) {
     suspend fun find(artist: String, title: String): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
