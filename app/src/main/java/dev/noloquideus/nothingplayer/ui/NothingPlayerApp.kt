@@ -19,6 +19,8 @@ import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
+import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicScreen
+import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
 import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
 import dev.noloquideus.nothingplayer.data.TrackRepository
@@ -32,6 +34,7 @@ private object Routes {
     const val Studio = "studio"
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
+    const val Remote = "remote"
     const val Identify = "identify"
     const val Wrapped = "wrapped"
     const val AudioDna = "audio_dna/{uri}"
@@ -46,6 +49,7 @@ fun NothingPlayerApp(
     glyphViewModel: GlyphViewModel,
     equalizerViewModel: EqualizerViewModel,
     radioViewModel: RadioViewModel,
+    remoteMusicViewModel: RemoteMusicViewModel,
     trackRepository: TrackRepository,
     playback: PlaybackConnection,
 ) {
@@ -70,6 +74,7 @@ fun NothingPlayerApp(
                 onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
                 onOpenRadio = { navController.navigate(Routes.Radio) },
+                onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 onOpenAlbums = { navController.navigate(Routes.Albums) },
@@ -114,6 +119,7 @@ fun NothingPlayerApp(
         }
         composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
+        composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, navController::popBackStack) }
         composable(Routes.Identify) {
             RecognitionScreen(
                 onBack = navController::popBackStack,

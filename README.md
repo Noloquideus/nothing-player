@@ -73,11 +73,19 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 
 The arm64 SongRec library and its complete Rust source are in `app/src/main`. The release workflow rebuilds the native library with Rust 1.95 and the pinned Android NDK. See [third-party notices](THIRD_PARTY_NOTICES.md) for licenses.
 
+GitHub releases are built with `assembleRelease`, not a debug APK. For stable updates, configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS`. If the keystore secret is absent, CI creates a temporary signing key so the release remains installable, but that fallback key is not suitable for long-term updates.
+
 ## Audio DNA
 
 Open **Audio DNA** from a song's three-dot menu or from Now Playing. The app decodes the local audio in a background worker and saves a per-song profile: estimated BPM and key, energy, bass, brightness, warmth, dynamics, rhythmic and atmospheric traits, a waveform, and a suggested Glyph mode. RMS loudness is shown in dBFS; it is not a LUFS measurement. Mood and musical key are estimates, not authoritative metadata.
 
 Profiles are cached on the device and re-analyzed when the song's audio identity changes. The screen ranks other analyzed songs by their audio traits, can start a smart playback queue, applies the suggested Glyph preset on request, and exports its data as JSON. Analysis runs entirely offline and does not send audio to a server.
+
+## Remote music
+
+Open **Library → Online** to browse a separate streaming library. Audius offers a public catalog and search without signing in; users can optionally supply their own Audius API key for higher limits. Use **+** to add an OpenSubsonic/Navidrome server with a username and password or an OpenSubsonic API key, or a Jellyfin server with a username and password. Jellyfin saves the returned session token, not the password. Connection data is encrypted with Android Keystore.
+
+Remote tracks play in their own Media3 queue and do not become local files. The current version supports browsing, search, pagination, and streaming. It does not download remote tracks for offline use. A server using plain HTTP should only be used on a trusted network; HTTPS is preferred. Yandex Music and VK Music are not offered as login choices because their music libraries and streams have no stable public third-party API contract; unofficial clients may stop working without warning.
 
 ## Audio-download scope
 

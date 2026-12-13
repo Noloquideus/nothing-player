@@ -25,6 +25,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.DownloadStage
 import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.download.PublicAudioPageProvider
+import dev.noloquideus.nothingplayer.download.YoutubeUrl
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,9 +47,12 @@ fun DownloadTrackSheet(
     state: DownloadUiState,
     onDismiss: () -> Unit,
     onStart: (String) -> Unit,
+    lyricsEnabled: Boolean,
+    onLyricsEnabledChange: (Boolean) -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    var selectedLyricsEnabled by remember { mutableStateOf(lyricsEnabled) }
     FullScreenOverlay("IMPORT FROM LINK", "Step 1 of 2 · Audio source", onDismiss) {
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(bottom = 16.dp),
@@ -59,20 +64,18 @@ fun DownloadTrackSheet(
                 state.stage == DownloadStage.FAILED || state.stage == DownloadStage.CANCELLED -> {
                     ResultDownload(state, success = false, onRetry = onRetry.takeIf { state.replacementTrackUri == null })
                 }
-                else -> DownloadForm(onStart)
+                else -> DownloadForm(onStart, selectedLyricsEnabled) { selectedLyricsEnabled = it; onLyricsEnabledChange(it) }
             }
         }
     }
 }
 
 @Composable
-private fun DownloadForm(onStart: (String) -> Unit) {
+private fun DownloadForm(onStart: (String) -> Unit, lyricsEnabled: Boolean, onLyricsEnabledChange: (Boolean) -> Unit) {
     var url by remember { mutableStateOf("") }
     val isValid = remember(url) {
         val value = url.trim()
-        value.startsWith("https://www.youtube.com/", ignoreCase = true) ||
-            value.startsWith("https://youtube.com/", ignoreCase = true) ||
-            value.startsWith("https://youtu.be/", ignoreCase = true) ||
+        YoutubeUrl.parse(value).isSuccess ||
             PublicAudioPageProvider().supports(value)
     }
     OutlinedTextField(
@@ -94,6 +97,13 @@ private fun DownloadForm(onStart: (String) -> Unit) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text("Download synced lyrics (.lrc)")
+            Text("Search is independent; MP3 is kept if no lyrics are found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = lyricsEnabled, onCheckedChange = onLyricsEnabledChange)
+    }
     Button(onClick = { onStart(url) }, enabled = isValid, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Default.Download, null)
         Spacer(Modifier.padding(4.dp))

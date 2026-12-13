@@ -9,13 +9,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import dev.noloquideus.nothingplayer.ui.NothingPlayerApp
 import dev.noloquideus.nothingplayer.ui.theme.NothingPlayerTheme
+import dev.noloquideus.nothingplayer.performance.PerformanceMonitor
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as NothingPlayerApplication
+    private lateinit var performanceMonitor: PerformanceMonitor
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        performanceMonitor = PerformanceMonitor(window)
         setContent {
             NothingPlayerTheme {
                 NothingPlayerApp(
@@ -25,6 +28,7 @@ class MainActivity : ComponentActivity() {
                     glyphViewModel = app.glyphViewModel,
                     equalizerViewModel = app.equalizerViewModel,
                     radioViewModel = app.radioViewModel,
+                    remoteMusicViewModel = app.remoteMusicViewModel,
                     trackRepository = app.trackRepository,
                     playback = app.playback,
                 )
@@ -34,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        performanceMonitor.start()
         app.activityVisible = true
         app.playback.connect()
         app.refreshLibrary()
@@ -44,6 +49,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        performanceMonitor.stop()
         app.activityVisible = false
         app.glyphCoordinator.setAppVisible(false)
         app.playback.disconnect()

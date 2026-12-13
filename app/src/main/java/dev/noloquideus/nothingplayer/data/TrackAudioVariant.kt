@@ -50,4 +50,7 @@ interface TrackAudioVariantDao {
 
     @Query("UPDATE track_audio_variants SET localFilePath = :path, durationMs = :durationMs, audioHash = :audioHash, addedAt = :addedAt WHERE id = :id")
     suspend fun updateFile(id: Long, path: String, durationMs: Long, audioHash: String?, addedAt: Long)
+
+    @Query("DELETE FROM track_audio_variants WHERE id = :id AND trackUri = :trackUri")
+    suspend fun delete(trackUri: String, id: Long)
 }

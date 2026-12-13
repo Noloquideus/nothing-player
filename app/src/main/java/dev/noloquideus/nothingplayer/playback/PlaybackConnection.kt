@@ -14,6 +14,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.radio.RadioStation
+import dev.noloquideus.nothingplayer.remote.RemoteTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -118,7 +119,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         val player = _controller.value ?: return
         val currentUri = player.currentMediaItem?.mediaId
-        if (!force && currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true) return
+        if (!force && (currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true || currentUri?.startsWith(REMOTE_MEDIA_PREFIX) == true)) return
         val savedUri = resumePrefs.getString(KEY_MEDIA_ID, null)
         val items = tracks.filter(Track::isAvailable).map { track ->
             MediaItem.Builder()
@@ -226,6 +227,27 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                 .setMediaMetadata(metadata)
                 .build(),
         )
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        player.prepare()
+        player.play()
+    }
+
+    fun playRemoteTrack(track: RemoteTrack, queue: List<RemoteTrack>) {
+        val player = _controller.value ?: return
+        setActiveAlbum(null)
+        val items = queue.map { item ->
+            MediaItem.Builder()
+                .setMediaId("$REMOTE_MEDIA_PREFIX${item.accountId}:${item.id}")
+                .setUri(Uri.parse(item.streamUrl))
+                .setMediaMetadata(MediaMetadata.Builder()
+                    .setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album)
+                    .apply { item.artworkUrl?.let { setArtworkUri(Uri.parse(it)) } }
+                    .build())
+                .build()
+        }
+        val index = queue.indexOfFirst { it.accountId == track.accountId && it.id == track.id }
+        if (index < 0) return
+        player.setMediaItems(items, index, 0L)
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.prepare()
         player.play()
@@ -454,6 +476,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
 
     private companion object {
         const val RADIO_MEDIA_PREFIX = "radio:"
+        const val REMOTE_MEDIA_PREFIX = "remote:"
         const val KEY_MEDIA_ID = "media_id"
         const val KEY_POSITION = "position_ms"
         const val KEY_PLAYING = "playing"

@@ -29,17 +29,24 @@ class PlaybackService : MediaSessionService() {
     private val equalizer = EqualizerController()
     private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var widgetJob: Job? = null
+    private var errorMediaId: String? = null
+    private var errorAttempts = 0
 
     override fun onCreate() {
         super.onCreate()
         serviceInstance = this
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
+            exoPlayer.pauseAtEndOfMediaItems = false
             exoPlayer.setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
             )
             exoPlayer.setHandleAudioBecomingNoisy(true)
             exoPlayer.addListener(object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                    errorMediaId = null
+                    errorAttempts = 0
+                }
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     _audioSessionId.value = audioSessionId.takeIf { it > 0 } ?: 0
                     equalizer.attach(audioSessionId, _equalizerSettings.value)
@@ -51,10 +58,20 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    if (exoPlayer.hasNextMediaItem()) {
+                    val mediaId = exoPlayer.currentMediaItem?.mediaId
+                    if (errorMediaId != mediaId) {
+                        errorMediaId = mediaId
+                        errorAttempts = 0
+                    }
+                    if (errorAttempts++ == 0) {
+                        exoPlayer.prepare()
+                        exoPlayer.play()
+                    } else if (exoPlayer.hasNextMediaItem()) {
                         exoPlayer.seekToNextMediaItem()
                         exoPlayer.prepare()
                         exoPlayer.play()
+                    } else {
+                        exoPlayer.pause()
                     }
                 }
 

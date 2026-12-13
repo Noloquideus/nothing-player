@@ -62,7 +62,7 @@ class DownloadTrackWorker(
             if (finalFile.isFile) {
                 validateMp3(finalFile)
                 publish(DownloadStage.IMPORTING, title = videoId.value, normalizedUrl = normalizedUrl)
-                importAtomically(finalFile, normalizedUrl, videoId.value, "Unknown artist", null)
+                importAtomically(finalFile, normalizedUrl, videoId.value, "Unknown artist", null, shouldDownloadLyrics())
                 return success(videoId.value, normalizedUrl, "Recovered and added to your library")
             }
             val metadata = EmbeddedYtDlp.metadata(applicationContext, normalizedUrl)
@@ -84,7 +84,7 @@ class DownloadTrackWorker(
             publish(DownloadStage.CONVERTING, 100, title, normalizedUrl)
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
             moveAtomically(embedded.mp3, finalFile)
-            importAtomically(finalFile, normalizedUrl, embedded.title, embedded.artist, artwork)
+            importAtomically(finalFile, normalizedUrl, embedded.title, embedded.artist, artwork, shouldDownloadLyrics())
             return success(title, normalizedUrl, "Saved to your library")
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -131,7 +131,7 @@ class DownloadTrackWorker(
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = sourceUrl)
             moveAtomically(staged, target)
             if (replacementUri == null) {
-                importAtomically(target, sourceUrl, providerTrack.title, providerTrack.artist, artwork)
+                importAtomically(target, sourceUrl, providerTrack.title, providerTrack.artist, artwork, shouldDownloadLyrics())
                 return success(title, sourceUrl, "Saved to your library")
             }
             try {
@@ -155,15 +155,18 @@ class DownloadTrackWorker(
 
     private fun hashSource(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
+    private fun shouldDownloadLyrics(): Boolean = inputData.getBoolean(KEY_DOWNLOAD_LYRICS, true)
+
     private suspend fun importAtomically(
         finalFile: File,
         normalizedUrl: String,
         title: String,
         artist: String,
         artwork: ByteArray?,
+        downloadLyrics: Boolean,
     ) = withContext(NonCancellable) {
         try {
-                repository.importDownloaded(finalFile, normalizedUrl, title, artist, artwork)
+                repository.importDownloaded(finalFile, normalizedUrl, title, artist, artwork, downloadLyrics)
         } catch (error: Exception) {
             val owner = repository.findBySourceUrl(normalizedUrl)
             if (owner?.localFilePath != finalFile.absolutePath) finalFile.delete()
@@ -291,6 +294,7 @@ class DownloadTrackWorker(
         const val KEY_ARTIST_HINT = "artist_hint"
         const val KEY_ARTWORK_HINT = "artwork_hint"
         const val KEY_REPLACE_TRACK_URI = "replace_track_uri"
+        const val KEY_DOWNLOAD_LYRICS = "download_lyrics"
         const val KEY_STAGE = "stage"
         const val KEY_PROGRESS = "progress"
         const val KEY_TITLE = "title"

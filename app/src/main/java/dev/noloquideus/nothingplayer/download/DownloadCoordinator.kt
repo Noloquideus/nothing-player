@@ -47,12 +47,19 @@ data class DownloadUiState(
 
 class DownloadCoordinator(context: Context) {
     private val workManager = WorkManager.getInstance(context.applicationContext)
+    private val preferences = context.applicationContext.getSharedPreferences("download_preferences", Context.MODE_PRIVATE)
+
+    fun lyricsDownloadEnabled(): Boolean = preferences.getBoolean(KEY_LYRICS_ENABLED, true)
+    fun setLyricsDownloadEnabled(enabled: Boolean) { preferences.edit().putBoolean(KEY_LYRICS_ENABLED, enabled).apply() }
 
     fun enqueue(url: String): UUID {
         val normalized = YoutubeUrl.parse(url).map(YoutubeUrl::canonical).getOrElse {
             if (PublicAudioPageProvider().supports(url)) url.trim() else throw it
         }
-        return enqueueWork(workDataOf(DownloadTrackWorker.KEY_URL to normalized))
+        return enqueueWork(workDataOf(
+            DownloadTrackWorker.KEY_URL to normalized,
+            DownloadTrackWorker.KEY_DOWNLOAD_LYRICS to lyricsDownloadEnabled(),
+        ))
     }
 
     fun enqueueResult(result: MusicSearchResult, replacementTrackUri: String? = null): UUID {
@@ -69,6 +76,7 @@ class DownloadCoordinator(context: Context) {
             DownloadTrackWorker.KEY_ARTIST_HINT to result.artist,
             DownloadTrackWorker.KEY_ARTWORK_HINT to result.artworkUrl.orEmpty(),
             DownloadTrackWorker.KEY_REPLACE_TRACK_URI to replacementTrackUri.orEmpty(),
+            DownloadTrackWorker.KEY_DOWNLOAD_LYRICS to lyricsDownloadEnabled(),
         ))
     }
 
@@ -117,5 +125,6 @@ class DownloadCoordinator(context: Context) {
     private companion object {
         const val QUEUE_NAME = "youtube-audio-download-queue"
         const val TAG_DOWNLOAD = "youtube-audio-download"
+        const val KEY_LYRICS_ENABLED = "download_lyrics_enabled"
     }
 }
