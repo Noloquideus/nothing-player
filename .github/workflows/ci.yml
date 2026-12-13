@@ -20,6 +20,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Verify release signing preflight
+        run: bash scripts/test-release-signing.sh
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
