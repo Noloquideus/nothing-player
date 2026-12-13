@@ -45,6 +45,9 @@ interface TrackAudioVariantDao {
     @Query("SELECT * FROM track_audio_variants WHERE trackUri = :trackUri AND id = :id LIMIT 1")
     suspend fun getById(trackUri: String, id: Long): TrackAudioVariant?
 
+    @Query("SELECT localFilePath FROM track_audio_variants WHERE localFilePath IS NOT NULL")
+    suspend fun referencedLocalFilePaths(): List<String>
+
     @Insert
     suspend fun insert(variant: TrackAudioVariant): Long
 

@@ -103,7 +103,7 @@ class NothingPlayerApplication : Application() {
         playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
-        applicationScope.launch { trackRepository.refreshAvailability() }
+        applicationScope.launch { trackRepository.reconcileStorage() }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
         applicationScope.launch {
             trackRepository.listeningDays.collect { ListeningStatsWidgetProvider.refresh(this@NothingPlayerApplication) }

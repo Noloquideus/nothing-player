@@ -5,6 +5,12 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
+    arg("room.expandProjection", "true")
+}
+
 android {
     namespace = "dev.noloquideus.nothingplayer"
     compileSdk = 36

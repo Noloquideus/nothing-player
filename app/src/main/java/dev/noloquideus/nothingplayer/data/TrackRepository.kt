@@ -205,42 +205,36 @@ class TrackRepository(
         val errors = mutableListOf<String>()
         uris.distinct().forEachIndexed { index, uri ->
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-                val metadata = readMetadata(uri)
-                val artistId = ensureArtistIds(metadata.artist).firstOrNull()
-                val artwork = metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
-                val foundLyrics = lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
-                val hash = hashUri(uri)
-                if (hash != null && dao.findByAudioHash(hash)?.uri?.let { it != uri.toString() } == true) {
-                    errors += "Duplicate track: ${metadata.title}"
-                    return@forEachIndexed
+                var duplicate = false
+                database.withTransaction {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val metadata = readMetadata(uri)
+                    val artistId = ensureArtistIds(metadata.artist).firstOrNull()
+                    val artwork = metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
+                    val foundLyrics = lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
+                    val hash = hashUri(uri)
+                    duplicate = hash != null && dao.findByAudioHash(hash)?.uri?.let { it != uri.toString() } == true
+                    if (duplicate) {
+                        errors += "Duplicate track: ${metadata.title}"
+                    } else {
+                        val existing = dao.getByUri(uri.toString())
+                        if (existing == null) {
+                            dao.upsert(TrackEntity(
+                                uri = uri.toString(), title = metadata.title, artist = metadata.artist,
+                                durationMs = metadata.durationMs, artwork = artwork, lyrics = foundLyrics.first,
+                                lyricsLrc = foundLyrics.second, isAvailable = true,
+                                importedAt = System.currentTimeMillis() + index, sortOrder = System.currentTimeMillis() + index,
+                                artistId = artistId, audioHash = hash,
+                            ))
+                            linkArtists(uri.toString(), metadata.artist)
+                        } else {
+                            dao.refreshImportedFile(existing.uri, metadata.durationMs)
+                            hash?.let { dao.updateAudioHash(existing.uri, it) }
+                            linkArtists(existing.uri, metadata.artist)
+                        }
+                    }
                 }
-                val existing = dao.getByUri(uri.toString())
-                if (existing == null) {
-                    dao.upsert(TrackEntity(
-                        uri = uri.toString(),
-                        title = metadata.title,
-                        artist = metadata.artist,
-                        durationMs = metadata.durationMs,
-                        artwork = artwork,
-                        lyrics = foundLyrics.first,
-                        lyricsLrc = foundLyrics.second,
-                        isAvailable = true,
-                        importedAt = System.currentTimeMillis() + index,
-                        sortOrder = System.currentTimeMillis() + index,
-                        artistId = artistId,
-                        audioHash = hash,
-                    ))
-                    linkArtists(uri.toString(), metadata.artist)
-                } else {
-                    dao.refreshImportedFile(existing.uri, metadata.durationMs)
-                    hash?.let { dao.updateAudioHash(existing.uri, it) }
-                    linkArtists(existing.uri, metadata.artist)
-                }
-                imported++
+                if (!duplicate) imported++
             }.onFailure { error -> errors += (error.message ?: uri.toString()) }
         }
         ImportResult(imported, errors)
@@ -251,6 +245,27 @@ class TrackRepository(
             val available = fileManager.isAvailable(row.uri, row.localFilePath)
             if (available != row.isAvailable) dao.setAvailable(row.uri, available)
         }
+    }
+
+    /** Reconciles DB references with managed files. User-selected originals are never scanned or deleted. */
+    suspend fun reconcileStorage(): StorageHealth = withContext(Dispatchers.IO) {
+        val rows = dao.getAll()
+        val missing = rows.asSequence()
+            .filter { it.isAvailable && !fileManager.isAvailable(it.uri, it.localFilePath) }
+            .map { it.uri }
+            .toList()
+        missing.forEach { dao.setAvailable(it, false) }
+        val referenced = (dao.referencedLocalFilePaths() + variantDao.referencedLocalFilePaths())
+            .map { File(it).canonicalPath }
+            .toHashSet()
+        val root = File(context.filesDir, "music")
+        val orphaned = if (root.isDirectory) root.walkTopDown().filter { it.isFile && it.canonicalPath !in referenced }.map { it.canonicalPath }.toList() else emptyList()
+        StorageHealth(missing, orphaned)
+    }
+
+    /** Explicit cleanup for the settings screen; only app-managed files are eligible. */
+    suspend fun deleteOrphanedManagedFiles(): Int = withContext(Dispatchers.IO) {
+        reconcileStorage().orphanedManagedFiles.count { path -> fileManager.deleteManaged(path); !File(path).exists() }
     }
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {

@@ -29,6 +29,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): TrackEntity?
 
+    @Query("SELECT localFilePath FROM tracks WHERE localFilePath IS NOT NULL")
+    suspend fun referencedLocalFilePaths(): List<String>
+
     @Query("SELECT * FROM tracks WHERE sourceUrl = :sourceUrl LIMIT 1")
     suspend fun getBySourceUrl(sourceUrl: String): TrackEntity?
 

@@ -2,11 +2,20 @@ package dev.noloquideus.nothingplayer.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackSource
 
-@Entity(tableName = "tracks")
+@Entity(
+    tableName = "tracks",
+    indices = [
+        Index(value = ["audioHash"]),
+        Index(value = ["sourceUrl"]),
+        Index(value = ["artistId"]),
+        Index(value = ["sortOrder"]),
+    ],
+)
 data class TrackEntity(
     @PrimaryKey val uri: String,
     val title: String,
