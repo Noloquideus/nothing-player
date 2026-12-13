@@ -47,7 +47,9 @@ object EmbeddedYtDlp {
         try {
             val request = YoutubeDLRequest(url).apply {
                 addOption("--dump-single-json"); addOption("--skip-download"); addOption("--no-playlist"); addOption("--no-warnings")
+                addOption("--format", "bestaudio/best")
                 addOption("--retries", "3"); addOption("--fragment-retries", "3")
+                addYouTubeReliabilityOptions()
             }
             val response = cancellableExecute(request, "metadata-${url.hashCode()}")
             if (response.exitCode != 0) throw classify(response.err, null)
@@ -76,9 +78,11 @@ object EmbeddedYtDlp {
         checkCapacity(context, null)
         val request = YoutubeDLRequest(url).apply {
             addOption("--no-playlist"); addOption("--no-mtime"); addOption("--newline")
+            addOption("--format", "bestaudio/best")
             addOption("--extract-audio"); addOption("--audio-format", "mp3"); addOption("--audio-quality", "0")
             addOption("--compat-options", "no-youtube-unavailable-videos")
             addOption("--retries", "3"); addOption("--fragment-retries", "3"); addOption("--file-access-retries", "3")
+            addYouTubeReliabilityOptions()
             addOption("--output", File(outputDir, "%(id)s.%(ext)s").absolutePath)
         }
         outputDir.mkdirs()
@@ -131,6 +135,17 @@ object EmbeddedYtDlp {
             normalized.contains("ffmpeg") || normalized.contains("postprocess") -> DownloadFailure.Conversion(cause)
             else -> DownloadFailure.Network(cause ?: IllegalStateException(detail.ifBlank { "yt-dlp failed" }))
         }
+    }
+
+    /**
+     * YouTube now serves most formats through clients that require a JS challenge
+     * runtime.  The 0.18.x Android bundle contains QuickJS, but yt-dlp only uses
+     * it when it is selected explicitly.  Keep the client list conservative so a
+     * normal public video still works on devices without cookies or a login.
+     */
+    private fun YoutubeDLRequest.addYouTubeReliabilityOptions() {
+        addOption("--js-runtimes", "quickjs")
+        addOption("--force-ipv4")
     }
     private const val MAX_INPUT_BYTES = 1_024L * 1_024L * 1_024L
     private const val STORAGE_RESERVE_BYTES = 256L * 1_024L * 1_024L

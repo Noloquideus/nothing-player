@@ -92,7 +92,8 @@ class DownloadTrackWorker(
             Log.e(TAG, "Download failed at ${failure::class.java.simpleName}", failure)
             return failure(failure, title, normalizedUrl)
         } catch (error: Exception) {
-            return failure(DownloadFailure.Import(), title, normalizedUrl, error.message)
+            Log.e(TAG, "Download failed with unexpected error", error)
+            return failure(DownloadFailure.Runtime(error.message ?: "Unexpected downloader error"), title, normalizedUrl)
         } finally {
             EmbeddedYtDlp.cancel(id.toString())
             workingDir.deleteRecursively()
@@ -147,7 +148,8 @@ class DownloadTrackWorker(
         } catch (failure: DownloadFailure) {
             return failure(failure, title, sourceUrl)
         } catch (error: Exception) {
-            return failure(DownloadFailure.Import(), title, sourceUrl, error.message)
+            Log.e(TAG, "External download failed with unexpected error", error)
+            return failure(DownloadFailure.Runtime(error.message ?: "Unexpected downloader error"), title, sourceUrl)
         } finally {
             workingDir.deleteRecursively()
         }
@@ -267,9 +269,16 @@ class DownloadTrackWorker(
             DownloadStage.FAILED,
             title = title,
             normalizedUrl = url,
-            message = failure.message ?: detail ?: "Download failed",
+            message = buildFailureMessage(failure, detail),
         ),
     )
+
+    private fun buildFailureMessage(failure: Throwable, detail: String?): String {
+        val base = failure.message.orEmpty().ifBlank { "Download failed" }
+        val extra = (detail ?: failure.cause?.message).orEmpty().trim()
+        if (extra.isBlank() || extra.equals(base, ignoreCase = true)) return base
+        return "$base: ${extra.take(240)}"
+    }
 
     private fun progressData(
         stage: DownloadStage,
@@ -283,6 +292,7 @@ class DownloadTrackWorker(
         KEY_TITLE to title,
         KEY_NORMALIZED_URL to normalizedUrl,
         KEY_MESSAGE to message,
+        KEY_UPDATED_AT to System.currentTimeMillis(),
         KEY_REPLACE_TRACK_URI to inputData.getString(KEY_REPLACE_TRACK_URI).orEmpty(),
     )
 
@@ -300,6 +310,7 @@ class DownloadTrackWorker(
         const val KEY_TITLE = "title"
         const val KEY_NORMALIZED_URL = "normalized_url"
         const val KEY_MESSAGE = "message"
+        const val KEY_UPDATED_AT = "updated_at"
         private const val CHANNEL_ID = "music_downloads"
         private const val TAG = "NothingDownload"
     }
