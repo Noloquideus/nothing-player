@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import dev.noloquideus.nothingplayer.data.audioLocationUri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -139,7 +140,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         trackCrossfades = tracks.associate { track ->
             track.uri to CrossfadeConfig(track.crossfadeEnabled, track.crossfadeDurationMs)
         }
-        trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(track.localFilePath) }
+        trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(context, audioLocationUri(track.uri, track.localFilePath)) }
         val player = _controller.value ?: return
         runtime.setPauseAtEnd(false)
         val currentUri = player.currentMediaItem?.mediaId
@@ -148,7 +149,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         val items = tracks.filter(Track::isAvailable).map { track ->
             MediaItem.Builder()
                 .setMediaId(track.uri)
-                .setUri(track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(track.uri))
+                .setUri(audioLocationUri(track.uri, track.localFilePath))
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(track.title)
@@ -575,7 +576,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
 
     private fun mediaItem(track: Track): MediaItem = MediaItem.Builder()
         .setMediaId(track.uri)
-        .setUri(track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(track.uri))
+        .setUri(audioLocationUri(track.uri, track.localFilePath))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).apply {
             track.artwork?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
         }.build()).build()
