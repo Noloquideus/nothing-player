@@ -178,10 +178,17 @@ class PlayerViewModel(
             _lyricsLoading.value = true
             _lyricsError.value = null
             _lyricsMatches.value = emptyList()
-            runCatching { lyricsProviders.search(title.trim(), artist.trim(), kind, listOf(source), track.durationMs) }
-                .onSuccess { matches ->
-                    _lyricsMatches.value = matches
-                    if (matches.isEmpty()) _lyricsError.value = "В этом источнике текст не найден"
+            runCatching { lyricsProviders.searchReport(title.trim(), artist.trim(), kind, listOf(source), track.durationMs) }
+                .onSuccess { report ->
+                    if (currentTrack.value?.uri != track.uri) return@onSuccess
+                    _lyricsMatches.value = report.matches
+                    val counts = report.counts.entries.joinToString { "${it.key.title}: ${it.value}" }
+                    val unavailable = report.failedSources.takeIf { it.isNotEmpty() }?.joinToString { it.title }
+                    _lyricsError.value = when {
+                        unavailable != null -> "Unavailable: $unavailable. $counts"
+                        report.matches.isEmpty() -> "No matching lyrics. $counts"
+                        else -> null
+                    }
                 }
                 .onFailure { _lyricsError.value = it.message ?: "Поиск текста не удался" }
             _lyricsLoading.value = false
@@ -227,7 +234,7 @@ class PlayerViewModel(
                 if (lrc.isBlank() && text.isBlank()) error("Lyrics not found")
                 LyricsMatch(track.title, track.artist, synced?.source ?: plain?.source ?: LyricsSource.AUTO, text, lrc)
             }
-                .onSuccess { trackRepository.updateFoundLyrics(track.uri, it) }
+                .onSuccess { trackRepository.fillMissingLyrics(track.uri, it) }
                 .onFailure { _lyricsError.value = it.message ?: "Lyrics unavailable" }
             _lyricsLoading.value = false
         }
