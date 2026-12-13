@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
@@ -81,7 +82,7 @@ class TrackRepository(
 
     suspend fun deleteAudioVariant(trackUri: String, variantId: Long): Boolean = withContext(Dispatchers.IO) {
         val variant = variantDao.getById(trackUri, variantId) ?: return@withContext false
-        // Removing a version only removes its library reference; keep the audio for recovery.
+        // Removing a version only removes its library reference; keep the original audio.
         val remaining = variantDao.getForTrack(trackUri).filterNot { it.id == variantId }
         database.withTransaction {
             variantDao.delete(trackUri, variantId)
@@ -593,145 +594,64 @@ class TrackRepository(
         ImportResult(count, errors)
     }
 
-    /** Explicit recovery is offline, additive, hash-deduplicated and never deletes files. */
-    suspend fun recoverManagedMusic(): ImportResult = withContext(Dispatchers.IO) {
-        val root = File(context.filesDir, "music")
-        val referenced = (dao.referencedLocalFilePaths() + variantDao.referencedLocalFilePaths()).map { File(it).canonicalPath }.toSet()
-        val files = if (root.isDirectory) root.walkTopDown().filter {
-            it.isFile && it.extension.lowercase() in LibraryProtection.AUDIO_EXTENSIONS && it.canonicalPath !in referenced
-        }.toList() else emptyList()
-        var count = 0
+    /** Import only MP3 files in the selected folder, using its persistent read grant.
+     * Each file is committed independently; originals and existing rows are untouched.
+     */
+    suspend fun importMp3Folder(
+        treeUri: Uri,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): FolderImportResult = withContext(Dispatchers.IO) {
+        protection.grantRead(treeUri)
+        val root = protection.root(treeUri)
+        require(root.isDirectory && root.canRead()) { "Selected folder is not readable" }
+        val children = root.listFiles().toList()
+        val files = children.filter { isMp3Document(it.name, it.isFile) }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
+        val siblings = children.filter { it.isFile }.associateBy { it.name.orEmpty() }
+        var imported = 0
+        var skipped = 0
         val errors = mutableListOf<String>()
-        for (file in files) {
+        onProgress(0, files.size)
+        files.forEachIndexed { index, file ->
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val name = file.name.orEmpty()
             try {
-                if (recoverAudio(Uri.fromFile(file), file.absolutePath, file.nameWithoutExtension, null, extension = file.extension)) count++
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { errors += file.name }
-        }
-        ImportResult(count, errors)
-    }
-
-    suspend fun recoverMusicFolder(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
-        protection.grantRead(uri)
-        var count = 0
-        val errors = mutableListOf<String>()
-        val visited = mutableSetOf<String>()
-        suspend fun visit(directory: DocumentFile, depth: Int) {
-            if (depth > 12 || !visited.add(directory.uri.toString())) return
-            val children = directory.listFiles()
-            for (file in children) {
-                if (file.isDirectory) { visit(file, depth + 1); continue }
-                val name = file.name ?: continue
-                if (name.substringAfterLast('.', "").lowercase() !in LibraryProtection.AUDIO_EXTENSIONS) continue
-                try {
-                    val hash = protection.hash(file.uri)
-                    val sidecar = protection.sidecar(file, directory, hash) ?: protection.externalLrc(file, directory)
-                    if (recoverAudio(file.uri, null, name.substringBeforeLast('.'), sidecar, hash, name.substringAfterLast('.'))) count++
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { errors += name }
-            }
-            // Restore exported album membership without replacing existing tracks.
-            directory.findFile("library.json")?.let { manifest ->
-                try {
-                    val json = protection.readMetadataJson(manifest.uri)
-                    if (json.optInt("schema") == 1) {
-                        val restoredMetadata = mutableMapOf<String, TrackEntity>()
-                        val metadataOnly = json.optJSONArray("metadataOnly") ?: JSONArray()
-                        for (i in 0 until metadataOnly.length()) {
-                            val item = metadataOnly.getJSONObject(i)
-                            val key = item.optString("key")
-                            val title = item.optString("title").trim()
-                            val artist = item.optString("artist").trim()
-                            if (!key.matches(Regex("meta:[a-f0-9]{64}")) || title.isBlank()) continue
-                            val restored = database.withTransaction {
-                                val id = "nothingplayer://recovered/${key.substringAfter(':')}"
-                                dao.getByUri(id) ?: dao.getAll().firstOrNull { it.title == title && it.artist == artist }
-                                ?: TrackEntity(uri = id, title = title, artist = artist, durationMs = 0, artwork = null,
-                                    isAvailable = false, importedAt = System.currentTimeMillis(), lyrics = item.optString("lyrics"),
-                                    lyricsLrc = item.optString("lrc"), favorite = item.optBoolean("favorite"),
-                                    sortOrder = System.currentTimeMillis(), artistId = ensureArtistIds(artist).firstOrNull()).also {
-                                    dao.upsert(it)
-                                    linkArtists(it.uri, it.artist)
-                                    count++
-                                }
-                            }
-                            restoredMetadata[key] = restored
-                        }
-                        val albums = json.optJSONArray("albums") ?: JSONArray()
-                        for (i in 0 until albums.length()) {
-                            val album = albums.getJSONObject(i)
-                            val title = album.optString("title").trim().take(100)
-                            if (title.isBlank()) continue
-                            val hashes = album.optJSONArray("tracks") ?: JSONArray()
-                            val tracks = (0 until hashes.length()).mapNotNull { index ->
-                                val key = hashes.optString(index)
-                                restoredMetadata[key] ?: dao.findByAudioHash(key)
-                            }
-                            if (tracks.isEmpty()) continue
-                            database.withTransaction {
-                                val albumId = albumDao.getAlbums().firstOrNull { it.title == title }?.id
-                                    ?: albumDao.insertAlbum(AlbumEntity(title = title, artwork = null))
-                                for ((index, track) in tracks.withIndex()) {
-                                    albumDao.insertTrack(AlbumTrackEntity(albumId, track.uri, index.toLong()))
-                                }
-                            }
-                        }
+                val hash = protection.hash(file.uri)
+                val existing = dao.getByUri(file.uri.toString()) ?: dao.findByAudioHash(hash)
+                if (existing != null || variantDao.findByAudioHash(hash) != null) {
+                    skipped++
+                } else {
+                    val metadata = readMetadata(file.uri)
+                    require(metadata.durationMs > 0) { "Invalid or unsupported audio" }
+                    val stem = name.substringBeforeLast('.')
+                    val lrcFile = siblings["$stem.lrc"] ?: siblings["$stem.LRC"]
+                    val lrc = lrcFile?.let { protection.readLocalLrc(it.uri) }
+                    val added = database.withTransaction {
+                        if (dao.getByUri(file.uri.toString()) != null || dao.findByAudioHash(hash) != null ||
+                            variantDao.findByAudioHash(hash) != null) return@withTransaction false
+                        val now = System.currentTimeMillis()
+                        val row = TrackEntity(
+                            uri = file.uri.toString(),
+                            title = metadata.title.takeUnless { it == "Unknown track" }.orEmpty().ifBlank { stem },
+                            artist = metadata.artist, durationMs = metadata.durationMs,
+                            artwork = metadata.artwork, isAvailable = true, importedAt = now,
+                            sortOrder = now, artistId = ensureArtistIds(metadata.artist).firstOrNull(),
+                            audioHash = hash, lyrics = lrc?.first.orEmpty(), lyricsLrc = lrc?.second.orEmpty(),
+                        )
+                        dao.upsert(row)
+                        linkArtists(row.uri, row.artist)
+                        true
                     }
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { errors += "Album metadata could not be restored" }
-            }
-        }
-        visit(protection.root(uri), 0)
-        ImportResult(count, errors)
-    }
-
-    private suspend fun recoverAudio(uri: Uri, path: String?, fallbackTitle: String, sidecar: JSONObject?, knownHash: String? = null, extension: String = "mp3"): Boolean {
-        val hash = knownHash ?: protection.hash(uri)
-        val metadata = readMetadata(uri)
-        require(metadata.durationMs > 0) { "Invalid audio" }
-        val existing = dao.findByAudioHash(hash) ?: dao.getByUri(uri.toString())
-        if (existing != null && fileManager.isAvailable(existing.uri, existing.localFilePath)) {
-            if (sidecar != null) {
-                database.withTransaction {
-                    val current = dao.getByUri(existing.uri) ?: return@withTransaction
-                    dao.updateFoundLyrics(current.uri, current.lyrics.ifBlank { sidecar.optString("lyrics") },
-                        current.lyricsLrc.ifBlank { sidecar.optString("lrc") }, current.lyricsSource ?: "BACKUP", System.currentTimeMillis())
+                    if (added) imported++ else skipped++
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                errors += "$name: ${error.message ?: "Import failed"}"
             }
-            return false
+            onProgress(index + 1, files.size)
         }
-        if (existing != null) {
-            // Keep the original database identity, albums and lyrics when repairing a missing file.
-            val target = path?.let(::File) ?: File(context.filesDir, "music/recovered-${UUID.randomUUID()}.${extension.lowercase().takeIf { it in LibraryProtection.AUDIO_EXTENSIONS } ?: "mp3"}")
-            if (path == null) {
-                target.parentFile?.mkdirs()
-                try {
-                    protection.source(uri).use { input -> target.outputStream().use { input.copyTo(it) } }
-                    check(hashFile(target) == hash) { "Recovery checksum mismatch" }
-                } catch (error: Exception) { target.delete(); throw error }
-            }
-            database.withTransaction {
-                val current = dao.getByUri(existing.uri) ?: return@withTransaction
-                if (fileManager.isAvailable(current.uri, current.localFilePath)) return@withTransaction
-                dao.upsert(current.copy(localFilePath = target.absolutePath, isAvailable = true, durationMs = metadata.durationMs, audioHash = hash))
-                current.activeAudioVariantId?.let { variantDao.updateFile(it, target.absolutePath, metadata.durationMs, hash, System.currentTimeMillis()) }
-            }
-            return true
-        }
-        val title = sidecar?.optString("title").orEmpty().ifBlank { metadata.title.takeUnless { it == "Unknown track" }.orEmpty().ifBlank { fallbackTitle } }
-        val artist = sidecar?.optString("artist").orEmpty().ifBlank { metadata.artist }
-        val row = TrackEntity(uri = uri.toString(), title = title, artist = artist,
-            durationMs = metadata.durationMs, artwork = metadata.artwork, isAvailable = true,
-            importedAt = System.currentTimeMillis(), sortOrder = System.currentTimeMillis(),
-            localFilePath = path, audioHash = hash, lyrics = sidecar?.optString("lyrics").orEmpty(),
-            lyricsLrc = sidecar?.optString("lrc").orEmpty(), favorite = sidecar?.optBoolean("favorite") == true)
-        database.withTransaction {
-            // Recheck identity under the write lock; never replace an existing track on recovery.
-            if (dao.findByAudioHash(hash) != null || dao.getByUri(row.uri) != null) return@withTransaction false
-            dao.upsert(row.copy(artistId = ensureArtistIds(artist).firstOrNull()))
-            linkArtists(row.uri, artist)
-            true
-        }.let { return it }
+        FolderImportResult(imported, skipped, errors)
     }
 
     private fun readMetadata(uri: Uri): ImportedMetadata = metadataRepository.read(uri)
@@ -768,6 +688,10 @@ class TrackRepository(
 }
 
 data class ImportResult(val imported: Int, val errors: List<String>)
+data class FolderImportResult(val imported: Int, val skipped: Int, val errors: List<String>)
+
+internal fun isMp3Document(name: String?, isFile: Boolean): Boolean =
+    isFile && name != null && name.substringBeforeLast('.', "").isNotBlank() && name.endsWith(".mp3", ignoreCase = true)
 data class MetadataResult(
     val title: String,
     val artist: String,
