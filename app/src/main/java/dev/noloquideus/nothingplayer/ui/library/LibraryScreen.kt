@@ -117,10 +117,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             title = { Text("LIBRARY PROTECTION") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("New downloads have a second copy in Music/Nothing Player or your chosen folder. Existing audio is never moved or deleted by backup.")
+                    Text("Downloaded MP3 and lyrics are stored in Download/Nothing Player. Imported audio stays in its original folder. Export creates a separate copy.")
                     viewModel.musicBackupWarning()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; exportFolder.launch(null) }, enabled = !protectionBusy) { Text("EXPORT LIBRARY / CHOOSE FOLDER") }
-                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; viewModel.useDefaultMusicFolder() }, enabled = !protectionBusy) { Text("USE DEFAULT MUSIC FOLDER") }
+                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; exportFolder.launch(null) }, enabled = !protectionBusy) { Text("EXPORT LIBRARY") }
                 }
             },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { protectionOpen = false }) { Text("CLOSE") } },
