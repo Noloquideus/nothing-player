@@ -36,6 +36,7 @@ import dev.noloquideus.nothingplayer.widget.ListeningStatsWidgetProvider
 
 class NothingPlayerApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var container: AppContainer
     var activityVisible: Boolean = false
 
     lateinit var trackRepository: TrackRepository
@@ -71,7 +72,8 @@ class NothingPlayerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        trackRepository = TrackRepository(this)
+        container = AppContainer(this)
+        trackRepository = container.trackRepository
         albumRepository = AlbumRepository(this)
         downloadCoordinator = DownloadCoordinator(this)
         playback = PlaybackConnection(this)

@@ -2,9 +2,6 @@ package dev.noloquideus.nothingplayer.data
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
@@ -15,17 +12,12 @@ import androidx.paging.map
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
 import dev.noloquideus.nothingplayer.model.TrackSource
-import dev.noloquideus.nothingplayer.lyrics.GeniusLyricsRepository
-import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsKind
-import dev.noloquideus.nothingplayer.lyrics.LyricsLookupRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
-import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.time.LocalDate
@@ -35,16 +27,19 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 class TrackRepository(
     private val context: Context,
     private val dao: TrackDao = AppDatabase.get(context).trackDao(),
-) {
-    private val artistDao = AppDatabase.get(context).artistDao()
-    private val trackArtistDao = AppDatabase.get(context).trackArtistDao()
-    private val variantDao = AppDatabase.get(context).trackAudioVariantDao()
-    private val albumDao = AppDatabase.get(context).albumDao()
-    private val listeningDayDao = AppDatabase.get(context).listeningDayDao()
-    private val artworkLookup = ArtworkLookup()
-    private val lyricsLookup = GeniusLyricsRepository()
-    private val lyricDownLookup = LyricDownLyricsRepository()
-    private val lyricsProviders = LyricsLookupRepository()
+    suppliedDependencies: TrackRepositoryDependencies? = null,
+) : TrackImportUseCase {
+    private val dependencies = suppliedDependencies ?: TrackRepositoryDependencies.create(context, dao)
+    private val database = dependencies.database
+    private val artistDao = dependencies.artistDao
+    private val trackArtistDao = dependencies.trackArtistDao
+    private val variantDao = dependencies.variantDao
+    private val albumDao = dependencies.albumDao
+    private val listeningDayDao = dependencies.listeningDayDao
+    private val artworkRepository = dependencies.artwork
+    private val fileManager = dependencies.files
+    private val artistRepository = dependencies.artists
+    private val lyricsRepository = dependencies.lyrics
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     fun pagedTracks(query: String, artistId: Long?, artistName: String): Flow<PagingData<Track>> =
         Pager(
@@ -84,7 +79,7 @@ class TrackRepository(
         val path = variant.localFilePath?.let(::File)
         if (path != null && path.absolutePath.startsWith(context.filesDir.absolutePath + File.separator)) path.delete()
         val remaining = variantDao.getForTrack(trackUri).filterNot { it.id == variantId }
-        AppDatabase.get(context).withTransaction {
+        database.withTransaction {
             variantDao.delete(trackUri, variantId)
             val replacement = remaining.firstOrNull { it.localFilePath?.let(::File)?.isFile == true }
             if (replacement != null) dao.setActiveAudioVariant(trackUri, replacement.id, replacement.sourceType, replacement.sourceUrl, replacement.localFilePath, replacement.durationMs, replacement.audioHash, true)
@@ -130,12 +125,12 @@ class TrackRepository(
 
     suspend fun searchMetadata(query: String): List<MetadataResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
-        lyricsLookup.search(query).map { candidate ->
+        lyricsRepository.search(query).map { candidate ->
             MetadataResult(
                 title = candidate.title,
                 artist = candidate.artist.ifBlank { "Unknown artist" },
-                lyrics = runCatching { lyricsProviders.first(candidate.title, candidate.artist, LyricsKind.PLAIN)?.plain }.getOrNull().orEmpty(),
-                artwork = normalizeArtwork(artworkLookup.find(candidate.artist, candidate.title)),
+                lyrics = runCatching { lyricsRepository.plain(candidate.title, candidate.artist) }.getOrNull().orEmpty(),
+                artwork = artworkRepository.find(candidate.artist, candidate.title),
             )
         }
     }
@@ -144,7 +139,7 @@ class TrackRepository(
         val key = hashText("${result.artist.lowercase()}|${result.title.lowercase()}")
         val uri = "nothingplayer://metadata/$key"
         dao.getByUri(uri)?.let { return@withContext it.asExternalModel() }
-        val matchedLrc = runCatching { lyricsProviders.first(result.title, result.artist, LyricsKind.SYNCED) }.getOrNull()
+        val matchedLrc = runCatching { lyricsRepository.synced(result.title, result.artist) }.getOrNull().orEmpty()
         val row = TrackEntity(
             uri = uri,
             title = result.title,
@@ -154,7 +149,7 @@ class TrackRepository(
             isAvailable = false,
             importedAt = System.currentTimeMillis(),
             lyrics = result.lyrics,
-            lyricsLrc = matchedLrc?.lrc.orEmpty(),
+            lyricsLrc = matchedLrc,
             sourceUrl = "metadata:$key",
             sortOrder = System.currentTimeMillis(),
             artistId = ensureArtistIds(result.artist).firstOrNull(),
@@ -164,7 +159,7 @@ class TrackRepository(
         row.asExternalModel()
     }
 
-    suspend fun attachAudio(metadataUri: String, audioUri: Uri): Track? = withContext(Dispatchers.IO) {
+    override suspend fun attachAudio(metadataUri: String, audioUri: Uri): Track? = withContext(Dispatchers.IO) {
         val placeholder = dao.getByUri(metadataUri) ?: return@withContext null
         context.contentResolver.takePersistableUriPermission(audioUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val metadata = readMetadata(audioUri)
@@ -205,7 +200,7 @@ class TrackRepository(
         row.asExternalModel()
     }
 
-    suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
+    override suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
         var imported = 0
         val errors = mutableListOf<String>()
         uris.distinct().forEachIndexed { index, uri ->
@@ -216,7 +211,7 @@ class TrackRepository(
                 )
                 val metadata = readMetadata(uri)
                 val artistId = ensureArtistIds(metadata.artist).firstOrNull()
-                val artwork = metadata.artwork ?: normalizeArtwork(artworkLookup.find(metadata.artist, metadata.title))
+                val artwork = metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
                 val foundLyrics = lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
                 val hash = hashUri(uri)
                 if (hash != null && dao.findByAudioHash(hash)?.uri?.let { it != uri.toString() } == true) {
@@ -253,9 +248,7 @@ class TrackRepository(
 
     suspend fun refreshAvailability() = withContext(Dispatchers.IO) {
         dao.getAll().forEach { row ->
-            val available = row.localFilePath?.let { File(it).isFile } ?: runCatching {
-                context.contentResolver.openFileDescriptor(Uri.parse(row.uri), "r")?.use { true } ?: false
-            }.getOrDefault(false)
+            val available = fileManager.isAvailable(row.uri, row.localFilePath)
             if (available != row.isAvailable) dao.setAvailable(row.uri, available)
         }
     }
@@ -264,7 +257,7 @@ class TrackRepository(
         val row = dao.getByUri(uri) ?: return@withContext
         val variants = variantDao.getForTrack(uri)
         dao.deleteByUri(uri)
-        AppDatabase.get(context).audioDnaDao().delete(uri)
+        database.audioDnaDao().delete(uri)
         (variants.mapNotNull { it.localFilePath } + listOfNotNull(row.localFilePath)).distinct().forEach { path ->
             if (File(path).startsWith(File(context.filesDir, "music"))) runCatching { File(path).delete() }
         }
@@ -280,11 +273,8 @@ class TrackRepository(
 
     suspend fun activateAudioVariant(trackUri: String, variantId: Long): Track? = withContext(Dispatchers.IO) {
         val variant = variantDao.getById(trackUri, variantId) ?: return@withContext null
-        val available = variant.localFilePath?.let { File(it).isFile } ?: runCatching {
-            context.contentResolver.openFileDescriptor(Uri.parse(trackUri), "r")?.use { true } ?: false
-        }.getOrDefault(false)
+        val available = fileManager.isAvailable(trackUri, variant.localFilePath)
         if (!available) return@withContext null
-        val database = AppDatabase.get(context)
         database.withTransaction {
             dao.setActiveAudioVariant(trackUri, variant.id, variant.sourceType, variant.sourceUrl,
                 variant.localFilePath, variant.durationMs, variant.audioHash, true)
@@ -332,7 +322,6 @@ class TrackRepository(
     suspend fun addDownloadedAudioVariant(trackUri: String, sourceUrl: String, label: String, file: File, sourceType: TrackSource = TrackSource.ONLINE, precomputedHash: String? = null): Boolean = withContext(Dispatchers.IO) {
         val metadata = readMetadata(Uri.fromFile(file))
         val hash = precomputedHash ?: hashFile(file)
-        val database = AppDatabase.get(context)
         database.withTransaction {
             val current = dao.getByUri(trackUri) ?: error("Song was removed during download")
             if (variantDao.getForTrack(trackUri).isEmpty() && current.isAvailable) {
@@ -450,17 +439,15 @@ class TrackRepository(
         dao.getBySourceUrl(sourceUrl)?.asExternalModel()
     }
 
-    suspend fun normalizeArtwork(raw: ByteArray?): ByteArray? = withContext(Dispatchers.Default) {
-        createArtworkThumbnail(raw)
-    }
+    suspend fun normalizeArtwork(raw: ByteArray?): ByteArray? = withContext(Dispatchers.Default) { artworkRepository.normalize(raw) }
 
-    suspend fun importDownloaded(
+    override suspend fun importDownloaded(
         file: File,
         sourceUrl: String,
         title: String,
         artist: String,
         artwork: ByteArray?,
-        downloadLyrics: Boolean = true,
+        downloadLyrics: Boolean,
     ): Track = withContext(Dispatchers.IO) {
         dao.getBySourceUrl(sourceUrl)?.let { existing ->
             if (existing.localFilePath?.let(::File)?.isFile == true) {
@@ -487,7 +474,7 @@ class TrackRepository(
             title = cleanTitle,
             artist = cleanArtist,
             durationMs = metadata.durationMs,
-            artwork = artwork ?: metadata.artwork ?: normalizeArtwork(artworkLookup.find(artist, title)),
+            artwork = artwork ?: metadata.artwork ?: artworkRepository.find(artist, title),
             lyrics = foundLyrics.first,
             lyricsLrc = foundLyrics.second,
             isAvailable = true,
@@ -504,25 +491,7 @@ class TrackRepository(
         row.asExternalModel()
     }
 
-    private fun readMetadata(uri: Uri): ImportedMetadata {
-        val fallbackTitle = DocumentFile.fromSingleUri(context, uri)?.name
-            ?.substringBeforeLast('.')?.takeIf(String::isNotBlank) ?: "Unknown track"
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            ImportedMetadata(
-                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                    ?.takeIf(String::isNotBlank) ?: fallbackTitle,
-                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                    ?.takeIf(String::isNotBlank) ?: "Unknown artist",
-                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
-                artwork = createArtworkThumbnail(retriever.embeddedPicture),
-            )
-        } finally {
-            retriever.release()
-        }
-    }
+    private fun readMetadata(uri: Uri): ImportedMetadata = fileManager.readMetadata(uri)
 
     private suspend fun ensureArtist(name: String): Long? {
         val clean = name.trim().ifBlank { return null }
@@ -534,33 +503,22 @@ class TrackRepository(
 
     private fun artistParts(value: String): List<String> = ArtistNameParser.split(value)
 
-    private suspend fun ensureArtistIds(value: String): List<Long> = artistParts(value).mapNotNull { ensureArtist(it) }
+    private suspend fun ensureArtistIds(value: String): List<Long> = artistRepository.ensureIds(value)
 
     private suspend fun linkArtists(trackUri: String, value: String) {
-        val ids = ensureArtistIds(value)
-        trackArtistDao.deleteForTrack(trackUri)
-        trackArtistDao.insertAll(ids.map { TrackArtistCrossRef(trackUri, it) })
+        artistRepository.linkTrack(trackUri, value)
     }
 
     suspend fun refreshArtistLinks() = withContext(Dispatchers.IO) {
-        dao.getAll().forEach { row -> linkArtists(row.uri, row.artist) }
+        artistRepository.refreshLinks(dao.getAll())
     }
 
-    private suspend fun lookupLyrics(artist: String, title: String, durationMs: Long = 0L): Pair<String, String> = runCatching {
-        if (LyricDownLyricsRepository.isKizaru99Problems(artist, title)) {
-            val lrc = lyricDownLookup.fetchKizaru99Problems()
-            return@runCatching LrcParser.parse(lrc).joinToString("\n") { it.text } to lrc
-        }
-        val synced = lyricsProviders.first(title, artist, LyricsKind.SYNCED, durationMs)
-        val plain = lyricsProviders.first(title, artist, LyricsKind.PLAIN, durationMs)
-        plain?.plain.orEmpty().ifBlank { synced?.plain.orEmpty() } to synced?.lrc.orEmpty()
-    }.getOrDefault("" to "")
+    private suspend fun lookupLyrics(artist: String, title: String, durationMs: Long = 0L): Pair<String, String> =
+        lyricsRepository.lookup(artist, title, durationMs)
 
-    private fun hashUri(uri: Uri): String? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use(::hashStream)
-    }.getOrNull()
+    private fun hashUri(uri: Uri): String? = fileManager.hashUri(uri)
 
-    private fun hashFile(file: File): String? = runCatching { file.inputStream().use(::hashStream) }.getOrNull()
+    private fun hashFile(file: File): String? = fileManager.hashFile(file)
 
     private fun hashText(value: String): String = hashStream(value.byteInputStream())
 
@@ -571,39 +529,6 @@ class TrackRepository(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun createArtworkThumbnail(raw: ByteArray?): ByteArray? {
-        if (raw == null || raw.isEmpty()) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > ARTWORK_SIZE * 2 || bounds.outHeight / sample > ARTWORK_SIZE * 2) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(
-            raw,
-            0,
-            raw.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        ) ?: return null
-        val scale = minOf(1f, ARTWORK_SIZE.toFloat() / maxOf(decoded.width, decoded.height))
-        val thumbnail = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                decoded,
-                (decoded.width * scale).toInt().coerceAtLeast(1),
-                (decoded.height * scale).toInt().coerceAtLeast(1),
-                true,
-            ).also { if (it !== decoded) decoded.recycle() }
-        } else decoded
-        return ByteArrayOutputStream().use { output ->
-            thumbnail.compress(Bitmap.CompressFormat.JPEG, 82, output)
-            thumbnail.recycle()
-            output.toByteArray().takeIf { it.size <= MAX_ARTWORK_BYTES }
-        }
-    }
-
-    private companion object {
-        const val ARTWORK_SIZE = 320
-        const val MAX_ARTWORK_BYTES = 512 * 1024
-    }
 }
 
 data class ImportResult(val imported: Int, val errors: List<String>)
@@ -611,11 +536,5 @@ data class MetadataResult(
     val title: String,
     val artist: String,
     val lyrics: String,
-    val artwork: ByteArray?,
-)
-private data class ImportedMetadata(
-    val title: String,
-    val artist: String,
-    val durationMs: Long,
     val artwork: ByteArray?,
 )
