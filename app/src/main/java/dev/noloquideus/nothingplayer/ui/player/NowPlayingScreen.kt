@@ -471,9 +471,9 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 ArtworkImage(track?.artwork, "Artwork", Modifier.size(30.dp), 30.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) { Text(track?.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold); Text(track?.artist ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton(onClick = previous, enabled = track != null, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.SkipPrevious, "Previous") }
-                IconButton(onClick = toggle, enabled = track != null, modifier = Modifier.size(38.dp)) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play") }
-                IconButton(onClick = next, enabled = track != null, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.SkipNext, "Next") }
+                IconButton(onClick = previous, enabled = track != null) { Icon(Icons.Default.SkipPrevious, "Previous track") }
+                IconButton(onClick = toggle, enabled = track != null) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (state.isPlaying) "Pause" else "Play") }
+                IconButton(onClick = next, enabled = track != null) { Icon(Icons.Default.SkipNext, "Next track") }
             }
             DottedWaveformSeekBar(trackKey = track?.uri, positionMs = state.positionMs, durationMs = state.durationMs, enabled = track != null, height = 20.dp, showBackground = false, showMarker = false, onSeekFinished = seek)
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall); Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelSmall) }

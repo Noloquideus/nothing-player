@@ -25,6 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -38,7 +42,10 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onOpen),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).semantics {
+            contentDescription = "Now playing: ${track.title}, ${track.artist}"
+            role = Role.Button
+        },
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
@@ -48,7 +55,7 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                ArtworkImage(track.artwork, "Album artwork", Modifier, 44.dp)
+                ArtworkImage(track.artwork, "Artwork for ${track.title}", Modifier, 44.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
