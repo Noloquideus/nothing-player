@@ -49,8 +49,13 @@ class AndroidTrackFileManager(
     override fun hashUri(uri: Uri): String? = runCatching { context.contentResolver.openInputStream(uri)?.use(::hashStream) }.getOrNull()
     override fun hashFile(file: File): String? = runCatching { file.inputStream().use(::hashStream) }.getOrNull()
     override fun hashText(value: String): String = hashStream(value.byteInputStream())
-    override fun isAvailable(uri: String, localFilePath: String?): Boolean = localFilePath?.let { File(it).isFile } ?: runCatching {
-        context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+    override fun isAvailable(uri: String, localFilePath: String?): Boolean = runCatching {
+        val audio = audioLocationUri(uri, localFilePath)
+        when (audio.scheme) {
+            "file" -> audio.path?.let { File(it).isFile } == true
+            "content" -> context.contentResolver.openFileDescriptor(audio, "r")?.use { true } ?: false
+            else -> false
+        }
     }.getOrDefault(false)
     override fun deleteManaged(path: String) {
         val file = File(path)
