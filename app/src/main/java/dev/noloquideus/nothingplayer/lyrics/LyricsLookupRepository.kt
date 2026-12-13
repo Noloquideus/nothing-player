@@ -170,7 +170,7 @@ class LyricsLookupRepository(
     private fun htmlText(raw: String): String = Html.fromHtml(raw.replace(Regex("(?i)<br\\s*/?>"), "\n")
         .replace(Regex("(?i)</p>"), "\n"), Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
-    private fun lrclib(title: String, artist: String): List<LyricsMatch> {
+    private suspend fun lrclib(title: String, artist: String): List<LyricsMatch> {
         val cleanTitle = cleanQuery(title)
         val cleanArtist = cleanQuery(artist).takeUnless { it.equals("Unknown artist", true) }.orEmpty()
         val queries = (listOf(
