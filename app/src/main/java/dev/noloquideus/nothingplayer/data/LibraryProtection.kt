@@ -47,10 +47,10 @@ internal class LibraryProtection(private val context: Context) {
 
     fun backupDownloaded(file: File, track: TrackEntity) {
         try {
-            val source = Uri.fromFile(file)
+            val audio = Uri.fromFile(file)
             val chosen = preferences.getString("folder", null)
-            if (chosen != null) exportTrack(root(Uri.parse(chosen)), source, file.extension, track)
-            else copyToPublicMusic(source, track, file.extension)
+            if (chosen != null) exportTrack(root(Uri.parse(chosen)), audio, file.extension, track)
+            else copyToPublicMusic(audio, track, file.extension)
             preferences.edit().remove("last_error").apply()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -80,10 +80,10 @@ internal class LibraryProtection(private val context: Context) {
         else -> "application/octet-stream"
     }
 
-    private fun copyToPublicMusic(source: Uri, track: TrackEntity, ext: String) {
-        val hash = hash(source)
+    private fun copyToPublicMusic(audio: Uri, track: TrackEntity, ext: String) {
+        val digest = hash(audio)
         val suffix = extension(ext)
-        val displayName = name(track, hash, suffix)
+        val displayName = name(track, digest, suffix)
         val path = Environment.DIRECTORY_MUSIC + "/Nothing Player/"
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         // Existing files are verified; never overwrite a file with the same name.
@@ -94,7 +94,7 @@ internal class LibraryProtection(private val context: Context) {
                 while (cursor.moveToNext()) add(android.content.ContentUris.withAppendedId(collection, cursor.getLong(0)))
             }
         }.orEmpty()
-        if (existing.any { runCatching { hash(it) == hash }.getOrDefault(false) }) return
+        if (existing.any { runCatching { hash(it) == digest }.getOrDefault(false) }) return
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.MIME_TYPE, mime(suffix))
@@ -105,8 +105,8 @@ internal class LibraryProtection(private val context: Context) {
         }
         val destination = requireNotNull(resolver.insert(collection, values)) { "Cannot create public music copy" }
         try {
-            source(source).use { input -> requireNotNull(resolver.openOutputStream(destination, "w")).use { input.copyTo(it) } }
-            check(hash(destination) == hash) { "Public music copy failed checksum verification" }
+            source(audio).use { input -> requireNotNull(resolver.openOutputStream(destination, "w")).use { input.copyTo(it) } }
+            check(hash(destination) == digest) { "Public music copy failed checksum verification" }
             check(resolver.update(destination, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null) == 1)
         } catch (error: Exception) {
             runCatching { resolver.delete(destination, null, null) }
@@ -156,14 +156,20 @@ internal class LibraryProtection(private val context: Context) {
         val stem = audio.name?.substringBeforeLast('.') ?: return null
         val metadata = directory.findFile("$stem.json") ?: return null
         return runCatching {
-            source(metadata.uri).bufferedReader(Charsets.UTF_8).use { reader ->
-                val chars = CharArray(1_000_000)
-                val count = reader.read(chars)
-                if (count < 0) return@use null
-                val json = JSONObject(String(chars, 0, count))
-                json.takeIf { it.optInt("schema") == 1 && it.optString("sha256") == hash }
-            }
+            readMetadataJson(metadata.uri).takeIf { it.optInt("schema") == 1 && it.optString("sha256") == hash }
         }.getOrNull()
+    }
+
+    fun readMetadataJson(uri: Uri): JSONObject = source(uri).bufferedReader(Charsets.UTF_8).use { reader ->
+        val text = StringBuilder()
+        val buffer = CharArray(8192)
+        while (true) {
+            val read = reader.read(buffer)
+            if (read < 0) break
+            require(text.length + read <= 4_000_000) { "Metadata file too large" }
+            text.append(buffer, 0, read)
+        }
+        JSONObject(text.toString())
     }
 
     companion object {
