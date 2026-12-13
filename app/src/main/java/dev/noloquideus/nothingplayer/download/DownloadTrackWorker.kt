@@ -139,7 +139,7 @@ class DownloadTrackWorker(
                 val added = repository.addDownloadedAudioVariant(replacementUri, sourceUrl, providerTrack.title.ifBlank { "Online audio" } + " · " + (source?.label ?: "Online"), target)
                 if (!added) target.delete()
             } catch (error: Exception) {
-                target.delete()
+                // Preserve validated audio when the database import fails.
                 throw error
             }
             return success(title, sourceUrl, "Audio version saved; older files remain available")
@@ -170,8 +170,7 @@ class DownloadTrackWorker(
         try {
                 repository.importDownloaded(finalFile, normalizedUrl, title, artist, artwork, downloadLyrics)
         } catch (error: Exception) {
-            val owner = repository.findBySourceUrl(normalizedUrl)
-            if (owner?.localFilePath != finalFile.absolutePath) finalFile.delete()
+            // Keep the validated MP3 even if indexing fails; recovery can re-add it.
             throw DownloadFailure.Import()
         }
     }
