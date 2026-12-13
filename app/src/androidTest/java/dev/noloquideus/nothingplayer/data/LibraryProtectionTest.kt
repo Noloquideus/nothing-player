@@ -27,8 +27,9 @@ class LibraryProtectionTest {
         audio.parentFile?.mkdirs()
         audio.writeBytes(byteArrayOf(1, 2, 3, 4))
         val uri = Uri.fromFile(audio).toString()
+        val marker = "Fixture-" + UUID.randomUUID().toString().take(12)
         try {
-            val row = TrackEntity(uri = uri, title = "Fixture", artist = "Fixture",
+            val row = TrackEntity(uri = uri, title = "Fixture", artist = marker,
                 durationMs = 1000, artwork = null, isAvailable = true, importedAt = 1,
                 localFilePath = audio.absolutePath, lyrics = "Existing", lyricsLrc = "[00:01.00] Saved")
             database.trackDao().upsert(row)
@@ -42,7 +43,15 @@ class LibraryProtectionTest {
             assertTrue(audio.isFile)
             assertArrayEquals(byteArrayOf(1, 2, 3, 4), audio.readBytes())
         } finally {
-            // Delete only this test's own fixture.
+            // Delete only this test's uniquely named fixtures.
+            val collection = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val resolver = context.contentResolver
+            val publicFixtures = resolver.query(collection, arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf("Download/Nothing Player/", "$marker%"), null)?.use { cursor ->
+                buildList { while (cursor.moveToNext()) add(android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))) }
+            }.orEmpty()
+            publicFixtures.forEach { resolver.delete(it, null, null) }
             audio.delete()
             database.close()
         }
