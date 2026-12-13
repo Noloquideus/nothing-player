@@ -61,6 +61,7 @@ class GlyphCoordinator(
                 scope.launch { settingsRepository.setCustomPresetId(null) }
             }
             active = state.playing && state.sessionId > 0 && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
+            engine.setPowerSaving(state.settings.batterySaver && isPowerSavingOrThermal())
             controller.setVisible(state.visible)
             // Do not bind the system Glyph service during a cold Library launch.
             // It is only needed once playback actually starts.
@@ -116,6 +117,9 @@ class GlyphCoordinator(
         val night = config.nightMode && (hour >= 23 || hour < 7)
         return powerMultiplier * if (night) config.nightIntensity else 1f
     }
+
+    private fun isPowerSavingOrThermal(): Boolean =
+        powerManager.isPowerSaveMode || powerManager.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
 
     private fun systemGlyphEnabled(): Boolean = runCatching {
         Settings.Global.getInt(appContext.contentResolver, SYSTEM_GLYPH_SETTING, 1) != 0

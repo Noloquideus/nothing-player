@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
 private val Context.glyphPresetDataStore by preferencesDataStore("glyph_presets")
@@ -36,6 +37,20 @@ class GlyphPresetRepository(private val context: Context) {
         }
     }
 
+    /** Versioned JSON payload for backup/restore and future sharing UI. */
+    suspend fun exportJson(): String = json.encodeToString(PresetBackup(1, presets.first()))
+
+    suspend fun importJson(raw: String): Int {
+        val incoming = runCatching { json.decodeFromString<PresetBackup>(raw).presets.mapNotNull(CustomGlyphPreset::normalized) }
+            .getOrElse { return 0 }
+        if (incoming.isEmpty()) return 0
+        context.glyphPresetDataStore.edit { preferences ->
+            val merged = (decode(preferences[PRESETS]) + incoming).distinctBy { it.id }
+            preferences[PRESETS] = json.encodeToString(merged)
+        }
+        return incoming.size
+    }
+
     fun createId(): String = UUID.randomUUID().toString()
 
     private fun decode(raw: String?): List<CustomGlyphPreset> = raw
@@ -47,3 +62,6 @@ class GlyphPresetRepository(private val context: Context) {
         val PRESETS = stringPreferencesKey("presets_json")
     }
 }
+
+@kotlinx.serialization.Serializable
+private data class PresetBackup(val version: Int, val presets: List<CustomGlyphPreset>)

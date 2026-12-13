@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.glyph
 
 import android.media.audiofx.Visualizer
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,9 +23,12 @@ class AudioReactiveEngine : AutoCloseable {
     @Volatile private var customPreset: CustomGlyphPreset? = null
     private var visualizer: Visualizer? = null
     private var activeSessionId = 0
-    private var generation = 0
+    @Volatile private var generation = 0
     private var waveform: ByteArray? = null
     private var fft: ByteArray? = null
+    private var smoothedFrame: GlyphFrame? = null
+    private var lastEmittedFrame: GlyphFrame? = null
+    @Volatile private var frameIntervalMs = FRAME_INTERVAL_MS
     @Volatile private var lastFrameAtMs = 0L
 
     @Synchronized
@@ -55,14 +59,12 @@ class AudioReactiveEngine : AutoCloseable {
                 object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, samplingRate: Int) {
                         if (callbackGeneration != generation) return
-                        waveform = data?.copyOf()
-                        emitFrame()
+                        captureWaveform(callbackGeneration, data)
                     }
 
                     override fun onFftDataCapture(v: Visualizer?, data: ByteArray?, samplingRate: Int) {
                         if (callbackGeneration != generation) return
-                        fft = data?.copyOf()
-                        emitFrame()
+                        captureFft(callbackGeneration, data)
                     }
                 },
                 Visualizer.getMaxCaptureRate() / 2,
@@ -88,22 +90,72 @@ class AudioReactiveEngine : AutoCloseable {
         emitFrame()
     }
 
+    /** Reduces callback pressure while the device is in system power-save mode. */
+    fun setPowerSaving(enabled: Boolean) {
+        frameIntervalMs = if (enabled) POWER_SAVE_FRAME_INTERVAL_MS else FRAME_INTERVAL_MS
+    }
+
     @Synchronized
     fun stop() {
         releaseVisualizer()
         waveform = null
         fft = null
+        smoothedFrame = null
+        lastEmittedFrame = null
         lastFrameAtMs = 0L
         _frames.value = GlyphFrame.blank()
         _status.value = AudioAnalysisStatus.Idle
     }
 
+    @Synchronized
+    private fun captureWaveform(callbackGeneration: Int, data: ByteArray?) {
+        if (callbackGeneration != generation) return
+        waveform = copyInto(waveform, data)
+        emitFrame()
+    }
+
+    @Synchronized
+    private fun captureFft(callbackGeneration: Int, data: ByteArray?) {
+        if (callbackGeneration != generation) return
+        fft = copyInto(fft, data)
+        emitFrame()
+    }
+
+    private fun copyInto(previous: ByteArray?, data: ByteArray?): ByteArray? {
+        if (data == null) return null
+        val target = if (previous?.size == data.size) previous else ByteArray(data.size)
+        data.copyInto(target)
+        return target
+    }
+
+    @Synchronized
     private fun emitFrame() {
-        val now = System.currentTimeMillis()
-        if (now - lastFrameAtMs < FRAME_INTERVAL_MS) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastFrameAtMs < frameIntervalMs) return
         lastFrameAtMs = now
-        _frames.value = customPreset?.let { GlyphFrameRenderer.custom(it, waveform, fft) }
+        val rendered = customPreset?.let { GlyphFrameRenderer.custom(it, waveform, fft) }
             ?: GlyphFrameRenderer.render(mode, waveform, fft)
+        val smoothed = smooth(rendered)
+        if (smoothed == lastEmittedFrame) return
+        lastEmittedFrame = smoothed
+        _frames.value = smoothed
+    }
+
+    private fun smooth(frame: GlyphFrame): GlyphFrame {
+        val previous = smoothedFrame
+        val values = if (previous == null || previous.width != frame.width || previous.height != frame.height) {
+            frame.brightness
+        } else {
+            frame.brightness.mapIndexed { index, value ->
+                val target = if (value < NOISE_GATE) 0f else value
+                val old = previous.brightness[index]
+                val factor = if (target > old) ATTACK else RELEASE
+                old + (target - old) * factor
+            }
+        }
+        val result = GlyphFrame(frame.width, frame.height, values)
+        smoothedFrame = result
+        return result
     }
 
     private fun releaseVisualizer() {
@@ -117,11 +169,17 @@ class AudioReactiveEngine : AutoCloseable {
         waveform = null
         fft = null
         lastFrameAtMs = 0L
+        smoothedFrame = null
+        lastEmittedFrame = null
     }
 
     override fun close() = stop()
 
     private companion object {
         const val FRAME_INTERVAL_MS = 33L
+        const val POWER_SAVE_FRAME_INTERVAL_MS = 66L
+        const val NOISE_GATE = 0.025f
+        const val ATTACK = 0.55f
+        const val RELEASE = 0.25f
     }
 }
