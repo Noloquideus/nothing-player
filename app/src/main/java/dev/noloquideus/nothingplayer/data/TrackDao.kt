@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Query
 import androidx.room.Upsert
+import androidx.paging.PagingSource
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -13,6 +14,14 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
     fun observeAll(): Flow<List<TrackEntity>>
+
+    @Query("""
+        SELECT * FROM tracks
+        WHERE (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
+          AND (:artistId IS NULL OR artistId = :artistId OR artist LIKE '%' || :artistName || '%' COLLATE NOCASE)
+        ORDER BY sortOrder ASC, importedAt ASC
+    """)
+    fun pagingSource(query: String, artistId: Long?, artistName: String): PagingSource<Int, TrackEntity>
 
     @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
     suspend fun getAll(): List<TrackEntity>
@@ -40,6 +49,9 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET activeAudioVariantId = :variantId, sourceType = :sourceType, sourceUrl = :sourceUrl, localFilePath = :localFilePath, durationMs = :durationMs, audioHash = :audioHash, isAvailable = :available WHERE uri = :uri")
     suspend fun setActiveAudioVariant(uri: String, variantId: Long, sourceType: String, sourceUrl: String?, localFilePath: String?, durationMs: Long, audioHash: String?, available: Boolean)
+
+    @Query("UPDATE tracks SET activeAudioVariantId = NULL, sourceType = 'DEVICE', sourceUrl = NULL, localFilePath = NULL, durationMs = 0, audioHash = NULL, isAvailable = 0 WHERE uri = :uri")
+    suspend fun clearAudio(uri: String)
 
     @Query("UPDATE tracks SET title = :title, artist = :artist, lyrics = :lyrics, artwork = :artwork WHERE uri = :uri")
     suspend fun updateMetadata(uri: String, title: String, artist: String, lyrics: String, artwork: ByteArray?)

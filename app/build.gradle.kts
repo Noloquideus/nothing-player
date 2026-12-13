@@ -19,10 +19,23 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    signingConfigs {
+        create("release") {
+            val signingStoreFile = providers.environmentVariable("ANDROID_SIGNING_STORE_FILE").orNull
+            if (!signingStoreFile.isNullOrBlank()) {
+                storeFile = file(signingStoreFile)
+                storePassword = providers.environmentVariable("ANDROID_SIGNING_STORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("ANDROID_SIGNING_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASSWORD").orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -85,12 +98,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.navigation:navigation-compose:2.9.7")
+    implementation("androidx.paging:paging-runtime:3.3.6")
+    implementation("androidx.paging:paging-compose:3.3.6")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    implementation("androidx.metrics:metrics-performance:1.0.0")
 
     implementation("androidx.media3:media3-exoplayer:1.9.3")
     implementation("androidx.media3:media3-session:1.9.3")
 
     implementation("androidx.room:room-runtime:2.8.4")
     implementation("androidx.room:room-ktx:2.8.4")
+    implementation("androidx.room:room-paging:2.8.4")
     ksp("androidx.room:room-compiler:2.8.4")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
     implementation("androidx.documentfile:documentfile:1.1.0")

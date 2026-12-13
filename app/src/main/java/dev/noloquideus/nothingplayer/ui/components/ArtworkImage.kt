@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -58,10 +59,19 @@ fun ArtworkImage(
 }
 
 private fun decodeArtwork(raw: ByteArray, targetPx: Int): Bitmap? {
+    val key = "${raw.contentHashCode()}:$targetPx"
+    artworkCache.get(key)?.let { bitmap -> if (!bitmap.isRecycled) return bitmap }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     val largest = maxOf(bounds.outWidth, bounds.outHeight)
     var sample = 1
     while (largest / sample > targetPx * 2) sample *= 2
-    return BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    return BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })?.also { bitmap ->
+        artworkCache.put(key, bitmap)
+    }
+}
+
+private val artworkCache = object : LruCache<String, Bitmap>(4 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
 }

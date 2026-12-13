@@ -24,9 +24,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val repository: TrackRepository,
     private val playback: PlaybackConnection,
@@ -82,15 +90,26 @@ class LibraryViewModel(
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
+    val lyricsDownloadEnabled: Boolean get() = downloads.lyricsDownloadEnabled()
+    fun setLyricsDownloadEnabled(enabled: Boolean) = downloads.setLyricsDownloadEnabled(enabled)
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val tracks: StateFlow<List<Track>> = combine(repository.tracks, query, _selectedArtistId) { rows, search, artistId ->
-        val selectedName = artists.value.firstOrNull { it.id == artistId }?.name
-        rows.filter {
-            (search.isBlank() || it.title.contains(search, ignoreCase = true) || it.artist.contains(search, ignoreCase = true)) &&
-                (artistId == null || it.artistId == artistId || selectedName?.let { name -> it.artist.contains(name, ignoreCase = true) } == true)
-        }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /**
+     * The library list is paged at the Room query boundary. The complete flow above
+     * remains available for playback queue operations, but Compose only renders the
+     * loaded window of rows. Search is debounced and flatMapLatest cancels the old
+     * database query as soon as the user changes it.
+     */
+    val pagedTracks = combine(
+        query.debounce(250).distinctUntilChanged(),
+        _selectedArtistId,
+        artists,
+    ) { search, artistId, artistRows ->
+        val artistName = artistRows.firstOrNull { it.id == artistId }?.name.orEmpty()
+        Triple(search.trim(), artistId, artistName)
+    }.flatMapLatest { (search, artistId, artistName) ->
+        repository.pagedTracks(search, artistId, artistName)
+    }.cachedIn(scope)
     val playbackState = playback.state
 
     fun setSearchQuery(value: String) { query.value = value }
@@ -255,7 +274,10 @@ class LibraryViewModel(
         _editingTrack.value = track
         audioVariantsJob?.cancel()
         _audioVariants.value = emptyList()
-        audioVariantsJob = scope.launch { repository.audioVariants(track.uri).collect { _audioVariants.value = it } }
+        audioVariantsJob = scope.launch {
+            repository.ensureAudioVariant(track.uri)
+            repository.audioVariants(track.uri).collect { _audioVariants.value = it }
+        }
     }
     fun cancelEdit() {
         audioVariantsJob?.cancel()
@@ -271,6 +293,14 @@ class LibraryViewModel(
                 _editingTrack.value = selected
                 _message.value = "Audio version selected"
             }
+        }
+    }
+    fun deleteAudioVariant(track: Track, variantId: Long) {
+        scope.launch {
+            val deleted = runCatching { repository.deleteAudioVariant(track.uri, variantId) }
+                .onFailure { _message.value = it.message ?: "Could not delete audio file" }
+                .getOrDefault(false)
+            if (deleted) _message.value = "Audio file deleted"
         }
     }
     fun chooseOnlineAudio(sources: Set<MusicSource>, query: String) {

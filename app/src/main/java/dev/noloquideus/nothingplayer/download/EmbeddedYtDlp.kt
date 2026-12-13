@@ -47,11 +47,17 @@ object EmbeddedYtDlp {
         try {
             val request = YoutubeDLRequest(url).apply {
                 addOption("--dump-single-json"); addOption("--skip-download"); addOption("--no-playlist"); addOption("--no-warnings")
+                addOption("--retries", "3"); addOption("--fragment-retries", "3")
             }
             val response = cancellableExecute(request, "metadata-${url.hashCode()}")
             if (response.exitCode != 0) throw classify(response.err, null)
-            val raw = response.out
-            val json = JSONObject(raw.substring(raw.lastIndexOf('{').coerceAtLeast(0)))
+            val raw = response.out.trim()
+            val json = runCatching { JSONObject(raw) }.getOrElse {
+                val start = raw.indexOf('{')
+                val end = raw.lastIndexOf('}')
+                if (start < 0 || end <= start) throw DownloadFailure.ChangedResponse()
+                JSONObject(raw.substring(start, end + 1))
+            }
             val liveStatus = json.optString("live_status").lowercase()
             if (json.optBoolean("is_live") || liveStatus == "is_live" || liveStatus == "is_upcoming") throw DownloadFailure.Live()
             val expected = sequenceOf("filesize", "filesize_approx").map { json.optLong(it, 0L) }.firstOrNull { it > 0 }
@@ -71,6 +77,8 @@ object EmbeddedYtDlp {
         val request = YoutubeDLRequest(url).apply {
             addOption("--no-playlist"); addOption("--no-mtime"); addOption("--newline")
             addOption("--extract-audio"); addOption("--audio-format", "mp3"); addOption("--audio-quality", "0")
+            addOption("--compat-options", "no-youtube-unavailable-videos")
+            addOption("--retries", "3"); addOption("--fragment-retries", "3"); addOption("--file-access-retries", "3")
             addOption("--output", File(outputDir, "%(id)s.%(ext)s").absolutePath)
         }
         outputDir.mkdirs()

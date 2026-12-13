@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,8 +77,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenRemote: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
+    val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
@@ -128,7 +129,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     NothingDotTitle("LIBARY", compact = true)
                     Text("${allTracks.size} songs · On this device", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("LISTENING", modifier = Modifier.clickable(onClick = onOpenWrapped).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("ONLINE", modifier = Modifier.clickable(onClick = onOpenRemote).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text("LISTENING", modifier = Modifier.clickable(onClick = onOpenWrapped).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
             }
             if (searchOpen) {
                 OutlinedTextField(
@@ -179,7 +183,12 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    itemsIndexed(tracks, key = { _, track -> track.uri }) { _, track ->
+                    items(
+                        count = pagedTracks.itemCount,
+                        key = pagedTracks.itemKey { it.uri },
+                        contentType = { "track" },
+                    ) { index ->
+                        val track = pagedTracks[index] ?: return@items
                         TrackRow(
                             track,
                             selected = playback.currentMediaId == track.uri,
@@ -232,6 +241,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             },
             onSave = viewModel::saveEdits,
             onSelectAudioVariant = { id -> viewModel.selectAudioVariant(latestTrack, id) },
+            onDeleteAudioVariant = { id -> viewModel.deleteAudioVariant(latestTrack, id) },
             onChooseOnlineAudio = viewModel::chooseOnlineAudio,
         )
     }
@@ -242,6 +252,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onStart = { url ->
                 viewModel.startDownload(url)
             },
+            lyricsEnabled = viewModel.lyricsDownloadEnabled,
+            onLyricsEnabledChange = viewModel::setLyricsDownloadEnabled,
             onCancel = viewModel::cancelDownload,
             onRetry = viewModel::retryDownload,
         )

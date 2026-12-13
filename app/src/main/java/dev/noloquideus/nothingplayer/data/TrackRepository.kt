@@ -8,6 +8,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.map
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
 import dev.noloquideus.nothingplayer.model.TrackSource
@@ -42,12 +46,52 @@ class TrackRepository(
     private val lyricDownLookup = LyricDownLyricsRepository()
     private val lyricsProviders = LyricsLookupRepository()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    fun pagedTracks(query: String, artistId: Long?, artistName: String): Flow<PagingData<Track>> =
+        Pager(
+            config = PagingConfig(
+                pageSize = 50,
+                initialLoadSize = 50,
+                prefetchDistance = 10,
+                enablePlaceholders = false,
+            ),
+            pagingSourceFactory = { dao.pagingSource(query, artistId, artistName) },
+        ).flow.map { page -> page.map(TrackEntity::asExternalModel) }
     val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
     val mostPlayed: Flow<List<Track>> = dao.observeMostPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val neverPlayed: Flow<List<Track>> = dao.observeNeverPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val favorites: Flow<List<Track>> = dao.observeFavorites().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val listeningDays: Flow<List<ListeningDayEntity>> = listeningDayDao.observeAll()
     fun audioVariants(trackUri: String): Flow<List<TrackAudioVariant>> = variantDao.observeForTrack(trackUri)
+
+    suspend fun ensureAudioVariant(trackUri: String) = withContext(Dispatchers.IO) {
+        val track = dao.getByUri(trackUri) ?: return@withContext
+        if (track.isAvailable && !track.localFilePath.isNullOrBlank() && variantDao.getForTrack(trackUri).isEmpty()) {
+            variantDao.insert(TrackAudioVariant(
+                trackUri = trackUri,
+                label = track.sourceUrl?.toHttpUrlOrNull()?.host ?: "Current file",
+                sourceType = track.sourceType,
+                sourceUrl = track.sourceUrl,
+                localFilePath = track.localFilePath,
+                durationMs = track.durationMs,
+                audioHash = track.audioHash,
+                addedAt = track.importedAt,
+            ))
+        }
+    }
+
+    suspend fun deleteAudioVariant(trackUri: String, variantId: Long): Boolean = withContext(Dispatchers.IO) {
+        val variant = variantDao.getById(trackUri, variantId) ?: return@withContext false
+        val path = variant.localFilePath?.let(::File)
+        if (path != null && path.absolutePath.startsWith(context.filesDir.absolutePath + File.separator)) path.delete()
+        val remaining = variantDao.getForTrack(trackUri).filterNot { it.id == variantId }
+        AppDatabase.get(context).withTransaction {
+            variantDao.delete(trackUri, variantId)
+            val replacement = remaining.firstOrNull { it.localFilePath?.let(::File)?.isFile == true }
+            if (replacement != null) dao.setActiveAudioVariant(trackUri, replacement.id, replacement.sourceType, replacement.sourceUrl, replacement.localFilePath, replacement.durationMs, replacement.audioHash, true)
+            else dao.clearAudio(trackUri)
+        }
+        true
+    }
 
     suspend fun recordPlayStart(uri: String, day: Long = LocalDate.now().toEpochDay()) = withContext(Dispatchers.IO) {
         val track = dao.getByUri(uri) ?: return@withContext
@@ -416,6 +460,7 @@ class TrackRepository(
         title: String,
         artist: String,
         artwork: ByteArray?,
+        downloadLyrics: Boolean = true,
     ): Track = withContext(Dispatchers.IO) {
         dao.getBySourceUrl(sourceUrl)?.let { existing ->
             if (existing.localFilePath?.let(::File)?.isFile == true) {
@@ -436,7 +481,7 @@ class TrackRepository(
                 if (duplicate.uri != uri.toString()) return@withContext duplicate.asExternalModel()
             }
         }
-        val foundLyrics = lookupLyrics(cleanArtist, cleanTitle, metadata.durationMs)
+        val foundLyrics = if (downloadLyrics) lookupLyrics(cleanArtist, cleanTitle, metadata.durationMs) else "" to ""
         val row = TrackEntity(
             uri = uri.toString(),
             title = cleanTitle,

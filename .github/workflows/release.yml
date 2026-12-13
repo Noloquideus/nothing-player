@@ -47,22 +47,50 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp app/src/main/rust/songrecfp/target/aarch64-linux-android/release/libsongrecfp.so app/src/main/jniLibs/arm64-v8a/
 
-      - name: Build debug APK
+      - name: Prepare release signing key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p release
+          STORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-nothing-player-ci}"
+          KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$STORE_PASSWORD}"
+          KEY_ALIAS="${ANDROID_KEY_ALIAS:-nothing-player}"
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            keytool -genkeypair -v -keystore release/release.keystore -storetype PKCS12 \
+              -alias "$KEY_ALIAS" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -dname "CN=Nothing Player, OU=Release, O=Noloquideus, C=RU"
+          else
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release/release.keystore
+          fi
+          echo "ANDROID_SIGNING_STORE_FILE=$GITHUB_WORKSPACE/release/release.keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
         shell: bash
         env:
           APP_VERSION_NAME: ${{ startsWith(github.ref_name, 'v') && github.ref_name || '0.9.0' }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |
-          # Keep existing checksums strict, while recording newly resolved
-          # transitive Android-tooling artifacts on the clean runner.
-          ./gradlew --no-daemon --write-verification-metadata sha256 :app:assembleDebug
+          ./gradlew --no-daemon :app:assembleRelease
           mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
+
+      - name: Remove signing material from workspace
+        if: always()
+        shell: bash
+        run: rm -f release/release.keystore
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nothing-player-${{ github.ref_name }}
+          name: nothing-player-release-${{ github.ref_name }}
           path: release/*.apk
 
       - name: Create GitHub release

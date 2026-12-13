@@ -11,6 +11,8 @@ import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
 import dev.noloquideus.nothingplayer.radio.RadioBrowserRepository
 import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
 import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
+import dev.noloquideus.nothingplayer.remote.RemoteMusicRepository
+import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -64,13 +66,14 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var radioViewModel: RadioViewModel
         private set
+    lateinit var remoteMusicViewModel: RemoteMusicViewModel
+        private set
 
     override fun onCreate() {
         super.onCreate()
         trackRepository = TrackRepository(this)
         albumRepository = AlbumRepository(this)
         downloadCoordinator = DownloadCoordinator(this)
-        applicationScope.launch(Dispatchers.IO) { EmbeddedYtDlp.initialize(this@NothingPlayerApplication) }
         playback = PlaybackConnection(this)
         glyphSettings = GlyphSettingsRepository(this)
         glyphPresets = GlyphPresetRepository(this)
@@ -82,6 +85,7 @@ class NothingPlayerApplication : Application() {
             playback = playback,
             scope = applicationScope,
         )
+        remoteMusicViewModel = RemoteMusicViewModel(RemoteMusicRepository(this), playback, applicationScope)
         glyphCoordinator = GlyphCoordinator(
             context = this,
             scope = applicationScope,
@@ -109,7 +113,7 @@ class NothingPlayerApplication : Application() {
             var pendingMs = 0L
             var pendingDay = LocalDate.now().toEpochDay()
             playback.state.collect { state ->
-                val id = state.currentMediaId?.takeUnless { it.startsWith("radio:") }
+                val id = state.currentMediaId?.takeUnless { it.startsWith("radio:") || it.startsWith("remote:") }
                 val today = LocalDate.now().toEpochDay()
                 val oldId = previousId
                 if (oldId != null && pendingMs > 0L && (id != oldId || !state.isPlaying || today != pendingDay)) {

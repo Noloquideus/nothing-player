@@ -21,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material3.Button
@@ -78,6 +79,7 @@ fun TrackEditorSheet(
     onDismiss: () -> Unit,
     onReplaceAudio: (Uri) -> Unit,
     onSelectAudioVariant: (Long) -> Unit,
+    onDeleteAudioVariant: (Long) -> Unit,
     onChooseOnlineAudio: (sources: Set<MusicSource>, query: String) -> Unit,
     onSave: (title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, personalSettings: TrackPersonalSettings) -> Unit,
 ) {
@@ -98,6 +100,7 @@ fun TrackEditorSheet(
     var eqExpanded by remember(track.uri) { mutableStateOf(false) }
     var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var editingLyrics by remember(track.uri) { mutableStateOf(false) }
+    var pendingDeleteVariant by remember(track.uri) { mutableStateOf<Long?>(null) }
     var cropUri by remember { mutableStateOf<Uri?>(null) }
     var candidates by remember { mutableStateOf<List<LyricsMatch>>(emptyList()) }
     var showLyricsSearch by remember { mutableStateOf(false) }
@@ -170,6 +173,9 @@ fun TrackEditorSheet(
                         Text("PLAYING", color = MaterialTheme.colorScheme.primary)
                     } else {
                         TextButton(onClick = { onSelectAudioVariant(variant.id) }) { Text("USE") }
+                    }
+                    TextButton(onClick = { pendingDeleteVariant = variant.id }) {
+                        Icon(Icons.Default.Delete, "Delete MP3")
                     }
                 }
             }
@@ -319,6 +325,19 @@ fun TrackEditorSheet(
             enabled = title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) { Text(if (editingLyrics) "DONE" else "SAVE CHANGES") }
+    }
+    pendingDeleteVariant?.let { variantId ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteVariant = null },
+            title = { Text("DELETE AUDIO FILE?") },
+            text = { Text("This removes the saved MP3 from Nothing Player. Other saved versions remain available.") },
+            confirmButton = {
+                TextButton(onClick = { pendingDeleteVariant = null; onDeleteAudioVariant(variantId) }) {
+                    Text("DELETE", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteVariant = null }) { Text("CANCEL") } },
+        )
     }
     cropUri?.let { uri ->
         ArtworkCropDialog(
