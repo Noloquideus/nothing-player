@@ -348,7 +348,7 @@ fun TrackEditorSheet(
         )
     }
     if (lyricsLoading && !showLyricsSearch) AlertDialog(onDismissRequest = {}, title = { Text("SEARCHING LYRICS") }, text = { CircularProgressIndicator() }, confirmButton = {})
-    lyricsError?.let { error ->
+    if (!showLyricsSearch) lyricsError?.let { error ->
         AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text("LYRICS") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text("OK") } })
     }
     if (showLyricsSearch) {
@@ -357,20 +357,28 @@ fun TrackEditorSheet(
             matches = candidates,
             loading = lyricsLoading,
             error = lyricsError,
-            onSearch = { kind, source ->
+            onSearch = { kind, source, searchTitle, searchArtist ->
                 lyricsLoading = true
                 lyricsError = null
                 candidates = emptyList()
                 scope.launch {
-                    runCatching { lyricsLookup.search(title, artist, kind, listOf(source), track.durationMs) }
-                        .onSuccess { candidates = it; if (it.isEmpty()) lyricsError = "Текст не найден" }
+                    runCatching { lyricsLookup.searchReport(searchTitle, searchArtist, kind, listOf(source), track.durationMs) }
+                        .onSuccess { report ->
+                            candidates = report.matches
+                            val counts = report.counts.entries.joinToString { "${it.key.title}: ${it.value}" }
+                            lyricsError = when {
+                                report.failedSources.isNotEmpty() -> "Unavailable: " + report.failedSources.joinToString { it.title } + ". $counts"
+                                candidates.isEmpty() -> "No matching lyrics. $counts"
+                                else -> null
+                            }
+                        }
                         .onFailure { lyricsError = it.message ?: "Поиск не удался" }
                     lyricsLoading = false
                 }
             },
             onApply = { kind, match ->
-                if (kind == LyricsKind.SYNCED) lyricsLrc = match.lrc
-                else lyrics = match.plain
+                if (kind == LyricsKind.SYNCED && match.lrc.isNotBlank()) lyricsLrc = match.lrc
+                else if (kind == LyricsKind.PLAIN && match.plain.isNotBlank()) lyrics = match.plain
                 showLyricsSearch = false
                 candidates = emptyList()
             },
