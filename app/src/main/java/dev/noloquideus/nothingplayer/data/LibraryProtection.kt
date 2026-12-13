@@ -161,7 +161,19 @@ internal class LibraryProtection(private val context: Context) {
         }.getOrNull()
     }
 
-    fun readMetadataJson(uri: Uri): JSONObject = source(uri).bufferedReader(Charsets.UTF_8).use { reader ->
+    fun externalLrc(audio: DocumentFile, directory: DocumentFile): JSONObject? {
+        val stem = audio.name?.substringBeforeLast('.') ?: return null
+        val file = directory.findFile("$stem.lrc") ?: return null
+        return runCatching {
+            val lrc = readBoundedText(file.uri)
+            val lines = dev.noloquideus.nothingplayer.lyrics.LrcParser.parse(lrc)
+            if (lines.isEmpty()) null else JSONObject().put("lrc", lrc).put("lyrics", lines.joinToString("\n") { it.text })
+        }.getOrNull()
+    }
+
+    fun readMetadataJson(uri: Uri): JSONObject = JSONObject(readBoundedText(uri))
+
+    private fun readBoundedText(uri: Uri): String = source(uri).bufferedReader(Charsets.UTF_8).use { reader ->
         val text = StringBuilder()
         val buffer = CharArray(8192)
         while (true) {
@@ -170,7 +182,7 @@ internal class LibraryProtection(private val context: Context) {
             require(text.length + read <= 4_000_000) { "Metadata file too large" }
             text.append(buffer, 0, read)
         }
-        JSONObject(text.toString())
+        text.toString()
     }
 
     companion object {
