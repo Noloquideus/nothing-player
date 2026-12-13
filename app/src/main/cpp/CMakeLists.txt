@@ -42,3 +42,16 @@ add_library(nothing_fingerprint SHARED ChromaprintJni.cpp)
 target_compile_features(nothing_fingerprint PRIVATE cxx_std_17)
 target_include_directories(nothing_fingerprint PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/chromaprint/src")
 target_link_libraries(nothing_fingerprint PRIVATE chromaprint log)
+
+# EBU R 128 / ITU-R BS.1770 meter, vendored from libebur128 v1.2.6.
+add_library(ebur128 STATIC vendor/libebur128/ebur128.c)
+set_target_properties(ebur128 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(ebur128 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/libebur128/queue")
+target_compile_options(ebur128 PRIVATE -O3)
+target_link_libraries(ebur128 PRIVATE m)
+
+add_library(nothing_loudness SHARED LoudnessMeterJni.cpp)
+target_compile_features(nothing_loudness PRIVATE cxx_std_17)
+target_compile_options(nothing_loudness PRIVATE -Wall -Wextra -Werror)
+target_include_directories(nothing_loudness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/libebur128")
+target_link_libraries(nothing_loudness PRIVATE ebur128 log m)

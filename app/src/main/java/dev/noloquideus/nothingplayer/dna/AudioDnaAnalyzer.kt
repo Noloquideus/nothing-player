@@ -25,6 +25,7 @@ class AudioDnaAnalyzer(private val context: Context) {
     suspend fun analyze(uri: Uri, trackUri: String, sourceHash: String): AudioDnaEntity {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
+        var accumulator: Accumulator? = null
         try {
             extractor.setDataSource(context, uri, null)
             val audioIndex = (0 until extractor.trackCount).firstOrNull {
@@ -37,6 +38,7 @@ class AudioDnaAnalyzer(private val context: Context) {
             decoder.configure(inputFormat, null, null, 0)
             decoder.start()
             val features = Accumulator()
+            accumulator = features
             var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
             var frame = FloatArray(channels)
@@ -131,30 +133,37 @@ class AudioDnaAnalyzer(private val context: Context) {
         } finally {
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }
+            accumulator?.close()
             extractor.release()
         }
     }
 
-    private class Accumulator {
+    private class Accumulator : AutoCloseable {
         private val envelope = ArrayList<Float>()
-        private val spectrum = DoubleArray(3)
+        private val spectrum = DoubleArray(7)
         private val chroma = DoubleArray(12)
-        private val fftInput = DoubleArray(2048)
-        private val fftReal = DoubleArray(2048)
-        private val fftImag = DoubleArray(2048)
+        private val fftInput = DoubleArray(4096)
+        private val fftReal = DoubleArray(4096)
+        private val fftImag = DoubleArray(4096)
         private var fftCount = 0
         private var fftGap = 0
-        private var downsamplePhase = 0
         private var blockSum = 0.0
         private var blockCount = 0
         private var totalSum = 0.0
         private var totalCount = 0L
         private var peak = 0f
         private var measuredChannels = 0
+        private var measuredSampleRate = 0
+        private var meter: NativeLoudnessMeter? = null
 
         fun acceptFrame(frame: FloatArray, sampleRate: Int) {
-            if (measuredChannels == 0) measuredChannels = frame.size
+            if (measuredChannels == 0) {
+                measuredChannels = frame.size
+                if (frame.size in 1..2) meter = NativeLoudnessMeter(sampleRate, frame.size)
+            }
+            if (measuredSampleRate == 0) measuredSampleRate = sampleRate
             require(measuredChannels == frame.size) { "Channel count changed during analysis" }
+            require(measuredSampleRate == sampleRate) { "Sample rate changed during analysis" }
             var mono = 0f
             var framePower = 0.0
             frame.forEach { sample ->
@@ -166,6 +175,7 @@ class AudioDnaAnalyzer(private val context: Context) {
                 framePower += power
                 mono += sample
             }
+            meter?.accept(frame)
             acceptMono(mono / frame.size, framePower / frame.size, sampleRate)
         }
 
@@ -177,19 +187,18 @@ class AudioDnaAnalyzer(private val context: Context) {
                 blockSum = 0.0
                 blockCount = 0
             }
-            downsamplePhase += 11_025
-            if (downsamplePhase < sampleRate) return
-            downsamplePhase -= sampleRate
+            // Analyze at the decoded rate. Dropping samples without an anti-alias filter
+            // previously folded high frequencies into the low-frequency bands.
             if (fftGap > 0) { fftGap--; return }
             fftInput[fftCount++] = sample.toDouble()
             if (fftCount == fftInput.size) {
-                collectSpectrum()
+                collectSpectrum(sampleRate)
                 fftCount = 0
-                fftGap = 8_192
+                fftGap = 2_048
             }
         }
 
-        private fun collectSpectrum() {
+        private fun collectSpectrum(sampleRate: Int) {
             val n = fftInput.size
             for (i in 0 until n) {
                 fftReal[i] = fftInput[i] * (0.5 - 0.5 * cos(2 * PI * i / (n - 1)))
@@ -224,15 +233,13 @@ class AudioDnaAnalyzer(private val context: Context) {
                 }
                 length = length shl 1
             }
-            for (bin in 6 until n / 2) {
-                val hz = bin * 11_025.0 / n
-                if (hz > 5_000) break
+            val edges = intArrayOf(20, 60, 250, 500, 2_000, 4_000, 6_000, 20_000)
+            for (bin in 1 until n / 2) {
+                val hz = bin * sampleRate.toDouble() / n
+                if (hz >= 20_000) break
                 val power = fftReal[bin] * fftReal[bin] + fftImag[bin] * fftImag[bin]
-                when {
-                    hz < 180 -> spectrum[0] += power
-                    hz < 2_000 -> spectrum[1] += power
-                    else -> spectrum[2] += power
-                }
+                val band = (0 until 7).firstOrNull { hz >= edges[it] && hz < edges[it + 1] }
+                if (band != null) spectrum[band] += power
                 if (hz in 65.0..2_000.0) {
                     val midi = (69 + 12 * log2(hz / 440.0)).roundToInt()
                     chroma[((midi % 12) + 12) % 12] += sqrt(power)
@@ -253,15 +260,19 @@ class AudioDnaAnalyzer(private val context: Context) {
             // True peak is not measured by this legacy analyzer; UI must not label a sample peak as dBTP.
             val truePeak = (20 * log10(peak.coerceAtLeast(1e-8f).toDouble())).toFloat()
             val crestFactor = (20 * log10((peak.toDouble() / rms).coerceAtLeast(1.0))).toFloat()
+            val measuredLoudness = meter?.finish()
             val envelopeDb = envelope.map { (20 * log10(it.coerceAtLeast(1e-6f).toDouble())).toFloat() }.sorted()
             val loudnessRange = if (envelopeDb.size > 4) percentile(envelopeDb, 0.95f) - percentile(envelopeDb, 0.10f) else 0f
             val totalSpectrum = spectrum.sum().coerceAtLeast(1e-8)
+            val bassPower = spectrum[0] + spectrum[1]
+            val midsPower = spectrum[2] + spectrum[3]
+            val highPower = spectrum[4] + spectrum[5] + spectrum[6]
             val bassLow = (spectrum[0] / totalSpectrum * 100).roundToInt().coerceIn(0, 100)
             val bassMid = (spectrum[1] / totalSpectrum * 100).roundToInt().coerceIn(0, 100)
             val bassHigh = (spectrum[2] / totalSpectrum * 100).roundToInt().coerceIn(0, 100)
-            val bass = (sqrt(spectrum[0] / totalSpectrum) * 112).roundToInt().coerceIn(0, 100)
-            val brightness = (sqrt(spectrum[2] / totalSpectrum) * 140).roundToInt().coerceIn(0, 100)
-            val warmth = (sqrt((spectrum[0] + spectrum[1] * 0.28) / totalSpectrum) * 95).roundToInt().coerceIn(0, 100)
+            val bass = (sqrt(bassPower / totalSpectrum) * 112).roundToInt().coerceIn(0, 100)
+            val brightness = (sqrt(highPower / totalSpectrum) * 140).roundToInt().coerceIn(0, 100)
+            val warmth = (sqrt((bassPower + midsPower * 0.28) / totalSpectrum) * 95).roundToInt().coerceIn(0, 100)
             val energy = ((loudness + 42) / 36 * 100).roundToInt().coerceIn(0, 100)
             val energyNormalized = ((loudness + 60) / 52 * 100).roundToInt().coerceIn(0, 100)
             val sorted = envelope.sorted()
@@ -295,8 +306,18 @@ class AudioDnaAnalyzer(private val context: Context) {
                 crestFactorDb = crestFactor, loudnessRangeLu = loudnessRange, energyNormalized = energyNormalized,
                 bassLow = bassLow, bassMid = bassMid, bassHigh = bassHigh,
                 structureJson = null,
+                samplePeakDbfs = truePeak,
+                spectralBandsJson = if (spectrum.sum() > 0.0) spectrum.joinToString(",") { (it / spectrum.sum() * 100).toString() } else null,
+                beatTimesJson = buildBeatTimes(envelope, bpm, tempo.confidence, totalCount / measuredChannels, measuredSampleRate),
+                sampleRateHz = measuredSampleRate, channelCount = measuredChannels,
+                analyzedDurationMs = (totalCount / measuredChannels) * 1000L / measuredSampleRate,
+                integratedLufsMeasured = measuredLoudness?.integratedLufs,
+                truePeakDbtpMeasured = measuredLoudness?.truePeakDbtp,
+                loudnessRangeLuMeasured = measuredLoudness?.loudnessRangeLu,
             )
         }
+
+        override fun close() { meter?.close() }
 
         private data class TempoEstimate(val bpm: Int, val confidence: Float, val halfTime: Boolean, val doubleTime: Boolean)
         private data class KeyEstimate(val name: String, val confidence: Float)
@@ -336,6 +357,35 @@ class AudioDnaAnalyzer(private val context: Context) {
             }
             val confidence = ((bestScore - secondBest) / bestScore.coerceAtLeast(1e-9)).toFloat().coerceIn(0f, 1f)
             return KeyEstimate(if (confidence < 0.10f) "Unknown" else best, confidence)
+        }
+
+        /** Approximate onset grid from measured envelope peaks. Omitted for weak tempo evidence. */
+        private fun buildBeatTimes(
+            levels: List<Float>, bpm: Int, confidence: Float, frames: Long, sampleRate: Int,
+        ): String? {
+            if (bpm <= 0 || confidence < 0.30f || levels.size < 100 || sampleRate <= 0) return null
+            val period = (3_000f / bpm).roundToInt().coerceAtLeast(2)
+            val onset = FloatArray(levels.size) { i ->
+                if (i == 0) 0f else (levels[i] - levels[i - 1]).coerceAtLeast(0f)
+            }
+            if (onset.maxOrNull() == 0f) return null
+            val phase = (0 until minOf(period, onset.size)).maxByOrNull { offset ->
+                var weight = 0f
+                for (i in offset until onset.size step period) weight += onset[i]
+                weight
+            } ?: return null
+            val durationMs = frames * 1000L / sampleRate
+            val beats = ArrayList<Long>()
+            val search = (period / 6).coerceAtLeast(1)
+            for (predicted in phase until onset.size step period) {
+                val start = (predicted - search).coerceAtLeast(0)
+                val end = (predicted + search).coerceAtMost(onset.lastIndex)
+                val actual = (start..end).maxByOrNull { onset[it] } ?: continue
+                val timestamp = actual * 20L
+                if (timestamp <= durationMs && (beats.isEmpty() || timestamp > beats.last())) beats += timestamp
+                if (beats.size >= 2_000) break
+            }
+            return beats.takeIf { it.size >= 4 }?.joinToString(",", "[", "]")
         }
 
         private fun percentile(values: List<Float>, fraction: Float): Float = values[((values.size - 1) * fraction).roundToInt().coerceIn(values.indices)]

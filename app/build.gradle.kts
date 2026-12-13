@@ -33,6 +33,7 @@ android {
         targetSdk = 36
         versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 9
         versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.9.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -97,7 +98,15 @@ val packageRecognitionLicenses by tasks.registering(Copy::class) {
     rename("BSD-3-Clause", "KISSFFT-BSD-3-Clause.txt")
 }
 
-tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecognitionLicenses) }
+val packageLoudnessLicenses by tasks.registering(Copy::class) {
+    from("src/main/cpp/vendor/libebur128/COPYING")
+    from("src/main/cpp/vendor/libebur128/queue.txt")
+    into(layout.buildDirectory.dir("generated/third-party-assets"))
+    rename("COPYING", "LIBEBUR128-MIT.txt")
+    rename("queue.txt", "LIBEBUR128-QUEUE.txt")
+}
+
+tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecognitionLicenses, packageLoudnessLicenses) }
 
 dependencies {
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))
@@ -140,4 +149,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

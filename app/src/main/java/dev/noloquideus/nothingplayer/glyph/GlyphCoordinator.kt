@@ -5,10 +5,15 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,11 +43,23 @@ class GlyphCoordinator(
     private val audioPermissionGranted = MutableStateFlow(false)
     private val trackOverride = MutableStateFlow<TrackGlyphOverride?>(null)
     private val recognition = MutableStateFlow<RecognitionGlyphState?>(null)
+    private val recognitionTick = MutableStateFlow(0L)
+    private var recognitionStageAt = 0L
+    private var lastRecognitionFrame: Pair<GlyphFrame, Float>? = null
     private var settings = GlyphSettings()
     private var active = false
+    private var appliedVisibility: Boolean? = null
     private val jobs = mutableListOf<Job>()
 
     init {
+        jobs += scope.launch {
+            recognition.map { it != null }.distinctUntilChanged().collectLatest { recognizing ->
+                while (recognizing) {
+                    recognitionTick.value = SystemClock.elapsedRealtime()
+                    delay(if (powerManager.isPowerSaveMode || isPowerSavingOrThermal()) 110L else 65L)
+                }
+            }
+        }
         appContext.contentResolver.registerContentObserver(
             Settings.Global.getUriFor(SYSTEM_GLYPH_SETTING), false, glyphSettingObserver,
         )
@@ -57,14 +74,17 @@ class GlyphCoordinator(
                 customPreset = presets.firstOrNull { it.id == resolved.customPresetId },
                 recognition = recognitionState,
             )
-        }.onEach { state ->
+        }.combine(recognitionTick) { state, tick -> state to tick }.onEach { (state, tick) ->
             settings = state.settings
             if (trackOverride.value == null && state.settings.customPresetId != null && state.customPreset == null) {
                 scope.launch { settingsRepository.setCustomPresetId(null) }
             }
             active = state.recognition == null && state.playing && state.sessionId > 0 && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
             engine.setPowerSaving(state.settings.batterySaver && isPowerSavingOrThermal())
-            controller.setVisible(state.visible)
+            if (appliedVisibility != state.visible) {
+                appliedVisibility = state.visible
+                controller.setVisible(state.visible)
+            }
             // Do not bind the system Glyph service during a cold Library launch.
             // It is only needed once playback actually starts.
             if (state.visible && (state.playing || state.recognition != null) && state.glyphStatus.canInitialize()) {
@@ -73,13 +93,21 @@ class GlyphCoordinator(
             when {
                 active -> engine.start(state.sessionId, state.settings.mode, state.customPreset)
                 state.recognition != null -> {
-                    engine.stop()
+                    if (engine.status.value != AudioAnalysisStatus.Idle) engine.stop()
                     if (state.visible && state.glyphStatus.canRenderFrames()) {
-                        controller.send(RecognitionGlyphRenderer.render(state.recognition), state.settings.intensity * policyMultiplier(state.settings))
-                    }
+                        val intensity = (state.settings.intensity * policyMultiplier(state.settings))
+                            .takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
+                        val frame = RecognitionGlyphRenderer.render(state.recognition, tick - recognitionStageAt)
+                        val candidate = frame to intensity
+                        if (intensity > 0f && candidate != lastRecognitionFrame) {
+                            lastRecognitionFrame = candidate
+                            controller.send(frame, intensity)
+                        }
+                    } else lastRecognitionFrame = null
                 }
                 else -> {
-                    engine.stop()
+                    lastRecognitionFrame = null
+                    if (engine.status.value != AudioAnalysisStatus.Idle) engine.stop()
                     // Keep the registered Glyph session alive while playback is paused.
                     // Closing it here leaves the SDK in READY with no writable app matrix
                     // when the next track starts.
@@ -98,7 +126,17 @@ class GlyphCoordinator(
     }
 
     fun setRecognitionState(value: RecognitionGlyphState?) {
+        if (value != null && recognition.value?.javaClass != value.javaClass) recognitionStageAt = SystemClock.elapsedRealtime()
+        if (value == null) lastRecognitionFrame = null
         recognition.value = value
+    }
+
+    fun cancelRecognition() {
+        setRecognitionState(RecognitionGlyphState.Cancelled)
+        scope.launch {
+            delay(150L)
+            if (recognition.value == RecognitionGlyphState.Cancelled) setRecognitionState(null)
+        }
     }
 
     fun setAudioPermissionGranted(value: Boolean) {
@@ -111,6 +149,7 @@ class GlyphCoordinator(
     }
 
     fun triggerTrackEvent() {
+        if (!active || recognition.value != null || !visible.value || !controller.status.value.canRenderFrames()) return
         val config = resolve(settings, trackOverride.value)
         controller.send(GlyphFrame.eventPulse(), config.intensity * policyMultiplier(config))
     }

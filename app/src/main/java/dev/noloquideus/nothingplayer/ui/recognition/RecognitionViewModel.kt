@@ -10,6 +10,7 @@ import dev.noloquideus.nothingplayer.recognition.AudioSample
 import dev.noloquideus.nothingplayer.recognition.RecognitionMatch
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
+import dev.noloquideus.nothingplayer.recognition.RecognitionProcessingStage
 import dev.noloquideus.nothingplayer.recognition.SignalQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -68,7 +69,7 @@ class RecognitionViewModel(
             status = if (file == null) "Listening for 12 seconds…" else "Reading audio…",
             progress = 0f, levels = List(13) { 0f },
         )
-        glyphCoordinator.setRecognitionState(if (file == null) RecognitionGlyphState.Listening(0f, 0f) else RecognitionGlyphState.Matching)
+        glyphCoordinator.setRecognitionState(RecognitionGlyphState.Preparing)
         sessionJob = viewModelScope.launch {
             var sample: AudioSample? = null
             try {
@@ -76,7 +77,7 @@ class RecognitionViewModel(
                     sample = if (file == null) repository.recordMicrophone { progress, level ->
                         if (_state.value.sessionId == id) {
                             _state.update { it.copy(progress = progress, levels = it.levels.drop(1) + level) }
-                            glyphCoordinator.setRecognitionState(RecognitionGlyphState.Listening(progress, level))
+                            glyphCoordinator.setRecognitionState(RecognitionGlyphState.Listening(progress, level, _state.value.levels.takeLast(7)))
                         }
                     } else repository.fromFile(file)
                     if (_state.value.sessionId != id) return@withTimeout
@@ -86,9 +87,19 @@ class RecognitionViewModel(
                         SignalQuality.LOW_LEVEL -> error("Audio is too quiet. Move closer or select an audio file.")
                         else -> Unit
                     }
-                    _state.update { it.copy(stage = RecognitionStage.MATCHING, status = "Searching selected providers…") }
-                    glyphCoordinator.setRecognitionState(RecognitionGlyphState.Matching)
-                    val found = repository.recognize(requireNotNull(sample), selected)
+                    _state.update { it.copy(stage = RecognitionStage.MATCHING, status = "Checking selected providers…") }
+                    glyphCoordinator.setRecognitionState(RecognitionGlyphState.Preparing)
+                    val found = repository.recognize(requireNotNull(sample), selected) { processing ->
+                        if (_state.value.sessionId == id) {
+                            val (message, glyph) = when (processing) {
+                                RecognitionProcessingStage.FINGERPRINTING -> "Analyzing audio fingerprint…" to RecognitionGlyphState.Fingerprinting
+                                RecognitionProcessingStage.MATCHING -> "Searching selected provider…" to RecognitionGlyphState.Matching
+                                RecognitionProcessingStage.AGGREGATING -> "Comparing matches…" to RecognitionGlyphState.Aggregating
+                            }
+                            _state.update { it.copy(status = message) }
+                            glyphCoordinator.setRecognitionState(glyph)
+                        }
+                    }
                     val matches = found.first.mapIndexed { index, match ->
                         if (index == 0 && match.recordingId != null) repository.enrich(match) else match
                     }
@@ -101,18 +112,21 @@ class RecognitionViewModel(
                                 else -> "No match found by available sources"
                             },
                         ) }
+                        val distinctSongs = matches.map { "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}" }.distinct()
                         glyphCoordinator.setRecognitionState(when {
+                            distinctSongs.size > 1 -> RecognitionGlyphState.Ambiguous
                             matches.isNotEmpty() -> RecognitionGlyphState.Found
                             found.second.size == selected.size -> RecognitionGlyphState.Failed
                             else -> RecognitionGlyphState.NoMatch
                         })
-                        delay(700L)
+                        delay(900L)
                     }
                 }
             } catch (_: TimeoutCancellationException) {
                 if (_state.value.sessionId == id) {
                     showMessage("Recognition timed out")
                     glyphCoordinator.setRecognitionState(RecognitionGlyphState.Failed)
+                    delay(800L)
                 }
             } catch (cancelled: CancellationException) {
                 if (_state.value.sessionId == id) showMessage("Recognition cancelled")
@@ -121,6 +135,7 @@ class RecognitionViewModel(
                 if (_state.value.sessionId == id) {
                     showMessage(error.message ?: "Recognition failed")
                     glyphCoordinator.setRecognitionState(RecognitionGlyphState.Failed)
+                    delay(800L)
                 }
             } finally {
                 sample?.file?.delete()
@@ -134,10 +149,11 @@ class RecognitionViewModel(
     }
 
     fun cancel() {
+        val wasBusy = _state.value.busy
         repository.cancelCurrentRequest()
         sessionJob?.cancel()
-        _state.update { it.copy(busy = false, stage = RecognitionStage.IDLE, status = "Recognition cancelled") }
-        glyphCoordinator.setRecognitionState(null)
+        _state.update { it.copy(sessionId = null, busy = false, stage = RecognitionStage.IDLE, status = "Recognition cancelled") }
+        if (wasBusy) glyphCoordinator.cancelRecognition() else glyphCoordinator.setRecognitionState(null)
     }
 
     override fun onCleared() {
