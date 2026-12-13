@@ -172,13 +172,13 @@ class PlayerViewModel(
         lyricsSourceSettings.select(source)
         _lyricsSource.value = source
     }
-    fun searchLyrics(track: Track?, kind: LyricsKind, source: LyricsSource = _lyricsSource.value) {
+    fun searchLyrics(track: Track?, kind: LyricsKind, source: LyricsSource = _lyricsSource.value, title: String = track?.title.orEmpty(), artist: String = track?.artist.orEmpty()) {
         if (track == null || _lyricsLoading.value) return
         scope.launch {
             _lyricsLoading.value = true
             _lyricsError.value = null
             _lyricsMatches.value = emptyList()
-            runCatching { lyricsProviders.search(track.title, track.artist, kind, listOf(source), track.durationMs) }
+            runCatching { lyricsProviders.search(title.trim(), artist.trim(), kind, listOf(source), track.durationMs) }
                 .onSuccess { matches ->
                     _lyricsMatches.value = matches
                     if (matches.isEmpty()) _lyricsError.value = "В этом источнике текст не найден"
