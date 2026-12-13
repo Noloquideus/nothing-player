@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.dna
 
 import android.content.Context
 import android.net.Uri
+import dev.noloquideus.nothingplayer.data.audioLocationUri
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -87,7 +88,7 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val database = AppDatabase.get(applicationContext)
         val track = database.trackDao().getByUri(uri) ?: return@withContext Result.failure()
         if (!track.isAvailable || AudioDnaRepository.sourceHash(track.asExternalModel()) != expectedHash) return@withContext Result.failure()
-        val audioUri = track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(uri)
+        val audioUri = audioLocationUri(uri, track.localFilePath)
         runCatching { AudioDnaAnalyzer(applicationContext).analyze(audioUri, uri, expectedHash) }
             .fold(
                 onSuccess = { profile ->
