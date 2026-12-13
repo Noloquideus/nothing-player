@@ -94,7 +94,13 @@ class DownloadCoordinator(context: Context) {
 
     fun observe(): Flow<DownloadUiState> = workManager.getWorkInfosForUniqueWorkFlow(QUEUE_NAME)
         .map { work ->
-            val selected = work.firstOrNull { !it.state.isFinished } ?: work.lastOrNull()
+            // APPEND_OR_REPLACE keeps completed work records in the unique chain.
+            // Select by the worker's monotonic progress timestamp, otherwise an
+            // older failed record can hide a later successful download.
+            val selected = work.maxByOrNull { info ->
+                val values = if (info.state.isFinished) info.outputData else info.progress
+                values.getLong(DownloadTrackWorker.KEY_UPDATED_AT, 0L)
+            }
             selected?.toUiState() ?: DownloadUiState()
         }
 

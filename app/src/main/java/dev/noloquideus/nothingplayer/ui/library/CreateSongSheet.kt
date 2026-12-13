@@ -71,20 +71,7 @@ fun CreateSongSheet(
                 enabled = selectedSources.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("CHOOSE AUDIO FILE") }
-            SourceCard("02", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = !linkOpen }
-            if (linkOpen) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Supported link") },
-                    placeholder = { Text("https://youtu.be/…") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(onClick = { onYouTube(url.trim()) }, enabled = url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text("IMPORT FROM LINK")
-                }
-            }
+            SourceCard("02", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = true }
             Text("Files are stored locally.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("FIND TRACK DETAILS", style = MaterialTheme.typography.titleLarge)
             Text("Add a song using its title now; attach an MP3 later if needed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -117,6 +104,36 @@ fun CreateSongSheet(
                         Text("ADD", color = NothingRed, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+    }
+    if (linkOpen) {
+        FullScreenOverlay("FROM LINK", "Paste an audio or YouTube link", onDismiss = { linkOpen = false }) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    "The link is downloaded inside Nothing Player and converted to MP3. The track is added only after the audio file passes validation.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Supported link") },
+                    placeholder = { Text("https://youtu.be/…") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        onYouTube(url.trim())
+                        linkOpen = false
+                    },
+                    enabled = url.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("DOWNLOAD MP3") }
             }
         }
     }
