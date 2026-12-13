@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.nothing.ketchum.Common
 import com.nothing.ketchum.Glyph
 import com.nothing.ketchum.GlyphMatrixManager
@@ -138,7 +139,7 @@ class GlyphController(context: Context) : AutoCloseable {
             val runnable = Runnable {
                 pendingSend = null
                 if (!visible || !systemEnabled || !connected) return@Runnable
-                lastFrameAt = System.currentTimeMillis()
+                lastFrameAt = SystemClock.elapsedRealtime()
                 runCatching { manager.setAppMatrixFrame(values) }
                     .onSuccess { _status.value = GlyphStatus.Active }
                     .onFailure {
@@ -151,7 +152,7 @@ class GlyphController(context: Context) : AutoCloseable {
                         _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed")
                     }
             }
-            val delay = (FRAME_INTERVAL_MS - (System.currentTimeMillis() - lastFrameAt)).coerceAtLeast(0L)
+            val delay = (FRAME_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastFrameAt)).coerceAtLeast(0L)
             pendingSend = runnable
             main.postDelayed(runnable, delay)
         }

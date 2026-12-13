@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.glyph
 
+import android.os.SystemClock
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -160,7 +161,7 @@ object GlyphFrameRenderer {
     private fun vinyl(fft: ByteArray?, size: Int): GlyphFrame {
         val bass = frequencyEnergy(fft, 1, 10)
         val center = (size - 1) / 2f
-        val rotation = (System.currentTimeMillis() / 120L % 360L).toFloat() * Math.PI.toFloat() / 180f
+        val rotation = (SystemClock.elapsedRealtime() / 120L % 360L).toFloat() * Math.PI.toFloat() / 180f
         return frame(size) { x, y ->
             val distance = hypot(x - center, y - center)
             val angle = kotlin.math.atan2(y - center, x - center) + rotation
@@ -181,7 +182,7 @@ object GlyphFrameRenderer {
     }
 
     private fun rain(fft: ByteArray?, size: Int): GlyphFrame {
-        val time = System.currentTimeMillis() / 180L
+        val time = SystemClock.elapsedRealtime() / 180L
         return frame(size) { x, y ->
             val bin = 1 + x * 4
             val level = frequencyEnergy(fft, bin, bin + 4)
@@ -194,7 +195,7 @@ object GlyphFrameRenderer {
     private fun fireworks(fft: ByteArray?, size: Int): GlyphFrame {
         val energy = frequencyEnergy(fft, 1, 18)
         val center = (size - 1) / 2f
-        val rotation = (System.currentTimeMillis() / 240L % 360L).toFloat() * Math.PI.toFloat() / 180f
+        val rotation = (SystemClock.elapsedRealtime() / 240L % 360L).toFloat() * Math.PI.toFloat() / 180f
         return frame(size) { x, y ->
             val dx = x - center
             val dy = y - center
@@ -208,7 +209,7 @@ object GlyphFrameRenderer {
 
     private fun dna(fft: ByteArray?, size: Int): GlyphFrame {
         val energy = frequencyEnergy(fft, 8, 32)
-        val phase = System.currentTimeMillis() / 240f
+        val phase = SystemClock.elapsedRealtime() / 240f
         return frame(size) { x, y ->
             val waveA = centerLine(y, size) + sin(x * 0.85f + phase) * (size * 0.25f)
             val waveB = centerLine(y, size) - sin(x * 0.85f + phase) * (size * 0.25f)
