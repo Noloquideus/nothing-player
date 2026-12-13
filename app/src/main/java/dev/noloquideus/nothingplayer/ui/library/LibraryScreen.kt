@@ -92,14 +92,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
     val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
     val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
-    val sourceSearchOpen by viewModel.sourceSearchOpen.collectAsStateWithLifecycle()
-    val sourceResults by viewModel.sourceResults.collectAsStateWithLifecycle()
-    val sourceErrors by viewModel.sourceErrors.collectAsStateWithLifecycle()
-    val sourceSearching by viewModel.sourceSearching.collectAsStateWithLifecycle()
-    val sourceTargetTrackUri by viewModel.sourceTargetTrackUri.collectAsStateWithLifecycle()
-    val sourceInitialQuery by viewModel.sourceInitialQuery.collectAsStateWithLifecycle()
-    val sourceSelectedSources by viewModel.sourceSelectedSources.collectAsStateWithLifecycle()
-    val sourceCurrentUrl by viewModel.sourceCurrentUrl.collectAsStateWithLifecycle()
+    val sourceSearch by viewModel.sourceUiState.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
     val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
@@ -272,15 +265,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onDismiss = viewModel::closeCreateSong,
         )
     }
-    if (sourceSearchOpen) {
+    if (sourceSearch.open) {
         MusicSourceSearchScreen(
-            results = sourceResults,
-            errors = sourceErrors,
-            searching = sourceSearching,
-            initialQuery = sourceInitialQuery,
-            initialSources = sourceSelectedSources,
-            replacementTrackUri = sourceTargetTrackUri,
-            currentSourceUrl = sourceCurrentUrl,
+            results = sourceSearch.results,
+            errors = sourceSearch.errors,
+            searching = sourceSearch.searching,
+            initialQuery = sourceSearch.initialQuery,
+            initialSources = sourceSearch.selectedSources,
+            replacementTrackUri = sourceSearch.targetTrackUri,
+            currentSourceUrl = sourceSearch.currentUrl,
             onSearch = viewModel::searchMusicSources,
             onImport = viewModel::importMusicResult,
             onDismiss = viewModel::closeSourceSearch,

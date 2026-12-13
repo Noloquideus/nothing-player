@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.SystemClock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteOrder
@@ -21,7 +22,7 @@ import kotlin.math.sqrt
 
 /** Offline, approximate music features. Loudness is RMS dBFS, not broadcast LUFS. */
 class AudioDnaAnalyzer(private val context: Context) {
-    suspend fun analyze(uri: Uri, sourceHash: String): AudioDnaEntity {
+    suspend fun analyze(uri: Uri, trackUri: String, sourceHash: String): AudioDnaEntity {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         try {
@@ -38,12 +39,15 @@ class AudioDnaAnalyzer(private val context: Context) {
             val features = Accumulator()
             var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            var frame = FloatArray(channels)
             var encoding = AudioFormat.ENCODING_PCM_16BIT
             var inputEnded = false
             var outputEnded = false
+            var lastProgressAt = SystemClock.elapsedRealtime()
             val bufferInfo = MediaCodec.BufferInfo()
             while (!outputEnded) {
                 currentCoroutineContext().ensureActive()
+                check(SystemClock.elapsedRealtime() - lastProgressAt < 15_000L) { "Audio decoder stopped making progress" }
                 if (!inputEnded) {
                     val inputIndex = decoder.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
@@ -57,16 +61,20 @@ class AudioDnaAnalyzer(private val context: Context) {
                             decoder.queueInputBuffer(inputIndex, 0, bytes, extractor.sampleTime.coerceAtLeast(0), 0)
                             extractor.advance()
                         }
+                        lastProgressAt = SystemClock.elapsedRealtime()
                     }
                 }
                 when (val outputIndex = decoder.dequeueOutputBuffer(bufferInfo, 10_000)) {
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        lastProgressAt = SystemClock.elapsedRealtime()
                         val format = decoder.outputFormat
                         sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        frame = FloatArray(channels)
                         encoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                     }
                     else -> if (outputIndex >= 0) {
+                        lastProgressAt = SystemClock.elapsedRealtime()
                         val output = decoder.getOutputBuffer(outputIndex)
                         if (output != null && bufferInfo.size > 0) {
                             output.order(ByteOrder.LITTLE_ENDIAN)
@@ -76,44 +84,39 @@ class AudioDnaAnalyzer(private val context: Context) {
                                 AudioFormat.ENCODING_PCM_FLOAT -> {
                                     val samples = output.asFloatBuffer()
                                     while (samples.remaining() >= channels) {
-                                        var mono = 0f
-                                        repeat(channels) { mono += samples.get() }
-                                        features.accept((mono / channels).coerceIn(-1f, 1f), sampleRate)
+                                        repeat(channels) { frame[it] = samples.get() }
+                                        features.acceptFrame(frame, sampleRate)
                                     }
                                 }
                                 AudioFormat.ENCODING_PCM_16BIT -> {
                                     val samples = output.asShortBuffer()
                                     while (samples.remaining() >= channels) {
-                                        var mono = 0f
-                                        repeat(channels) { mono += samples.get() / 32768f }
-                                        features.accept(mono / channels, sampleRate)
+                                        repeat(channels) { frame[it] = samples.get() / 32768f }
+                                        features.acceptFrame(frame, sampleRate)
                                     }
                                 }
                                 AudioFormat.ENCODING_PCM_8BIT -> {
                                     while (output.remaining() >= channels) {
-                                        var mono = 0f
-                                        repeat(channels) { mono += ((output.get().toInt() and 0xff) - 128) / 128f }
-                                        features.accept(mono / channels, sampleRate)
+                                        repeat(channels) { frame[it] = ((output.get().toInt() and 0xff) - 128) / 128f }
+                                        features.acceptFrame(frame, sampleRate)
                                     }
                                 }
                                 AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
                                     while (output.remaining() >= channels * 3) {
-                                        var mono = 0f
                                         repeat(channels) {
-                                            val value = (output.get().toInt() and 0xff) or
+                                            val raw = (output.get().toInt() and 0xff) or
                                                 ((output.get().toInt() and 0xff) shl 8) or
-                                                (output.get().toInt() shl 16)
-                                            mono += value / 8_388_608f
+                                                ((output.get().toInt() and 0xff) shl 16)
+                                            frame[it] = ((raw shl 8) shr 8) / 8_388_608f
                                         }
-                                        features.accept(mono / channels, sampleRate)
+                                        features.acceptFrame(frame, sampleRate)
                                     }
                                 }
                                 AudioFormat.ENCODING_PCM_32BIT -> {
                                     val samples = output.asIntBuffer()
                                     while (samples.remaining() >= channels) {
-                                        var mono = 0f
-                                        repeat(channels) { mono += samples.get() / 2_147_483_648f }
-                                        features.accept(mono / channels, sampleRate)
+                                        repeat(channels) { frame[it] = samples.get() / 2_147_483_648f }
+                                        features.acceptFrame(frame, sampleRate)
                                     }
                                 }
                                 else -> error("Unsupported PCM output: $encoding")
@@ -124,7 +127,7 @@ class AudioDnaAnalyzer(private val context: Context) {
                     }
                 }
             }
-            return features.finish(uri.toString(), sourceHash)
+            return features.finish(trackUri, sourceHash)
         } finally {
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }
@@ -147,22 +150,27 @@ class AudioDnaAnalyzer(private val context: Context) {
         private var totalSum = 0.0
         private var totalCount = 0L
         private var peak = 0f
-        private var interpolatedPeak = 0f
-        private var previousSample: Float? = null
+        private var measuredChannels = 0
 
-        fun accept(sample: Float, sampleRate: Int) {
-            val absValue = kotlin.math.abs(sample)
-            peak = max(peak, absValue)
-            previousSample?.let { previous ->
-                // 4x linear inter-sample peak estimate; avoids reporting only sample peak.
-                for (step in 1..3) interpolatedPeak = max(interpolatedPeak, abs(previous + (sample - previous) * step / 4f))
+        fun acceptFrame(frame: FloatArray, sampleRate: Int) {
+            if (measuredChannels == 0) measuredChannels = frame.size
+            require(measuredChannels == frame.size) { "Channel count changed during analysis" }
+            var mono = 0f
+            var framePower = 0.0
+            frame.forEach { sample ->
+                require(sample.isFinite()) { "Invalid floating-point PCM sample" }
+                peak = max(peak, abs(sample))
+                val power = sample.toDouble() * sample
+                totalSum += power
+                totalCount++
+                framePower += power
+                mono += sample
             }
-            interpolatedPeak = max(interpolatedPeak, absValue)
-            previousSample = sample
-            val square = sample.toDouble() * sample
-            totalSum += square
-            totalCount++
-            blockSum += square
+            acceptMono(mono / frame.size, framePower / frame.size, sampleRate)
+        }
+
+        private fun acceptMono(sample: Float, framePower: Double, sampleRate: Int) {
+            blockSum += framePower
             blockCount++
             if (blockCount >= (sampleRate / 50).coerceAtLeast(1)) {
                 envelope.add(sqrt(blockSum / blockCount).toFloat())
@@ -242,7 +250,8 @@ class AudioDnaAnalyzer(private val context: Context) {
             val integratedPower = gatedPower.average().takeIf { it > 0 } ?: 1e-8
             val loudness = (20 * log10(rms)).toFloat()
             val lufs = (-0.691 + 10 * log10(integratedPower)).toFloat().coerceIn(-70f, 0f)
-            val truePeak = (20 * log10(interpolatedPeak.coerceAtLeast(1e-8f).toDouble())).toFloat()
+            // True peak is not measured by this legacy analyzer; UI must not label a sample peak as dBTP.
+            val truePeak = (20 * log10(peak.coerceAtLeast(1e-8f).toDouble())).toFloat()
             val crestFactor = (20 * log10((peak.toDouble() / rms).coerceAtLeast(1.0))).toFloat()
             val envelopeDb = envelope.map { (20 * log10(it.coerceAtLeast(1e-6f).toDouble())).toFloat() }.sorted()
             val loudnessRange = if (envelopeDb.size > 4) percentile(envelopeDb, 0.95f) - percentile(envelopeDb, 0.10f) else 0f
@@ -253,8 +262,8 @@ class AudioDnaAnalyzer(private val context: Context) {
             val bass = (sqrt(spectrum[0] / totalSpectrum) * 112).roundToInt().coerceIn(0, 100)
             val brightness = (sqrt(spectrum[2] / totalSpectrum) * 140).roundToInt().coerceIn(0, 100)
             val warmth = (sqrt((spectrum[0] + spectrum[1] * 0.28) / totalSpectrum) * 95).roundToInt().coerceIn(0, 100)
-            val energy = ((lufs + 42) / 36 * 100).roundToInt().coerceIn(0, 100)
-            val energyNormalized = ((lufs + 60) / 52 * 100).roundToInt().coerceIn(0, 100)
+            val energy = ((loudness + 42) / 36 * 100).roundToInt().coerceIn(0, 100)
+            val energyNormalized = ((loudness + 60) / 52 * 100).roundToInt().coerceIn(0, 100)
             val sorted = envelope.sorted()
             val low = sorted[(sorted.size * 0.1).toInt().coerceIn(sorted.indices)]
             val high = sorted[(sorted.size * 0.9).toInt().coerceIn(sorted.indices)]
@@ -266,7 +275,7 @@ class AudioDnaAnalyzer(private val context: Context) {
             val rhythm = (tempo.confidence * 100).roundToInt().coerceIn(0, 100)
             val atmosphere = ((100 - rhythm) * 0.5 + (100 - energy) * 0.3 + warmth * 0.2).roundToInt().coerceIn(0, 100)
             val mood = when {
-                energy >= 66 && key.name.endsWith("m") -> "Dark / Driving"
+                energy >= 66 && key.confidence >= 0.10f && key.name.endsWith("m") -> "Dark / Driving"
                 energy >= 66 -> "Bright / Energetic"
                 atmosphere >= 65 -> "Calm / Atmospheric"
                 energy < 40 -> "Soft / Reflective"
@@ -310,12 +319,7 @@ class AudioDnaAnalyzer(private val context: Context) {
             val raw = (3_000.0 / bestLag).roundToInt()
             val doubleTime = raw < 90
             val halfTime = raw > 180
-            val canonical = when {
-                doubleTime -> raw * 2
-                halfTime -> raw / 2
-                else -> raw
-            }
-            return TempoEstimate(canonical, (best * 2.6).toFloat().coerceIn(0f, 1f), halfTime, doubleTime)
+            return TempoEstimate(raw, (best * 2.6).toFloat().coerceIn(0f, 1f), halfTime, doubleTime)
         }
 
         private fun estimateKey(notes: DoubleArray): KeyEstimate {
@@ -330,7 +334,8 @@ class AudioDnaAnalyzer(private val context: Context) {
                 if (score > bestScore) { secondBest = bestScore; bestScore = score; best = names[root] + suffix }
                 else if (score > secondBest) secondBest = score
             }
-            return KeyEstimate(best, ((bestScore - secondBest) / bestScore.coerceAtLeast(1e-9)).toFloat().coerceIn(0f, 1f))
+            val confidence = ((bestScore - secondBest) / bestScore.coerceAtLeast(1e-9)).toFloat().coerceIn(0f, 1f)
+            return KeyEstimate(if (confidence < 0.10f) "Unknown" else best, confidence)
         }
 
         private fun percentile(values: List<Float>, fraction: Float): Float = values[((values.size - 1) * fraction).roundToInt().coerceIn(values.indices)]

@@ -25,7 +25,7 @@ class GlyphCoordinator(
     private val settingsRepository: GlyphSettingsRepository,
     private val customPresets: Flow<List<CustomGlyphPreset>>,
     val engine: AudioReactiveEngine,
-    val controller: GlyphController,
+    val controller: GlyphDevice,
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val powerManager = appContext.getSystemService(PowerManager::class.java)
@@ -37,6 +37,7 @@ class GlyphCoordinator(
     private val visible = MutableStateFlow(false)
     private val audioPermissionGranted = MutableStateFlow(false)
     private val trackOverride = MutableStateFlow<TrackGlyphOverride?>(null)
+    private val recognition = MutableStateFlow<RecognitionGlyphState?>(null)
     private var settings = GlyphSettings()
     private var active = false
     private val jobs = mutableListOf<Job>()
@@ -49,27 +50,34 @@ class GlyphCoordinator(
         val baseRuntime = combine(audioSessionId, isPlaying, settingsRepository.settings, visible, audioPermissionGranted) { session, playing, config, appVisible, permission ->
             RuntimeState(session, playing, config, appVisible, permission, GlyphStatus.Disabled)
         }.combine(controller.status) { runtime, glyphStatus -> runtime.copy(glyphStatus = glyphStatus) }
-        jobs += combine(baseRuntime, trackOverride, customPresets) { state, override, presets ->
+        jobs += combine(baseRuntime, trackOverride, customPresets, recognition) { state, override, presets, recognitionState ->
             val resolved = resolve(state.settings, override)
             state.copy(
                 settings = resolved,
                 customPreset = presets.firstOrNull { it.id == resolved.customPresetId },
+                recognition = recognitionState,
             )
         }.onEach { state ->
             settings = state.settings
             if (trackOverride.value == null && state.settings.customPresetId != null && state.customPreset == null) {
                 scope.launch { settingsRepository.setCustomPresetId(null) }
             }
-            active = state.playing && state.sessionId > 0 && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
+            active = state.recognition == null && state.playing && state.sessionId > 0 && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
             engine.setPowerSaving(state.settings.batterySaver && isPowerSavingOrThermal())
             controller.setVisible(state.visible)
             // Do not bind the system Glyph service during a cold Library launch.
             // It is only needed once playback actually starts.
-            if (state.visible && state.playing && state.glyphStatus.canInitialize()) {
+            if (state.visible && (state.playing || state.recognition != null) && state.glyphStatus.canInitialize()) {
                 controller.initializeIfSupported()
             }
             when {
                 active -> engine.start(state.sessionId, state.settings.mode, state.customPreset)
+                state.recognition != null -> {
+                    engine.stop()
+                    if (state.visible && state.glyphStatus.canRenderFrames()) {
+                        controller.send(RecognitionGlyphRenderer.render(state.recognition), state.settings.intensity * policyMultiplier(state.settings))
+                    }
+                }
                 else -> {
                     engine.stop()
                     // Keep the registered Glyph session alive while playback is paused.
@@ -87,6 +95,10 @@ class GlyphCoordinator(
 
     fun setAppVisible(value: Boolean) {
         visible.value = value
+    }
+
+    fun setRecognitionState(value: RecognitionGlyphState?) {
+        recognition.value = value
     }
 
     fun setAudioPermissionGranted(value: Boolean) {
@@ -140,6 +152,7 @@ class GlyphCoordinator(
         val permissionGranted: Boolean,
         val glyphStatus: GlyphStatus,
         val customPreset: CustomGlyphPreset? = null,
+        val recognition: RecognitionGlyphState? = null,
     )
 
     private fun GlyphStatus.canRenderFrames(): Boolean = this is GlyphStatus.Ready || this is GlyphStatus.Active

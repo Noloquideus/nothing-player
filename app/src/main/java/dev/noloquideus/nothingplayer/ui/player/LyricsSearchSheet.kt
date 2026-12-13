@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,10 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.lyrics.LyricsKind
 import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
+import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 
@@ -45,9 +49,12 @@ fun LyricsSearchSheet(
     var kind by remember { mutableStateOf(LyricsKind.SYNCED) }
     var source by remember { mutableStateOf(LyricsSource.AUTO) }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val apiKeys = remember(context) { ApiKeyStore(context) }
+    var musixmatchKey by remember { mutableStateOf(apiKeys.get(ApiKeyStore.Provider.MUSIXMATCH).orEmpty()) }
     val sources = if (kind == LyricsKind.SYNCED)
         listOf(LyricsSource.AUTO, LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)
-    else listOf(LyricsSource.AUTO, LyricsSource.GENIUS, LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)
+    else listOf(LyricsSource.AUTO, LyricsSource.GENIUS, LyricsSource.LRCLIB, LyricsSource.TXTSONG, LyricsSource.LYRICSTRANSLATE, LyricsSource.MUSIXMATCH, LyricsSource.LRC_RED, LyricsSource.NETEASE)
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Black) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 650.dp).verticalScroll(rememberScrollState())
@@ -68,9 +75,14 @@ fun LyricsSearchSheet(
                     }
                 }
             }
+            if (kind == LyricsKind.PLAIN && source == LyricsSource.MUSIXMATCH) {
+                OutlinedTextField(musixmatchKey, onValueChange = { musixmatchKey = it },
+                    label = { Text("Musixmatch API key") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Text("Используется ваш ключ и доступный ему тариф API.", style = MaterialTheme.typography.bodySmall)
+            }
             Text("New tracks: LRC → LRCLIB; plain → Genius. Here you can search all free sources or choose one.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { onSearch(kind, source) }, enabled = track != null && !loading, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { if (source == LyricsSource.MUSIXMATCH) apiKeys.set(ApiKeyStore.Provider.MUSIXMATCH, musixmatchKey); onSearch(kind, source) }, enabled = track != null && !loading, modifier = Modifier.fillMaxWidth()) {
                 Text(if (loading) "SEARCHING…" else "SEARCH ${if (kind == LyricsKind.SYNCED) "LRC" else "PLAIN"}")
             }
             if (loading) CircularProgressIndicator()
@@ -88,7 +100,7 @@ fun LyricsSearchSheet(
                     }
                 }
             }
-            Text("VK and Musixmatch require licensed access and are unavailable in this search.",
+            Text("VK требует лицензированного доступа; Musixmatch использует ваш API key.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

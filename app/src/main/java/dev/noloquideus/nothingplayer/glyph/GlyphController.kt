@@ -25,12 +25,22 @@ sealed interface GlyphStatus {
     data class Error(val message: String) : GlyphStatus
 }
 
-class GlyphController(context: Context) : AutoCloseable {
+/** Hardware boundary. No Nothing SDK types escape this interface. */
+interface GlyphDevice : AutoCloseable {
+    val status: StateFlow<GlyphStatus>
+    fun setVisible(value: Boolean)
+    fun setSystemEnabled(value: Boolean)
+    fun initializeIfSupported()
+    fun send(frame: GlyphFrame, intensity: Float)
+    fun clear(closeSession: Boolean = false)
+}
+
+class GlyphController(context: Context) : GlyphDevice {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val manager by lazy { GlyphMatrixManager.getInstance(appContext) }
     private val _status = MutableStateFlow<GlyphStatus>(GlyphStatus.Disabled)
-    val status: StateFlow<GlyphStatus> = _status.asStateFlow()
+    override val status: StateFlow<GlyphStatus> = _status.asStateFlow()
     private var initialized = false
     private var connected = false
     private var visible = false
@@ -63,7 +73,7 @@ class GlyphController(context: Context) : AutoCloseable {
         }
     }
 
-    fun setVisible(value: Boolean) {
+    override fun setVisible(value: Boolean) {
         main.post {
             if (visible == value) return@post
             visible = value
@@ -90,7 +100,7 @@ class GlyphController(context: Context) : AutoCloseable {
         }
     }
 
-    fun setSystemEnabled(value: Boolean) {
+    override fun setSystemEnabled(value: Boolean) {
         main.post {
             if (systemEnabled == value) return@post
             systemEnabled = value
@@ -111,7 +121,7 @@ class GlyphController(context: Context) : AutoCloseable {
         }
     }
 
-    fun initializeIfSupported() {
+    override fun initializeIfSupported() {
         main.post {
             if (initialized || !visible || !systemEnabled) return@post
             if (!runCatching { Common.is25111p() }.getOrDefault(false)) {
@@ -131,7 +141,7 @@ class GlyphController(context: Context) : AutoCloseable {
         }
     }
 
-    fun send(frame: GlyphFrame, intensity: Float) {
+    override fun send(frame: GlyphFrame, intensity: Float) {
         if (!visible || !systemEnabled || !connected || frame.width != matrixSize || frame.height != matrixSize) return
         val values = frame.asBrightnessArray(intensity)
         main.post {
@@ -158,7 +168,7 @@ class GlyphController(context: Context) : AutoCloseable {
         }
     }
 
-    fun clear(closeSession: Boolean = false) {
+    override fun clear(closeSession: Boolean) {
         main.post {
             pendingSend?.let(main::removeCallbacks)
             pendingSend = null

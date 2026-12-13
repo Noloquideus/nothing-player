@@ -14,7 +14,9 @@ enum class LyricsSource(
     LRCLIB("LrcLib", "Синхронизированные тексты из базы данных сообщества", "+", true),
     LRC_RED("lrc.red", "Синхронизированные тексты сообщества", "Tt", true),
     NETEASE("NetEase Cloud Music", "Тексты с временными метками", "▶", true),
-    MUSIXMATCH("Musixmatch", "Лицензированные тексты для огромного каталога, часто с синхронизацией по словам", "Tt"),
+    MUSIXMATCH("Musixmatch", "Официальный API · личный ключ · доступ зависит от тарифа", "Tt", true),
+    TXTSONG("TxtSong", "Обычные тексты песен", "Tt", true),
+    LYRICSTRANSLATE("LyricsTranslate", "Оригинальные тексты и переводы", "文", true),
 }
 
 enum class LrcGenerationMethod(val title: String, val subtitle: String) {

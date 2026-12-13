@@ -15,11 +15,11 @@ import dev.noloquideus.nothingplayer.model.TrackSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsKind
 import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -38,6 +38,8 @@ class TrackRepository(
     private val listeningDayDao = dependencies.listeningDayDao
     private val artworkRepository = dependencies.artwork
     private val fileManager = dependencies.files
+    private val metadataRepository = dependencies.metadata
+    private val identityResolver = dependencies.identity
     private val artistRepository = dependencies.artists
     private val lyricsRepository = dependencies.lyrics
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
@@ -204,7 +206,7 @@ class TrackRepository(
         var imported = 0
         val errors = mutableListOf<String>()
         uris.distinct().forEachIndexed { index, uri ->
-            runCatching {
+            try {
                 var duplicate = false
                 database.withTransaction {
                     context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -235,7 +237,11 @@ class TrackRepository(
                     }
                 }
                 if (!duplicate) imported++
-            }.onFailure { error -> errors += (error.message ?: uri.toString()) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                errors += (error.message ?: uri.toString())
+            }
         }
         ImportResult(imported, errors)
     }
@@ -506,7 +512,7 @@ class TrackRepository(
         row.asExternalModel()
     }
 
-    private fun readMetadata(uri: Uri): ImportedMetadata = fileManager.readMetadata(uri)
+    private fun readMetadata(uri: Uri): ImportedMetadata = metadataRepository.read(uri)
 
     private suspend fun ensureArtist(name: String): Long? {
         val clean = name.trim().ifBlank { return null }
@@ -531,18 +537,11 @@ class TrackRepository(
     private suspend fun lookupLyrics(artist: String, title: String, durationMs: Long = 0L): Pair<String, String> =
         lyricsRepository.lookup(artist, title, durationMs)
 
-    private fun hashUri(uri: Uri): String? = fileManager.hashUri(uri)
+    private fun hashUri(uri: Uri): String? = identityResolver.hashUri(uri)
 
-    private fun hashFile(file: File): String? = fileManager.hashFile(file)
+    private fun hashFile(file: File): String? = identityResolver.hashFile(file)
 
-    private fun hashText(value: String): String = hashStream(value.byteInputStream())
-
-    private fun hashStream(input: java.io.InputStream): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read) }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
+    private fun hashText(value: String): String = identityResolver.hashText(value)
 
 }
 

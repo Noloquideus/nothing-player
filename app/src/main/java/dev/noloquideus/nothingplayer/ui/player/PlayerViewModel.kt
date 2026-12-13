@@ -8,6 +8,7 @@ import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
 import dev.noloquideus.nothingplayer.lyrics.LyricsKind
 import dev.noloquideus.nothingplayer.lyrics.LyricsLookupRepository
+import dev.noloquideus.nothingplayer.lyrics.LyricsLookup
 import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import dev.noloquideus.nothingplayer.lyrics.LyricsGenerationCoordinator
@@ -36,9 +37,9 @@ class PlayerViewModel(
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
     context: Context,
+    private val lyricsProviders: LyricsLookup,
 ) {
     private val lyricDownRepository = LyricDownLyricsRepository()
-    private val lyricsProviders = LyricsLookupRepository()
     private val lyricsSourceSettings = LyricsSourceSettings(context)
     private val apiKeyStore = ApiKeyStore(context)
     private val lyricsGeneration = LyricsGenerationCoordinator(context)

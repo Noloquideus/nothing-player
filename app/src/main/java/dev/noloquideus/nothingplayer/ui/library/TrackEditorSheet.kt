@@ -107,7 +107,8 @@ fun TrackEditorSheet(
     var lyricsLoading by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val lyricsLookup = remember { LyricsLookupRepository() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lyricsLookup = remember(context) { LyricsLookupRepository(context = context) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) cropUri = uri
     }

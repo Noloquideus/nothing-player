@@ -166,7 +166,7 @@ fun AudioDnaScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("BPM, key, mood and traits are estimates. Loudness and peak values are offline approximations, not certified EBU R128 measurements.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text("BPM, key, mood and traits are estimates. RMS and sample peak are measured from decoded PCM; LUFS and true peak are unavailable until a validated meter is added.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
         }
     }
@@ -176,13 +176,14 @@ fun AudioDnaScreen(
     NothingOutlineCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DnaMetric("BPM", if (profile.bpm == 0) "—" else "${profile.bpm} (${(profile.bpmConfidence * 100).roundToInt()}%)")
-                DnaMetric("KEY EST.", "${profile.musicalKey} (${(profile.keyConfidence * 100).roundToInt()}%)")
+                DnaMetric("BPM EST.", if (profile.bpm == 0 || profile.bpmConfidence < 0.15f) "Unknown" else "${profile.bpm}")
+                DnaMetric("KEY EST.", if (profile.keyConfidence < 0.10f) "Unknown" else profile.musicalKey)
                 DnaMetric("ENERGY", "${profile.energyNormalized}%")
                 DnaMetric("BASS", "${profile.bass}%")
-                DnaMetric("LUFS-I approx", String.format(Locale.US, "%.1f LUFS", profile.loudnessLufs))
-                DnaMetric("PEAK approx", String.format(Locale.US, "%.1f dBTP", profile.truePeakDbtp))
-                DnaMetric("DYNAMICS", String.format(Locale.US, "%.1f dB / %.1f LU", profile.crestFactorDb, profile.loudnessRangeLu))
+                DnaMetric("RMS", String.format(Locale.US, "%.1f dBFS", profile.loudnessDbfs))
+                DnaMetric("SAMPLE PEAK", String.format(Locale.US, "%.1f dBFS", profile.truePeakDbtp))
+                DnaMetric("CREST FACTOR", String.format(Locale.US, "%.1f dB", profile.crestFactorDb))
+                DnaMetric("LUFS / TRUE PEAK", "Not measured")
                 DnaMetric("MOOD", profile.mood)
             }
             VerticalDivider(Modifier.height(150.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -200,7 +201,7 @@ fun AudioDnaScreen(
 @Composable private fun DnaMetric(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, fontSize = 11.sp, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, fontSize = 14.sp)
     }
 }
 
