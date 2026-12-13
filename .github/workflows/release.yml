@@ -79,6 +79,7 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
+          sha256sum "release/nothing-player-${APP_VERSION_NAME#v}.apk" > "release/nothing-player-${APP_VERSION_NAME#v}.apk.sha256"
 
       - name: Remove signing material from workspace
         if: always()
