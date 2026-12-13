@@ -86,7 +86,7 @@ class TrackRepository(
         val remaining = variantDao.getForTrack(trackUri).filterNot { it.id == variantId }
         database.withTransaction {
             variantDao.delete(trackUri, variantId)
-            val replacement = remaining.firstOrNull { it.localFilePath != null && fileManager.isAvailable(trackUri, it.localFilePath) }
+            val replacement = remaining.firstOrNull { fileManager.isAvailable(trackUri, it.localFilePath) }
             if (replacement != null) dao.setActiveAudioVariant(trackUri, replacement.id, replacement.sourceType, replacement.sourceUrl, replacement.localFilePath, replacement.durationMs, replacement.audioHash, true)
             else dao.clearAudio(trackUri)
         }
@@ -548,8 +548,6 @@ class TrackRepository(
         row.asExternalModel()
     }
 
-    suspend fun chooseMusicBackupFolder(uri: Uri) = withContext(Dispatchers.IO) { protection.chooseFolder(uri) }
-    suspend fun useDefaultMusicBackupFolder() = withContext(Dispatchers.IO) { protection.useDefaultFolder() }
     fun musicBackupWarning(): String? = protection.lastError()
 
     /** Export an independent snapshot. Existing files are not changed. */
@@ -615,7 +613,7 @@ class TrackRepository(
         val children = root.listFiles().toList()
         val files = children.filter { isMp3Document(it.name, it.isFile) }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
-        val siblings = children.filter { it.isFile }.associateBy { it.name.orEmpty() }
+        val siblings = children.filter { it.isFile }.groupBy { it.name.orEmpty().substringBeforeLast('.').substringBefore(" [lyrics-").lowercase(java.util.Locale.ROOT) }
         var imported = 0
         var skipped = 0
         val errors = mutableListOf<String>()
@@ -632,8 +630,11 @@ class TrackRepository(
                     val metadata = readMetadata(file.uri)
                     require(metadata.durationMs > 0) { "Invalid or unsupported audio" }
                     val stem = name.substringBeforeLast('.')
-                    val lrcFile = siblings["$stem.lrc"] ?: siblings["$stem.LRC"]
-                    val lrc = lrcFile?.let { protection.readLocalLrc(it.uri) }
+                    val sidecars = siblings[stem.lowercase(java.util.Locale.ROOT)].orEmpty()
+                    fun latest(ext: String) = sidecars.filter { it.name.orEmpty().endsWith(".$ext", ignoreCase = true) }
+                        .maxByOrNull { it.lastModified() }
+                    val lrc = latest("lrc")?.let { protection.readLocalLrc(it.uri) }
+                    val plain = latest("txt")?.let { protection.readLocalText(it.uri) }
                     val added = database.withTransaction {
                         if (dao.getByUri(file.uri.toString()) != null || dao.findByAudioHash(hash) != null ||
                             variantDao.findByAudioHash(hash) != null) return@withTransaction false
@@ -644,7 +645,7 @@ class TrackRepository(
                             artist = metadata.artist, durationMs = metadata.durationMs,
                             artwork = metadata.artwork, isAvailable = true, importedAt = now,
                             sortOrder = now, artistId = ensureArtistIds(metadata.artist).firstOrNull(),
-                            audioHash = hash, lyrics = lrc?.first.orEmpty(), lyricsLrc = lrc?.second.orEmpty(),
+                            audioHash = hash, lyrics = plain?.takeIf { it.isNotBlank() } ?: lrc?.first.orEmpty(), lyricsLrc = lrc?.second.orEmpty(),
                         )
                         dao.upsert(row)
                         linkArtists(row.uri, row.artist)
