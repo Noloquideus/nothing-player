@@ -12,4 +12,8 @@
     <string name="widget_stats_name">Nothing Player · Listening</string>
     <string name="widget_stats_description">Listening time by week, month and year</string>
     <string name="widget_stats_chart">Listening activity chart</string>
+    <string name="playback_source_unavailable">Audio source is unavailable. Retrying once.</string>
+    <string name="playback_unsupported_audio">This audio format cannot be played. Retrying once.</string>
+    <string name="playback_track_skipped">The track was skipped after a failed retry.</string>
+    <string name="playback_unknown_error">Playback failed. Retrying once.</string>
 </resources>

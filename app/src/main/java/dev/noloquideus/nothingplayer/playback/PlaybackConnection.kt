@@ -48,10 +48,10 @@ data class PlaybackState(
     val crossfadeDurationMs: Long = 0L,
     val crossfadeOverridden: Boolean = false,
     val radioReconnecting: Boolean = false,
-    val playbackError: String? = null,
+    val playbackError: PlaybackFailure? = null,
 )
 
-class PlaybackConnection(context: Context) : AutoCloseable {
+class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime) : AutoCloseable {
     private val appContext = context.applicationContext
     private val resumePrefs = appContext.getSharedPreferences("playback_resume", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,8 +61,8 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
     private val _activeAlbumId = MutableStateFlow(resumePrefs.getLong(KEY_ALBUM_ID, -1L).takeIf { it > 0L })
     val activeAlbumId: StateFlow<Long?> = _activeAlbumId.asStateFlow()
-    val audioSessionId = PlaybackService.audioSessionId
-    val serviceIsPlaying = PlaybackService.isPlaying
+    val audioSessionId = runtime.audioSessionId
+    val serviceIsPlaying = runtime.isPlaying
     private var positionJob: Job? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var persistedMediaId: String? = null
@@ -78,7 +78,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
     private var previousMediaId: String? = null
     private var radioRetryJob: Job? = null
     private var radioRetryAttempt = 0
-    private var playbackError: String? = null
+    private var playbackError: PlaybackFailure? = null
     private var failedMediaId: String? = null
     private var overlapPlayer: ExoPlayer? = null
     private var overlapMediaId: String? = null
@@ -96,7 +96,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
             val player = _controller.value ?: return
             if (failedMediaId != null && previousMediaId == failedMediaId && mediaItem?.mediaId != failedMediaId) {
-                playbackError = "Skipped ${failedMediaId?.substringAfterLast('/')?.takeLast(48) ?: "track"} after a playback retry failed"
+                playbackError = PlaybackFailure.TRACK_SKIPPED
                 failedMediaId = null
             } else if (failedMediaId == null) {
                 playbackError = null
@@ -108,7 +108,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         override fun onPlayerError(error: PlaybackException) {
             val player = _controller.value ?: return
-            playbackError = error.cause?.message ?: error.message ?: "Audio playback failed"
+            playbackError = PlaybackFailure.from(error)
             failedMediaId = player.currentMediaItem?.mediaId
             if (player.currentMediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) == true) scheduleRadioReconnect(player)
             publish(player)
@@ -141,7 +141,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         }
         trackGain = tracks.associate { track -> track.uri to ReplayGain.multiplier(track.localFilePath) }
         val player = _controller.value ?: return
-        PlaybackService.setPauseAtEndOfMediaItems(false)
+        runtime.setPauseAtEnd(false)
         val currentUri = player.currentMediaItem?.mediaId
         if (!force && (currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true || currentUri?.startsWith(REMOTE_MEDIA_PREFIX) == true)) return
         val savedUri = resumePrefs.getString(KEY_MEDIA_ID, null)
@@ -457,7 +457,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
             overlapPlayer = created
         }
         overlapMediaId = mediaId
-        PlaybackService.setPauseAtEndOfMediaItems(true)
+        runtime.setPauseAtEnd(true)
         secondary.stop()
         secondary.clearMediaItems()
         secondary.setMediaItem(nextItem)
@@ -478,7 +478,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
                 val nextPosition = secondary.currentPosition.coerceAtLeast(0L)
                 secondary.pause()
                 suppressTransitionFade = true
-                PlaybackService.setPauseAtEndOfMediaItems(false)
+                runtime.setPauseAtEnd(false)
                 player.seekToNextMediaItem()
                 player.seekTo(nextPosition)
                 player.volume = baseVolume(nextItem.mediaId)
@@ -502,7 +502,7 @@ class PlaybackConnection(context: Context) : AutoCloseable {
         overlapJob = null
         overlapMediaId = null
         suppressTransitionFade = false
-        PlaybackService.setPauseAtEndOfMediaItems(false)
+        runtime.setPauseAtEnd(false)
         overlapPlayer?.let { secondary ->
             secondary.pause()
             secondary.clearMediaItems()

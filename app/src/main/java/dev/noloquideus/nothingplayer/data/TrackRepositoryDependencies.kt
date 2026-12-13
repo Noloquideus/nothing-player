@@ -13,8 +13,10 @@ data class TrackRepositoryDependencies(
     val listeningDayDao: ListeningDayDao,
     val artwork: ArtworkRepository,
     val files: TrackFileManager,
+    val metadata: TrackMetadataRepository,
+    val identity: TrackIdentityResolver,
     val artists: ArtistRepository,
-    val lyrics: DefaultTrackLyricsRepository,
+    val lyrics: LyricsRepository,
 ) {
     companion object {
         fun create(context: Context, trackDao: TrackDao = AppDatabase.get(context).trackDao()): TrackRepositoryDependencies {
@@ -22,7 +24,8 @@ data class TrackRepositoryDependencies(
             val artistDao = database.artistDao()
             val trackArtistDao = database.trackArtistDao()
             val artwork = DefaultArtworkRepository()
-            return TrackRepositoryDependencies(database, trackDao, artistDao, trackArtistDao, database.trackAudioVariantDao(), database.albumDao(), database.listeningDayDao(), artwork, AndroidTrackFileManager(context, artwork), RoomArtistRepository(artistDao, trackArtistDao), DefaultTrackLyricsRepository())
+            val files = AndroidTrackFileManager(context, artwork)
+            return TrackRepositoryDependencies(database, trackDao, artistDao, trackArtistDao, database.trackAudioVariantDao(), database.albumDao(), database.listeningDayDao(), artwork, files, files, files, RoomArtistRepository(artistDao, trackArtistDao), DefaultTrackLyricsRepository())
         }
     }
 }

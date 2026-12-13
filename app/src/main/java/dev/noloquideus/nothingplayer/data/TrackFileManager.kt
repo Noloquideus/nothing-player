@@ -24,6 +24,7 @@ interface TrackMetadataRepository {
 interface TrackIdentityResolver {
     fun hashUri(uri: Uri): String?
     fun hashFile(file: File): String?
+    fun hashText(value: String): String
 }
 
 class AndroidTrackFileManager(
@@ -47,6 +48,7 @@ class AndroidTrackFileManager(
 
     override fun hashUri(uri: Uri): String? = runCatching { context.contentResolver.openInputStream(uri)?.use(::hashStream) }.getOrNull()
     override fun hashFile(file: File): String? = runCatching { file.inputStream().use(::hashStream) }.getOrNull()
+    override fun hashText(value: String): String = hashStream(value.byteInputStream())
     override fun isAvailable(uri: String, localFilePath: String?): Boolean = localFilePath?.let { File(it).isFile } ?: runCatching {
         context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
     }.getOrDefault(false)

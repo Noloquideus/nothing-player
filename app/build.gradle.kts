@@ -1,8 +1,19 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("com.google.devtools.ksp")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.ktlint)
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    ignoreFailures = true
+}
+
+ktlint {
+    ignoreFailures.set(true)
 }
 
 ksp {
@@ -91,42 +102,42 @@ tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecogni
 dependencies {
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))
 
-    implementation(platform("androidx.compose:compose-bom:2026.03.01"))
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.activity.compose)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.icons)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
 
-    implementation("androidx.core:core-ktx:1.18.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    implementation("androidx.navigation:navigation-compose:2.9.7")
-    implementation("androidx.paging:paging-runtime:3.3.6")
-    implementation("androidx.paging:paging-compose:3.3.6")
-    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-    implementation("androidx.metrics:metrics-performance:1.0.0")
+    implementation(libs.core.ktx)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.navigation.compose)
+    implementation(libs.paging.runtime)
+    implementation(libs.paging.compose)
+    implementation(libs.profileinstaller)
+    implementation(libs.metrics.performance)
 
-    implementation("androidx.media3:media3-exoplayer:1.9.3")
-    implementation("androidx.media3:media3-session:1.9.3")
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
 
-    implementation("androidx.room:room-runtime:2.8.4")
-    implementation("androidx.room:room-ktx:2.8.4")
-    implementation("androidx.room:room-paging:2.8.4")
-    ksp("androidx.room:room-compiler:2.8.4")
-    implementation("androidx.datastore:datastore-preferences:1.2.1")
-    implementation("androidx.documentfile:documentfile:1.1.0")
-    implementation("androidx.webkit:webkit:1.14.0")
-    implementation("androidx.work:work-runtime-ktx:2.11.1")
-    implementation("dev.ffmpegkit-maintained:whisper-android:1.0.0")
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    implementation(libs.room.paging)
+    ksp(libs.room.compiler)
+    implementation(libs.datastore.preferences)
+    implementation(libs.documentfile)
+    implementation(libs.webkit)
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.whisper.android)
 
     // GPLv3 yt-dlp wrapper with bundled Python runtime; FFmpeg is required for MP3 extraction.
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    implementation(libs.ytdlp.library)
+    implementation(libs.ytdlp.ffmpeg)
 
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jsoup:jsoup:1.24.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation(libs.okhttp)
+    implementation(libs.jsoup)
+    implementation(libs.kotlinx.serialization.json)
 }

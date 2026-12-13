@@ -19,6 +19,7 @@ import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
 import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackService
+import dev.noloquideus.nothingplayer.playback.PlaybackRuntime
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.library.AlbumViewModel
@@ -37,6 +38,8 @@ import dev.noloquideus.nothingplayer.widget.ListeningStatsWidgetProvider
 class NothingPlayerApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var container: AppContainer
+    val playbackRuntime = PlaybackRuntime()
+    val recognitionRepository get() = container.recognitionRepository
     var activityVisible: Boolean = false
 
     lateinit var trackRepository: TrackRepository
@@ -72,22 +75,22 @@ class NothingPlayerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, playbackRuntime)
         trackRepository = container.trackRepository
-        albumRepository = AlbumRepository(this)
-        downloadCoordinator = DownloadCoordinator(this)
-        playback = PlaybackConnection(this)
-        glyphSettings = GlyphSettingsRepository(this)
-        glyphPresets = GlyphPresetRepository(this)
-        equalizerSettings = EqualizerSettingsRepository(this)
+        albumRepository = container.albumRepository
+        downloadCoordinator = container.downloadCoordinator
+        playback = container.playback
+        glyphSettings = container.glyphSettings
+        glyphPresets = container.glyphPresets
+        equalizerSettings = container.equalizerSettings
         equalizerViewModel = EqualizerViewModel(equalizerSettings, applicationScope)
         radioViewModel = RadioViewModel(
-            repository = RadioSourcesRepository(RadioBrowserRepository()),
-            favoritesRepository = RadioFavoritesRepository(this),
+            repository = container.radioSources,
+            favoritesRepository = container.radioFavorites,
             playback = playback,
             scope = applicationScope,
         )
-        remoteMusicViewModel = RemoteMusicViewModel(RemoteMusicRepository(this), playback, applicationScope)
+        remoteMusicViewModel = RemoteMusicViewModel(container.remoteMusic, playback, applicationScope)
         glyphCoordinator = GlyphCoordinator(
             context = this,
             scope = applicationScope,
@@ -96,11 +99,11 @@ class NothingPlayerApplication : Application() {
             settingsRepository = glyphSettings,
             customPresets = glyphPresets.presets,
             engine = AudioReactiveEngine(),
-            controller = GlyphController(this),
+            controller = container.glyphDevice,
         )
-        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope, glyphPresets, equalizerSettings)
+        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope, glyphPresets, equalizerSettings, container.musicSourceSearch)
         albumViewModel = AlbumViewModel(albumRepository, trackRepository, playback, applicationScope)
-        playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this)
+        playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this, container.lyricsLookup)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.reconcileStorage() }
@@ -182,7 +185,7 @@ class NothingPlayerApplication : Application() {
         combine(effectiveTrack, equalizerSettings.settings) { track, global ->
             track?.personalSettings()?.equalizer ?: global
         }.distinctUntilChangedBy { it }
-            .collectIn(applicationScope, PlaybackService::applyEqualizer)
+            .collectIn(applicationScope, playbackRuntime::applyEqualizer)
     }
 
     private data class QueueSnapshot(

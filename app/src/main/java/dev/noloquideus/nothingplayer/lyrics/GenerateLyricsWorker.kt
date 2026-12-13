@@ -9,6 +9,7 @@ import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.ffmpegkit.whisper.Whisper
 import dev.ffmpegkit.whisper.WhisperConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -38,6 +39,8 @@ class GenerateLyricsWorker(
             Result.success(workDataOf(KEY_STAGE to "COMPLETE", KEY_URI to uri))
         } catch (error: MissingProviderKeyException) {
             failure(error.message ?: "Add a Groq API key")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             failure(error.message ?: "Lyrics generation failed")
         } finally {

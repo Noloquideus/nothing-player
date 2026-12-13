@@ -88,7 +88,7 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val track = database.trackDao().getByUri(uri) ?: return@withContext Result.failure()
         if (!track.isAvailable || AudioDnaRepository.sourceHash(track.asExternalModel()) != expectedHash) return@withContext Result.failure()
         val audioUri = track.localFilePath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(uri)
-        runCatching { AudioDnaAnalyzer(applicationContext).analyze(audioUri, expectedHash) }
+        runCatching { AudioDnaAnalyzer(applicationContext).analyze(audioUri, uri, expectedHash) }
             .fold(
                 onSuccess = { profile ->
                     val latest = database.trackDao().getByUri(uri)

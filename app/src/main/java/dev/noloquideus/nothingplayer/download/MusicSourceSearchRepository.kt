@@ -4,6 +4,7 @@ import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
@@ -88,14 +89,25 @@ private fun normalizedMusicName(value: String): String = Normalizer.normalize(va
     .trim()
     .replace(Regex("\\s+"), " ")
 
+/** Boundary for an external catalog; callers can supply an in-memory implementation. */
+interface MusicSourceSearch {
+    suspend fun search(query: String, sources: Set<MusicSource>): MusicSearchOutcome
+}
+
 class MusicSourceSearchRepository(
     private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(14, TimeUnit.SECONDS).build(),
-) {
-    suspend fun search(query: String, sources: Set<MusicSource>): MusicSearchOutcome = supervisorScope {
+) : MusicSourceSearch {
+    override suspend fun search(query: String, sources: Set<MusicSource>): MusicSearchOutcome = supervisorScope {
         val selected = sources.ifEmpty { MusicSource.entries.toSet() }
         val jobs = selected.map { source ->
             async(Dispatchers.IO) {
-                source to runCatching { searchOne(query, source) }
+                source to try {
+                    Result.success(searchOne(query, source))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
             }
         }
         val completed = jobs.map { it.await() }

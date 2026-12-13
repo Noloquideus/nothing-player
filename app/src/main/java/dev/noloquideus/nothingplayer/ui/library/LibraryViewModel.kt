@@ -8,7 +8,7 @@ import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.download.MusicSearchResult
 import dev.noloquideus.nothingplayer.download.MusicSource
-import dev.noloquideus.nothingplayer.download.MusicSourceSearchRepository
+import dev.noloquideus.nothingplayer.download.MusicSourceSearch
 import dev.noloquideus.nothingplayer.download.musicIdentity
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
@@ -28,12 +28,24 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+
+data class MusicSourceSearchUiState(
+    val open: Boolean = false,
+    val targetTrackUri: String? = null,
+    val initialQuery: String = "",
+    val selectedSources: Set<MusicSource> = MusicSource.entries.toSet(),
+    val currentUrl: String? = null,
+    val results: List<MusicSearchResult> = emptyList(),
+    val errors: Map<MusicSource, String> = emptyMap(),
+    val searching: Boolean = false,
+)
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
@@ -43,6 +55,7 @@ class LibraryViewModel(
     private val scope: CoroutineScope,
     glyphPresetRepository: GlyphPresetRepository,
     equalizerSettingsRepository: EqualizerSettingsRepository,
+    private val sourceSearch: MusicSourceSearch,
 ) {
     val glyphPresets = glyphPresetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val globalEqualizer = equalizerSettingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
@@ -64,23 +77,8 @@ class LibraryViewModel(
     val metadataResults = _metadataResults.asStateFlow()
     private val _metadataSearching = MutableStateFlow(false)
     val metadataSearching = _metadataSearching.asStateFlow()
-    private val sourceSearch = MusicSourceSearchRepository()
-    private val _sourceSearchOpen = MutableStateFlow(false)
-    val sourceSearchOpen = _sourceSearchOpen.asStateFlow()
-    private val _sourceTargetTrackUri = MutableStateFlow<String?>(null)
-    val sourceTargetTrackUri = _sourceTargetTrackUri.asStateFlow()
-    private val _sourceInitialQuery = MutableStateFlow("")
-    val sourceInitialQuery = _sourceInitialQuery.asStateFlow()
-    private val _sourceSelectedSources = MutableStateFlow(MusicSource.entries.toSet())
-    val sourceSelectedSources = _sourceSelectedSources.asStateFlow()
-    private val _sourceCurrentUrl = MutableStateFlow<String?>(null)
-    val sourceCurrentUrl = _sourceCurrentUrl.asStateFlow()
-    private val _sourceResults = MutableStateFlow<List<MusicSearchResult>>(emptyList())
-    val sourceResults = _sourceResults.asStateFlow()
-    private val _sourceErrors = MutableStateFlow<Map<MusicSource, String>>(emptyMap())
-    val sourceErrors = _sourceErrors.asStateFlow()
-    private val _sourceSearching = MutableStateFlow(false)
-    val sourceSearching = _sourceSearching.asStateFlow()
+    private val _sourceUiState = MutableStateFlow(MusicSourceSearchUiState())
+    val sourceUiState = _sourceUiState.asStateFlow()
     private var sourceSearchJob: Job? = null
     private val _createSongOpen = MutableStateFlow(false)
     val createSongOpen = _createSongOpen.asStateFlow()
@@ -150,56 +148,45 @@ class LibraryViewModel(
     fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
     fun closeCreateSong() { _createSongOpen.value = false }
     fun openSourceSearch(sources: Set<MusicSource>, query: String) {
-        _sourceTargetTrackUri.value = null
-        _sourceInitialQuery.value = query
-        _sourceSelectedSources.value = sources
-        _sourceCurrentUrl.value = null
-        _sourceResults.value = emptyList()
-        _sourceErrors.value = emptyMap()
-        _sourceSearchOpen.value = true
+        sourceSearchJob?.cancel()
+        _sourceUiState.value = MusicSourceSearchUiState(open = true, initialQuery = query, selectedSources = sources)
     }
     private fun openSourceSearchForTrack(track: Track, title: String, sources: Set<MusicSource>, query: String) {
-        _sourceTargetTrackUri.value = track.uri
-        _sourceInitialQuery.value = query.ifBlank { title }
-        _sourceSelectedSources.value = sources
-        _sourceCurrentUrl.value = track.sourceUrl.takeIf { track.isAvailable }
-        _sourceResults.value = emptyList()
-        _sourceErrors.value = emptyMap()
-        _sourceSearchOpen.value = true
+        sourceSearchJob?.cancel()
+        _sourceUiState.value = MusicSourceSearchUiState(
+            open = true, targetTrackUri = track.uri, initialQuery = query.ifBlank { title },
+            selectedSources = sources, currentUrl = track.sourceUrl.takeIf { track.isAvailable },
+        )
     }
     fun closeSourceSearch() {
         sourceSearchJob?.cancel()
         sourceSearchJob = null
-        _sourceSearching.value = false
-        _sourceSearchOpen.value = false
+        _sourceUiState.update { it.copy(searching = false, open = false) }
     }
     fun searchMusicSources(value: String, sources: Set<MusicSource>) {
         if (value.isBlank() || sources.isEmpty()) return
         sourceSearchJob?.cancel()
         sourceSearchJob = scope.launch {
-            _sourceSearching.value = true
-            _sourceResults.value = emptyList()
-            _sourceErrors.value = emptyMap()
+            _sourceUiState.update { it.copy(searching = true, results = emptyList(), errors = emptyMap()) }
             try {
                 val outcome = sourceSearch.search(value.trim(), sources)
-                _sourceResults.value = outcome.results
-                _sourceErrors.value = outcome.errors
+                _sourceUiState.update { it.copy(results = outcome.results, errors = outcome.errors) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 _message.value = error.message ?: "Music search failed"
             } finally {
-                if (sourceSearchJob == coroutineContext[Job]) _sourceSearching.value = false
+                if (sourceSearchJob == coroutineContext[Job]) _sourceUiState.update { it.copy(searching = false) }
             }
         }
     }
     fun importMusicResult(result: MusicSearchResult) {
         val identity = musicIdentity(result.title, result.artist)
         val matchingUri = identity?.let { key -> allTracks.value.firstOrNull { musicIdentity(it.title, it.artist) == key }?.uri }
-        runCatching { downloads.enqueueResult(result, _sourceTargetTrackUri.value ?: matchingUri) }
+        runCatching { downloads.enqueueResult(result, _sourceUiState.value.targetTrackUri ?: matchingUri) }
             .onSuccess {
                 dismissedDownload.value = null
-                _sourceSearchOpen.value = false
+                _sourceUiState.update { it.copy(open = false) }
                 _createSongOpen.value = false
                 _downloadSheetOpen.value = true
             }

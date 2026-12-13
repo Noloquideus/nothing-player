@@ -14,10 +14,8 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.LibraryResult
 import com.google.common.util.concurrent.Futures
 import androidx.media3.common.MediaItem
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
-import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,12 +25,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
+    private val runtime get() = (application as NothingPlayerApplication).playbackRuntime
     private lateinit var audioManager: AudioManager
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = reapplyAudioEffects()
@@ -45,7 +45,6 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        serviceInstance = this
         audioManager = getSystemService(AudioManager::class.java)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         player = ExoPlayer.Builder(this).build().also { exoPlayer ->
@@ -62,13 +61,13 @@ class PlaybackService : MediaLibraryService() {
                     errorAttempts = 0
                 }
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                    _audioSessionId.value = audioSessionId.takeIf { it > 0 } ?: 0
-                    equalizer.attach(audioSessionId, _equalizerSettings.value)
+                    runtime.setAudioSessionId(audioSessionId)
+                    equalizer.attach(audioSessionId, runtime.equalizerSettings.value)
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    _isPlaying.value = isPlaying
-                    if (!isPlaying) _audioSessionId.value = exoPlayer.audioSessionId.takeIf { it > 0 } ?: 0
+                    runtime.setPlaying(isPlaying)
+                    if (!isPlaying) runtime.setAudioSessionId(exoPlayer.audioSessionId)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -123,6 +122,8 @@ class PlaybackService : MediaLibraryService() {
                 ),
             )
         }).build()
+        widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
+        widgetScope.launch { runtime.equalizerSettings.collect { equalizer.apply(it) } }
         widgetJob = widgetScope.launch {
             while (isActive) {
                 delay(2_000L)
@@ -137,36 +138,21 @@ class PlaybackService : MediaLibraryService() {
         widgetJob?.cancel()
         widgetScope.cancel()
         WidgetUpdater.stopped(this)
-        _isPlaying.value = false
-        _audioSessionId.value = 0
+        runtime.serviceStopped()
         equalizer.release()
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         mediaSession?.release()
         mediaSession = null
         player.release()
         super.onDestroy()
-        serviceInstance = null
     }
 
     private fun reapplyAudioEffects() {
         val session = player.audioSessionId.takeIf { it > 0 } ?: return
-        equalizer.attach(session, _equalizerSettings.value)
+        equalizer.attach(session, runtime.equalizerSettings.value)
     }
 
     companion object {
         private const val ROOT_ID = "library"
-        private val _audioSessionId = MutableStateFlow(0)
-        val audioSessionId = _audioSessionId.asStateFlow()
-        private val _isPlaying = MutableStateFlow(false)
-        val isPlaying = _isPlaying.asStateFlow()
-        private val _equalizerSettings = MutableStateFlow(EqualizerSettings())
-        private var serviceInstance: PlaybackService? = null
-        fun setPauseAtEndOfMediaItems(value: Boolean) {
-            serviceInstance?.player?.pauseAtEndOfMediaItems = value
-        }
-        fun applyEqualizer(settings: EqualizerSettings) {
-            _equalizerSettings.value = settings
-            serviceInstance?.equalizer?.apply(settings)
-        }
     }
 }

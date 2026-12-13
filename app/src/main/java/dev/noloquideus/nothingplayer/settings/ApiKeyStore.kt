@@ -31,6 +31,7 @@ class ApiKeyStore(context: Context) {
         ACRCLOUD_HOST("acrcloud_host"),
         ACRCLOUD_KEY("acrcloud_key"),
         ACRCLOUD_SECRET("acrcloud_secret"),
+        MUSIXMATCH("musixmatch_key"),
     }
 
     private fun encrypt(value: String): String {
