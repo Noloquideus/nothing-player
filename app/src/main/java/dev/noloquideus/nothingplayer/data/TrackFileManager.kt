@@ -1,0 +1,66 @@
+package dev.noloquideus.nothingplayer.data
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import java.io.File
+import java.security.MessageDigest
+
+/** Android/file-system boundary for importing audio and reading media metadata. */
+interface TrackFileManager {
+    fun readMetadata(uri: Uri): ImportedMetadata
+    fun hashUri(uri: Uri): String?
+    fun hashFile(file: File): String?
+    fun isAvailable(uri: String, localFilePath: String?): Boolean
+    fun deleteManaged(path: String)
+}
+
+/** Metadata and identity are separate contracts even though Android currently shares one implementation. */
+interface TrackMetadataRepository {
+    fun read(uri: Uri): ImportedMetadata
+}
+
+interface TrackIdentityResolver {
+    fun hashUri(uri: Uri): String?
+    fun hashFile(file: File): String?
+}
+
+class AndroidTrackFileManager(
+    private val context: Context,
+    private val artwork: ArtworkRepository,
+) : TrackFileManager, TrackMetadataRepository, TrackIdentityResolver {
+    override fun read(uri: Uri): ImportedMetadata = readMetadata(uri)
+    override fun readMetadata(uri: Uri): ImportedMetadata {
+        val fallbackTitle = DocumentFile.fromSingleUri(context, uri)?.name?.substringBeforeLast('.')?.takeIf(String::isNotBlank) ?: "Unknown track"
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            ImportedMetadata(
+                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf(String::isNotBlank) ?: fallbackTitle,
+                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf(String::isNotBlank) ?: "Unknown artist",
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+                artwork = retriever.embeddedPicture?.let(artwork::normalize),
+            )
+        } finally { retriever.release() }
+    }
+
+    override fun hashUri(uri: Uri): String? = runCatching { context.contentResolver.openInputStream(uri)?.use(::hashStream) }.getOrNull()
+    override fun hashFile(file: File): String? = runCatching { file.inputStream().use(::hashStream) }.getOrNull()
+    override fun isAvailable(uri: String, localFilePath: String?): Boolean = localFilePath?.let { File(it).isFile } ?: runCatching {
+        context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+    }.getOrDefault(false)
+    override fun deleteManaged(path: String) {
+        val file = File(path)
+        if (file.absolutePath.startsWith(context.filesDir.absolutePath + File.separator)) file.delete()
+    }
+
+    private fun hashStream(input: java.io.InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read) }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+data class ImportedMetadata(val title: String, val artist: String, val durationMs: Long, val artwork: ByteArray?)
