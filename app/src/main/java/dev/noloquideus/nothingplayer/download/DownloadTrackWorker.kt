@@ -22,9 +22,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class DownloadTrackWorker(
@@ -46,25 +43,16 @@ class DownloadTrackWorker(
         }
         val videoId = parsedVideoId
         val normalizedUrl = YoutubeUrl.canonical(videoId)
-        val workingDir = File(applicationContext.filesDir, "download-staging/$id")
+        val workingDir = File(applicationContext.cacheDir, "download-staging/$id")
         var title = ""
         try {
             publish(DownloadStage.PREPARING, normalizedUrl = normalizedUrl)
-            repository.findBySourceUrl(normalizedUrl)?.takeIf { it.localFilePath?.let(::File)?.isFile == true }?.let {
-                repository.importDownloaded(File(it.localFilePath!!), normalizedUrl, it.title, it.artist, it.artwork)
-                return success(it.title, normalizedUrl, "Already in your library")
+            repository.findBySourceUrl(normalizedUrl)?.let {
+                if (repository.isTrackAudioAvailable(it)) return success(it.title, normalizedUrl, "Already in your library")
             }
             workingDir.deleteRecursively()
             check(workingDir.mkdirs()) { "Could not create download directory" }
 
-            val musicDir = File(applicationContext.filesDir, "music").apply { mkdirs() }
-            val finalFile = File(musicDir, "${videoId.value}.mp3")
-            if (finalFile.isFile) {
-                validateMp3(finalFile)
-                publish(DownloadStage.IMPORTING, title = videoId.value, normalizedUrl = normalizedUrl)
-                importAtomically(finalFile, normalizedUrl, videoId.value, "Unknown artist", null, shouldDownloadLyrics())
-                return success(videoId.value, normalizedUrl, "Recovered and added to your library")
-            }
             val metadata = EmbeddedYtDlp.metadata(applicationContext, normalizedUrl)
             title = metadata.title
 
@@ -83,8 +71,7 @@ class DownloadTrackWorker(
             validateMp3(embedded.mp3)
             publish(DownloadStage.CONVERTING, 100, title, normalizedUrl)
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-            moveAtomically(embedded.mp3, finalFile)
-            importAtomically(finalFile, normalizedUrl, embedded.title, embedded.artist, artwork, shouldDownloadLyrics())
+            importAtomically(embedded.mp3, normalizedUrl, embedded.title, embedded.artist, artwork, shouldDownloadLyrics())
             return success(title, normalizedUrl, "Saved to your library")
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -101,7 +88,7 @@ class DownloadTrackWorker(
     }
 
     private suspend fun externalProviderWork(sourceUrl: String): Result {
-        val workingDir = File(applicationContext.filesDir, "download-staging/$id")
+        val workingDir = File(applicationContext.cacheDir, "download-staging/$id")
         val replacementUri = inputData.getString(KEY_REPLACE_TRACK_URI)?.takeIf(String::isNotBlank)
         var title = ""
         try {
@@ -111,8 +98,8 @@ class DownloadTrackWorker(
                     return success("Audio source selected", sourceUrl, "Using the saved audio file")
                 }
             } else {
-                repository.findBySourceUrl(sourceUrl)?.takeIf { it.localFilePath?.let(::File)?.isFile == true }?.let {
-                    return success(it.title, sourceUrl, "Already in your library")
+                repository.findBySourceUrl(sourceUrl)?.let {
+                    if (repository.isTrackAudioAvailable(it)) return success(it.title, sourceUrl, "Already in your library")
                 }
             }
             val source = inputData.getString(KEY_SOURCE)?.let { runCatching { MusicSource.valueOf(it) }.getOrNull() }
@@ -122,26 +109,19 @@ class DownloadTrackWorker(
                     inputData.getString(KEY_ARTIST_HINT).orEmpty(), inputData.getString(KEY_ARTWORK_HINT))
             } else PublicAudioPageProvider().resolve(sourceUrl)
             title = providerTrack.title
+            workingDir.deleteRecursively()
             check(workingDir.mkdirs()) { "Could not create download directory" }
             val staged = File(workingDir, "source.mp3")
             publish(DownloadStage.DOWNLOADING, 0, title, sourceUrl)
             downloader.downloadDirect(providerTrack.audioUrl, staged) { progress -> reportProgress(DownloadStage.DOWNLOADING, progress, title, sourceUrl) }
             validateMp3(staged)
             val artwork = if (replacementUri == null) repository.normalizeArtwork(downloader.downloadArtwork(providerTrack.thumbnailUrl?.toHttpUrlOrNull())) else null
-            val target = File(applicationContext.filesDir, "music/${hashSource(if (replacementUri == null) sourceUrl else "$replacementUri:$id")}.mp3").apply { parentFile?.mkdirs() }
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = sourceUrl)
-            moveAtomically(staged, target)
             if (replacementUri == null) {
-                importAtomically(target, sourceUrl, providerTrack.title, providerTrack.artist, artwork, shouldDownloadLyrics())
+                importAtomically(staged, sourceUrl, providerTrack.title, providerTrack.artist, artwork, shouldDownloadLyrics())
                 return success(title, sourceUrl, "Saved to your library")
             }
-            try {
-                val added = repository.addDownloadedAudioVariant(replacementUri, sourceUrl, providerTrack.title.ifBlank { "Online audio" } + " · " + (source?.label ?: "Online"), target)
-                if (!added) target.delete()
-            } catch (error: Exception) {
-                // Preserve validated audio when the database import fails.
-                throw error
-            }
+            repository.addDownloadedAudioVariant(replacementUri, sourceUrl, providerTrack.title.ifBlank { "Online audio" } + " · " + (source?.label ?: "Online"), staged)
             return success(title, sourceUrl, "Audio version saved; older files remain available")
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -154,8 +134,6 @@ class DownloadTrackWorker(
             workingDir.deleteRecursively()
         }
     }
-
-    private fun hashSource(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
     private fun shouldDownloadLyrics(): Boolean = inputData.getBoolean(KEY_DOWNLOAD_LYRICS, true)
 
@@ -170,7 +148,7 @@ class DownloadTrackWorker(
         try {
                 repository.importDownloaded(finalFile, normalizedUrl, title, artist, artwork, downloadLyrics)
         } catch (error: Exception) {
-            // Keep the validated MP3 even if indexing fails; recovery can re-add it.
+            // Published audio stays in shared storage if indexing fails.
             throw DownloadFailure.Import()
         }
     }
@@ -243,14 +221,6 @@ class DownloadTrackWorker(
             throw DownloadFailure.Conversion(error)
         } finally {
             retriever.release()
-        }
-    }
-
-    private fun moveAtomically(source: File, destination: File) {
-        try {
-            Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: Exception) {
-            Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 
