@@ -50,7 +50,9 @@ fun LyricsSearchSheet(
     var source by remember { mutableStateOf(LyricsSource.AUTO) }
     var titleQuery by remember(track?.uri) { mutableStateOf(track?.title.orEmpty()) }
     var artistQuery by remember(track?.uri) { mutableStateOf(track?.artist.orEmpty()) }
-    var preview by remember { mutableStateOf<LyricsMatch?>(null) }
+    var submitted by remember(track?.uri, kind, source, titleQuery, artistQuery) { mutableStateOf(false) }
+    var preview by remember(track?.uri, kind, source, titleQuery, artistQuery) { mutableStateOf<LyricsMatch?>(null) }
+    val visibleMatches = if (submitted) matches else emptyList()
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val apiKeys = remember(context) { ApiKeyStore(context) }
@@ -87,16 +89,16 @@ fun LyricsSearchSheet(
             }
             Text("Auto searches available LRC providers. Edit the title or artist to widen the results.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { if (source == LyricsSource.MUSIXMATCH) apiKeys.set(ApiKeyStore.Provider.MUSIXMATCH, musixmatchKey); preview = null; onSearch(kind, source, titleQuery, artistQuery) }, enabled = track != null && titleQuery.isNotBlank() && !loading, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { if (source == LyricsSource.MUSIXMATCH) apiKeys.set(ApiKeyStore.Provider.MUSIXMATCH, musixmatchKey); preview = null; submitted = true; onSearch(kind, source, titleQuery, artistQuery) }, enabled = track != null && titleQuery.isNotBlank() && !loading, modifier = Modifier.fillMaxWidth()) {
                 Text(if (loading) "SEARCHING…" else "SEARCH ${if (kind == LyricsKind.SYNCED) "LRC" else "PLAIN"}")
             }
             if (loading) CircularProgressIndicator()
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (matches.isNotEmpty()) Text("${matches.size} results · " + matches.groupingBy { it.source }.eachCount().entries.joinToString { "${it.key.title}: ${it.value}" })
-            matches.forEach { match ->
+            if (submitted) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (visibleMatches.isNotEmpty()) Text("${visibleMatches.size} results · " + visibleMatches.groupingBy { it.source }.eachCount().entries.joinToString { "${it.key.title}: ${it.value}" })
+            visibleMatches.forEach { match ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(onClick = { preview = match }, modifier = Modifier.fillMaxWidth()) {
-                        Text("${match.title} — ${match.artist} · ${match.source.title}")
+                        Text("${match.title} — ${match.artist} · ${match.source.title}" + (match.durationMs?.let { " · ${it / 60_000}:${(it / 1000 % 60).toString().padStart(2, '0')}" } ?: ""))
                     }
                     Text(if (kind == LyricsKind.SYNCED) match.lrc.lineSequence().firstOrNull().orEmpty()
                         else match.plain.lineSequence().firstOrNull().orEmpty(),
