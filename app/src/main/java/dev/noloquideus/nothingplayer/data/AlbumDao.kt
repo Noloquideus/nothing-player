@@ -12,6 +12,9 @@ interface AlbumDao {
     @Query("SELECT * FROM albums ORDER BY createdAt DESC")
     fun observeAlbums(): Flow<List<AlbumEntity>>
 
+    @Query("SELECT * FROM albums ORDER BY createdAt DESC")
+    suspend fun getAlbums(): List<AlbumEntity>
+
     @Query("SELECT * FROM album_tracks ORDER BY albumId, sortOrder")
     fun observeAllTracks(): Flow<List<AlbumTrackEntity>>
 
