@@ -1,0 +1,33 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify debug build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 cmake;3.22.1 ndk;29.0.14206865"
+      - name: Download verified vendor dependencies
+        shell: pwsh
+        run: |
+          ./scripts/download-glyph-sdk.ps1
+          ./scripts/download-lame.ps1
+      - name: Verify debug build
+        run: ./gradlew --no-daemon :app:assembleDebug

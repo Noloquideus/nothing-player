@@ -60,10 +60,8 @@ jobs:
           KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$STORE_PASSWORD}"
           KEY_ALIAS="${ANDROID_KEY_ALIAS:-nothing-player}"
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            keytool -genkeypair -v -keystore release/release.keystore -storetype PKCS12 \
-              -alias "$KEY_ALIAS" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
-              -keyalg RSA -keysize 4096 -validity 10000 \
-              -dname "CN=Nothing Player, OU=Release, O=Noloquideus, C=RU"
+            echo "ANDROID_KEYSTORE_BASE64 is required for a release build; refusing to generate an ephemeral signing key" >&2
+            exit 1
           else
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release/release.keystore
           fi
