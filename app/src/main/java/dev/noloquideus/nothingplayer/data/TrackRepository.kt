@@ -173,8 +173,6 @@ class TrackRepository(
                 return@withContext it.asExternalModel()
             }
         }
-        val albumMemberships = albumDao.albumsForTrack(metadataUri)
-        dao.deleteByUri(metadataUri)
         val row = TrackEntity(
             uri = audioUri.toString(),
             title = placeholder.title,
@@ -198,10 +196,21 @@ class TrackRepository(
             crossfadeEnabled = placeholder.crossfadeEnabled,
             crossfadeDurationMs = placeholder.crossfadeDurationMs,
         )
-        dao.upsert(row)
-        albumMemberships.forEach { albumDao.insertTrack(it.copy(trackUri = row.uri)) }
-        linkArtists(row.uri, row.artist)
-        row.asExternalModel()
+        database.withTransaction {
+            val current = dao.getByUri(metadataUri) ?: return@withTransaction null
+            if (row.uri != metadataUri && dao.getByUri(row.uri) != null) return@withTransaction null
+            val albumMemberships = albumDao.albumsForTrack(metadataUri)
+            // Preserve all metadata fields and commit the identity change atomically.
+            val attached = current.copy(uri = row.uri, durationMs = row.durationMs, artwork = current.artwork ?: row.artwork,
+                isAvailable = true, audioHash = row.audioHash, localFilePath = null, activeAudioVariantId = null)
+            dao.upsert(attached)
+            if (metadataUri != row.uri) {
+                albumMemberships.forEach { albumDao.insertTrack(it.copy(trackUri = row.uri)) }
+                dao.deleteByUri(metadataUri)
+            }
+            linkArtists(row.uri, current.artist)
+            attached.asExternalModel()
+        }
     }
 
     override suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
@@ -209,14 +218,15 @@ class TrackRepository(
         val errors = mutableListOf<String>()
         uris.distinct().forEachIndexed { index, uri ->
             try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val metadata = readMetadata(uri)
+                val hash = hashUri(uri)
+                val alreadyImported = dao.getByUri(uri.toString()) != null || (hash != null && dao.findByAudioHash(hash) != null)
+                val artwork = metadata.artwork ?: if (alreadyImported) null else artworkRepository.find(metadata.artist, metadata.title)
+                val foundLyrics = if (alreadyImported) "" to "" else lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
                 var duplicate = false
                 database.withTransaction {
-                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    val metadata = readMetadata(uri)
                     val artistId = ensureArtistIds(metadata.artist).firstOrNull()
-                    val artwork = metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
-                    val foundLyrics = lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
-                    val hash = hashUri(uri)
                     duplicate = hash != null && dao.findByAudioHash(hash)?.uri?.let { it != uri.toString() } == true
                     if (duplicate) {
                         errors += "Duplicate track: ${metadata.title}"
@@ -547,6 +557,7 @@ class TrackRepository(
         val directory = requireNotNull(root.createDirectory("Nothing Player backup ${System.currentTimeMillis()}")) { "Cannot create backup folder" }
         val errors = mutableListOf<String>()
         val exported = JSONObject()
+        val metadataOnly = JSONArray()
         var count = 0
         for (row in dao.getAll()) {
             val sources = buildList {
@@ -567,6 +578,13 @@ class TrackRepository(
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { errors += "Export failed: ${row.title}" }
             }
+            if (!exported.has(row.uri)) {
+                val key = "meta:" + hashText(row.uri)
+                exported.put(row.uri, key)
+                metadataOnly.put(JSONObject().put("key", key).put("title", row.title).put("artist", row.artist)
+                    .put("lyrics", row.lyrics).put("lrc", row.lyricsLrc).put("favorite", row.favorite))
+                if (row.isAvailable && sources.isEmpty()) errors += "Audio unavailable: ${row.title}"
+            }
         }
         val albums = JSONArray()
         for (album in albumDao.getAlbums()) {
@@ -576,7 +594,7 @@ class TrackRepository(
             }
             albums.put(JSONObject().put("title", album.title).put("tracks", tracks))
         }
-        protection.writeNew(directory, "library.json", JSONObject().put("schema", 1).put("albums", albums).toString())
+        protection.writeNew(directory, "library.json", JSONObject().put("schema", 1).put("albums", albums).put("metadataOnly", metadataOnly).toString())
         ImportResult(count, errors)
     }
 
@@ -612,7 +630,7 @@ class TrackRepository(
                 if (name.substringAfterLast('.', "").lowercase() !in LibraryProtection.AUDIO_EXTENSIONS) continue
                 try {
                     val hash = protection.hash(file.uri)
-                    val sidecar = protection.sidecar(file, directory, hash)
+                    val sidecar = protection.sidecar(file, directory, hash) ?: protection.externalLrc(file, directory)
                     if (recoverAudio(file.uri, null, name.substringBeforeLast('.'), sidecar, hash, name.substringAfterLast('.'))) count++
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { errors += name }
@@ -622,13 +640,38 @@ class TrackRepository(
                 try {
                     val json = protection.readMetadataJson(manifest.uri)
                     if (json.optInt("schema") == 1) {
+                        val restoredMetadata = mutableMapOf<String, TrackEntity>()
+                        val metadataOnly = json.optJSONArray("metadataOnly") ?: JSONArray()
+                        for (i in 0 until metadataOnly.length()) {
+                            val item = metadataOnly.getJSONObject(i)
+                            val key = item.optString("key")
+                            val title = item.optString("title").trim()
+                            val artist = item.optString("artist").trim()
+                            if (!key.matches(Regex("meta:[a-f0-9]{64}")) || title.isBlank()) continue
+                            val restored = database.withTransaction {
+                                val id = "nothingplayer://recovered/${key.substringAfter(':')}"
+                                dao.getByUri(id) ?: dao.getAll().firstOrNull { it.title == title && it.artist == artist }
+                                ?: TrackEntity(uri = id, title = title, artist = artist, durationMs = 0, artwork = null,
+                                    isAvailable = false, importedAt = System.currentTimeMillis(), lyrics = item.optString("lyrics"),
+                                    lyricsLrc = item.optString("lrc"), favorite = item.optBoolean("favorite"),
+                                    sortOrder = System.currentTimeMillis(), artistId = ensureArtistIds(artist).firstOrNull()).also {
+                                    dao.upsert(it)
+                                    linkArtists(it.uri, it.artist)
+                                    count++
+                                }
+                            }
+                            restoredMetadata[key] = restored
+                        }
                         val albums = json.optJSONArray("albums") ?: JSONArray()
                         for (i in 0 until albums.length()) {
                             val album = albums.getJSONObject(i)
                             val title = album.optString("title").trim().take(100)
                             if (title.isBlank()) continue
                             val hashes = album.optJSONArray("tracks") ?: JSONArray()
-                            val tracks = (0 until hashes.length()).mapNotNull { dao.findByAudioHash(hashes.optString(it)) }
+                            val tracks = (0 until hashes.length()).mapNotNull { index ->
+                                val key = hashes.optString(index)
+                                restoredMetadata[key] ?: dao.findByAudioHash(key)
+                            }
                             if (tracks.isEmpty()) continue
                             database.withTransaction {
                                 val albumId = albumDao.getAlbums().firstOrNull { it.title == title }?.id
@@ -664,8 +707,10 @@ class TrackRepository(
                 } catch (error: Exception) { target.delete(); throw error }
             }
             database.withTransaction {
-                dao.upsert(existing.copy(localFilePath = target.absolutePath, isAvailable = true, durationMs = metadata.durationMs, audioHash = hash))
-                existing.activeAudioVariantId?.let { variantDao.updateFile(it, target.absolutePath, metadata.durationMs, hash, System.currentTimeMillis()) }
+                val current = dao.getByUri(existing.uri) ?: return@withTransaction
+                if (fileManager.isAvailable(current.uri, current.localFilePath)) return@withTransaction
+                dao.upsert(current.copy(localFilePath = target.absolutePath, isAvailable = true, durationMs = metadata.durationMs, audioHash = hash))
+                current.activeAudioVariantId?.let { variantDao.updateFile(it, target.absolutePath, metadata.durationMs, hash, System.currentTimeMillis()) }
             }
             return true
         }
