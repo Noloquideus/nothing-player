@@ -64,7 +64,7 @@ internal class LibraryProtection(private val context: Context) {
     fun lastError(): String? = preferences.getString("last_error", null)
 
     private fun safe(value: String): String = value.replace(Regex("""[^\p{L}\p{N} ._()-]"""), "_")
-        .trim().trim('.').take(50).ifBlank { "Unknown" }
+        .trim().trim('.').take(24).ifBlank { "Unknown" }
 
     private fun name(track: TrackEntity, hash: String, extension: String): String =
         "${safe(track.artist)} - ${safe(track.title)} [${hash.take(16)}].$extension"
@@ -146,6 +146,7 @@ internal class LibraryProtection(private val context: Context) {
         val file = requireNotNull(directory.createFile("application/octet-stream", filename)) { "Cannot create metadata export" }
         try {
             requireNotNull(resolver.openOutputStream(file.uri, "w")).bufferedWriter(Charsets.UTF_8).use { it.write(value) }
+            if (file.name != filename) check(file.renameTo(filename) && file.name == filename) { "Provider cannot preserve sidecar filename" }
         } catch (error: Exception) {
             runCatching { file.delete() }
             throw error
