@@ -12,14 +12,10 @@ internal object ReplayGain {
         "(?im)replaygain_(?:track|album)_gain\\s*[:=]\\s*([+-]?[0-9]+(?:\\.[0-9]+)?)\\s*dB",
     )
 
-    fun multiplier(path: String?): Float {
-        if (path.isNullOrBlank()) return 1f
-        val file = File(path)
-        if (!file.isFile || file.length() == 0L) return 1f
+    fun multiplier(context: android.content.Context, uri: android.net.Uri): Float {
         return runCatching {
-            val size = file.length().coerceAtMost(2L * 1024L * 1024L).toInt()
-            val bytes = ByteArray(size)
-            FileInputStream(file).use { input ->
+            val bytes = ByteArray(2 * 1024 * 1024)
+            requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
                 var offset = 0
                 while (offset < bytes.size) {
                     val read = input.read(bytes, offset, bytes.size - offset)
