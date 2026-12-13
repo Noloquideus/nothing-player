@@ -147,7 +147,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE audio_dna ADD COLUMN structureJson TEXT")
             }
         }
-        private val MIGRATION_15_16 = object : Migration(15, 16) {
+        internal val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE audio_dna ADD COLUMN samplePeakDbfs REAL")
                 db.execSQL("ALTER TABLE audio_dna ADD COLUMN spectralBandsJson TEXT")

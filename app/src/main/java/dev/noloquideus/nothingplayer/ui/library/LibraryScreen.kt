@@ -102,6 +102,31 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     var dragOffset by remember { mutableStateOf(0f) }
     var selectedTab by remember { mutableStateOf("TRACKS") }
     var searchOpen by remember { mutableStateOf(false) }
+    var protectionOpen by remember { mutableStateOf(false) }
+    val protectionBusy by viewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
+    val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) viewModel.exportLibrary(uri)
+    }
+    val recoverFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) viewModel.recoverMusicFolder(uri)
+    }
+    if (protectionOpen) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { protectionOpen = false },
+            title = { Text("LIBRARY PROTECTION") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("New downloads have a second copy in Music/Nothing Player or your chosen folder. Existing audio is never moved or deleted by backup or recovery.")
+                    viewModel.musicBackupWarning()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; exportFolder.launch(null) }, enabled = !protectionBusy) { Text("EXPORT LIBRARY / CHOOSE FOLDER") }
+                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; recoverFolder.launch(null) }, enabled = !protectionBusy) { Text("RECOVER FROM MUSIC FOLDER") }
+                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; viewModel.recoverManagedMusic() }, enabled = !protectionBusy) { Text("RECOVER UNLINKED LOCAL FILES") }
+                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; viewModel.useDefaultMusicFolder() }, enabled = !protectionBusy) { Text("USE DEFAULT MUSIC FOLDER") }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { protectionOpen = false }) { Text("CLOSE") } },
+        )
+    }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
@@ -126,6 +151,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     Text("ONLINE", modifier = Modifier.clickable(onClick = onOpenRemote).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     Text("LISTENING", modifier = Modifier.clickable(onClick = onOpenWrapped).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
+            }
+            androidx.compose.material3.TextButton(onClick = { protectionOpen = true }, enabled = !protectionBusy) {
+                Text(if (protectionBusy) "LIBRARY BACKUP / RECOVERY…" else "BACKUP / RECOVER LIBRARY")
             }
             if (searchOpen) {
                 OutlinedTextField(
@@ -397,7 +425,7 @@ private fun TrackRow(
                     DropdownMenuItem(text = { Text("Play next", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onPlayNext() })
                     DropdownMenuItem(text = { Text("Add to queue", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onAddToQueue() })
                     DropdownMenuItem(
-                        text = { Text("Remove", style = MaterialTheme.typography.bodyMedium) },
+                        text = { Text("Remove from library (keep file)", style = MaterialTheme.typography.bodyMedium) },
                         leadingIcon = { Icon(Icons.Default.Delete, null) },
                         onClick = { menuOpen = false; onRemove() },
                     )

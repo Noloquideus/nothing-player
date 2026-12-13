@@ -140,7 +140,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             matches = lyricsMatches,
             loading = lyricsLoading,
             error = lyricsError,
-            onSearch = { kind, source -> viewModel.searchLyrics(track, kind, source) },
+            onSearch = { kind, source, title, artist -> viewModel.searchLyrics(track, kind, source, title, artist) },
             onApply = { kind, match -> viewModel.applyLyricsMatch(track, kind, match); showLyricsSearch = false },
             onDismiss = { viewModel.clearLyricsMatches(); showLyricsSearch = false },
         )

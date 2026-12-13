@@ -31,8 +31,8 @@ android {
         applicationId = "dev.noloquideus.nothingplayer"
         minSdk = 33
         targetSdk = 36
-        versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 9
-        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.9.0"
+        versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 10
+        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.10.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -79,6 +79,7 @@ android {
         jniLibs.useLegacyPackaging = true
     }
 
+    sourceSets["androidTest"].assets.srcDir("schemas")
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/third-party-assets").get().asFile)
 }
 
