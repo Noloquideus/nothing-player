@@ -94,6 +94,20 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 22.dp, vertical = if (panel == PlayerPanel.LYRICS) 8.dp else 18.dp)) {
             PlayerHeader(if (panel == PlayerPanel.MAIN) "NOW PLAYING" else panelTitle(panel), { if (panel == PlayerPanel.MAIN || openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }, track?.let { { onOpenAudioDna(it.uri) } })
+            playback.playbackError?.let { error ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(
+                        "Playback error: $error. The track was retried once; it will be skipped only if retry fails.",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             Spacer(Modifier.height(if (panel == PlayerPanel.LYRICS) 4.dp else 12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, Modifier.weight(1f))
@@ -102,7 +116,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }
-            PlayerDock(track, playback, panel, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::seekTo)
+            PlayerDock(track, playback, panel, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
         }
     }
     if (showLyricsSources) {
@@ -358,8 +372,8 @@ private fun formatBytes(bytes: Long): String = when {
         Text(if (playback.loopStartMs != null && playback.loopEndMs != null) "Loop ${formatDuration(playback.loopStartMs)} → ${formatDuration(playback.loopEndMs)}" else "Select points A and B while the song is playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Crossfade", style = MaterialTheme.typography.titleMedium)
-                Text("Fade between queued tracks", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Track transition", style = MaterialTheme.typography.titleMedium)
+                Text("Sequential fade (no track overlap)", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(playback.crossfadeEnabled, viewModel::setCrossfadeEnabled, enabled = !playback.crossfadeOverridden)
         }
@@ -381,10 +395,31 @@ private fun formatBytes(bytes: Long): String = when {
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled, enabled = !overridden) }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PARAMETRIC", style = MaterialTheme.typography.labelLarge); Switch(settings.parametric, viewModel::setParametric, enabled = !overridden) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("PREAMP ${settings.preampDb.toInt()} dB", style = MaterialTheme.typography.labelLarge)
+                Slider(settings.preampDb, viewModel::setPreamp, valueRange = -12f..0f, enabled = !overridden)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("LIMITER", style = MaterialTheme.typography.labelSmall)
+                Switch(settings.limiterEnabled, viewModel::setLimiterEnabled, enabled = !overridden)
+            }
+        }
         EqualizerPreset.entries.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { row.forEach { preset -> FilterChip(settings.preset == preset, { viewModel.setPreset(preset) }, label = { Text(preset.name) }, enabled = !overridden) } } }
-        settings.gains.forEachIndexed { index, gain -> Column { Text(listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")[index]); Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f, enabled = !overridden) } }
+        settings.gains.forEachIndexed { index, gain ->
+            Column {
+                Text("${settings.frequenciesHz.getOrElse(index) { 0f }.toInt()} Hz · ${gainToDb(gain)} dB")
+                Slider(gain, { viewModel.setGain(index, it) }, valueRange = -1f..1f, enabled = !overridden)
+                if (settings.parametric) {
+                    Text("Q ${"%.1f".format(settings.q.getOrElse(index) { 1f })}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Slider(settings.q.getOrElse(index) { 1f }, { viewModel.setQ(index, it) }, valueRange = 0.1f..10f, enabled = !overridden)
+                }
+            }
+        }
     }
 }
+
+private fun gainToDb(value: Float): Int = (value * 12f).toInt()
 
 @Composable private fun GlyphContent(frame: GlyphFrame, settings: GlyphSettings, status: GlyphStatus, viewModel: GlyphViewModel, track: Track?, onEditTrack: (Track) -> Unit, modifier: Modifier) {
     val overridden = track?.glyphMode != null || track?.glyphCustomPresetId != null || track?.glyphIntensity != null
@@ -404,7 +439,7 @@ private fun formatBytes(bytes: Long): String = when {
 }
 
 @Composable
-private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPanel, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, seek: (Long) -> Unit) {
+private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPanel, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
             DockButton("LYRICS", selected == PlayerPanel.LYRICS, lyrics, Modifier.weight(1f))
@@ -420,7 +455,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                 Text(formatDuration(state.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                IconButton(onClick = { }, enabled = track != null) { Icon(Icons.Default.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = shuffle, enabled = track != null) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (state.shuffleEnabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = previous, enabled = track != null) { Icon(Icons.Default.SkipPrevious, "Previous") }
                 IconButton(onClick = toggle, enabled = track != null, modifier = Modifier.size(58.dp).background(MaterialTheme.colorScheme.onBackground, CircleShape)) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = MaterialTheme.colorScheme.background) }
                 IconButton(onClick = next, enabled = track != null) { Icon(Icons.Default.SkipNext, "Next") }

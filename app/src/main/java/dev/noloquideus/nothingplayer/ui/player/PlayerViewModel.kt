@@ -202,6 +202,7 @@ class PlayerViewModel(
     fun previous() = playback.previous()
     fun next() = playback.next()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
+    fun toggleShuffle() = playback.toggleShuffle()
     fun fetchLyricsIfMissing(track: Track?) {
         if (track == null) return
         if (track.lyrics.isNotBlank() && track.lyricsLrc.isNotBlank()) {
