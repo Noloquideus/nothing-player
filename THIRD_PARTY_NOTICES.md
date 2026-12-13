@@ -21,6 +21,13 @@ The module communicates with Shazam's remote matching service using an unofficia
 - Built as a separate shared library that can be replaced and relinked with the source and build scripts in this repository.
 - The bundled KissFFT dependency uses BSD-3-Clause; its license is packaged as `assets/KISSFFT-BSD-3-Clause.txt`.
 
+## libebur128 1.2.6
+
+- Upstream: <https://github.com/jiixyj/libebur128/tree/v1.2.6>
+- Pinned source commit: `67b33abe1558160ed76ada1322329b0e9e058b02`
+- Role: local EBU R 128 / ITU-R BS.1770 integrated loudness, true peak, and loudness range measurement for Audio DNA.
+- License: Expat/MIT. The original source and `COPYING` are in `app/src/main/cpp/vendor/libebur128`; the license is included in the APK as `assets/LIBEBUR128-MIT.txt`. The bundled queue header notice is included as `assets/LIBEBUR128-QUEUE.txt`.
+
 ## LAME 4.0
 
 - Project: LAME Ain't an MP3 Encoder

@@ -55,6 +55,8 @@ enum class RecognitionSource(val label: String) {
     ACOUSTID("AcoustID · Chromaprint"),
 }
 
+enum class RecognitionProcessingStage { FINGERPRINTING, MATCHING, AGGREGATING }
+
 data class RecognitionMatch(
     val title: String,
     val artist: String,
@@ -163,7 +165,11 @@ class RecognitionRepository(private val context: Context) {
         } finally { source.delete() }
     }
 
-    suspend fun recognize(sample: AudioSample, sources: List<RecognitionSource>): Pair<List<RecognitionMatch>, List<String>> =
+    suspend fun recognize(
+        sample: AudioSample,
+        sources: List<RecognitionSource>,
+        onStage: (RecognitionProcessingStage) -> Unit = {},
+    ): Pair<List<RecognitionMatch>, List<String>> =
         withContext(Dispatchers.IO) {
             val local = sample.audioHash?.let { hash ->
                 val database = AppDatabase.get(context)
@@ -179,11 +185,13 @@ class RecognitionRepository(private val context: Context) {
             val results = sources.distinct().filter { it != RecognitionSource.LOCAL }.flatMap { source ->
                 currentCoroutineContext().ensureActive()
                 try {
+                    onStage(if (source == RecognitionSource.SHAZAM || source == RecognitionSource.ACOUSTID)
+                        RecognitionProcessingStage.FINGERPRINTING else RecognitionProcessingStage.MATCHING)
                     when (source) {
-                        RecognitionSource.SHAZAM -> shazam(sample)
+                        RecognitionSource.SHAZAM -> shazam(sample, onStage)
                         RecognitionSource.AUDD -> audd(sample)
                         RecognitionSource.ACRCLOUD -> acrcloud(sample)
-                        RecognitionSource.ACOUSTID -> acoustid(sample)
+                        RecognitionSource.ACOUSTID -> acoustid(sample, onStage)
                         RecognitionSource.LOCAL -> emptyList()
                     }
                 } catch (cancel: CancellationException) {
@@ -193,10 +201,11 @@ class RecognitionRepository(private val context: Context) {
                     emptyList()
                 }
             }
+            onStage(RecognitionProcessingStage.AGGREGATING)
             (listOfNotNull(local) + results).distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}|${it.source.name}" } to errors
         }
 
-    private suspend fun shazam(sample: AudioSample): List<RecognitionMatch> {
+    private suspend fun shazam(sample: AudioSample, onStage: (RecognitionProcessingStage) -> Unit): List<RecognitionMatch> {
         val length = minOf(sample.pcm.size, 16_000 * 12)
         require(length >= 16_000 * 3) { "At least 3 seconds of audio are required" }
         val offset = ((sample.pcm.size - length) / 2).coerceAtLeast(0)
@@ -222,6 +231,7 @@ class RecognitionRepository(private val context: Context) {
             .header("Content-Language", "en_US")
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
+        onStage(RecognitionProcessingStage.MATCHING)
         val root = json.parseToJsonElement(execute(request)).jsonObject
         val track = root["track"]?.takeUnless { it.toString() == "null" }?.jsonObject ?: return emptyList()
         val title = track.string("title")
@@ -286,7 +296,7 @@ class RecognitionRepository(private val context: Context) {
         }
     }
 
-    private suspend fun acoustid(sample: AudioSample): List<RecognitionMatch> {
+    private suspend fun acoustid(sample: AudioSample, onStage: (RecognitionProcessingStage) -> Unit): List<RecognitionMatch> {
         val key = keys.get(ApiKeyStore.Provider.ACOUST_ID) ?: error("Add AcoustID application key")
         val fingerprint = NativeChromaprint.fingerprint(sample.pcm, 16_000)
             ?.takeIf(String::isNotBlank) ?: error("Chromaprint could not process audio")
@@ -297,6 +307,7 @@ class RecognitionRepository(private val context: Context) {
             .header("User-Agent", AGENT)
             .apply { keys.get(ApiKeyStore.Provider.ACOUST_ID_USER)?.let { header("Acoustid-User-Key", it) } }
             .post(form).build()
+        onStage(RecognitionProcessingStage.MATCHING)
         val root = json.parseToJsonElement(execute(request)).jsonObject
         if (root.string("status") != "ok") error(root["error"]?.jsonObject?.string("message") ?: "AcoustID lookup failed")
         return root["results"]?.jsonArray.orEmpty().flatMap { item ->

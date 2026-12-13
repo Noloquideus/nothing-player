@@ -71,6 +71,9 @@ jobs:
           echo "ANDROID_SIGNING_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ANDROID_SIGNING_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Verify unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: Build signed release APK
         shell: bash
         env:
@@ -98,4 +101,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: release/*.apk

@@ -8,7 +8,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 // Bump whenever extraction or feature math changes so older profiles are not shown as current.
-const val AUDIO_DNA_ALGORITHM_VERSION = 3
+const val AUDIO_DNA_ALGORITHM_VERSION = 4
 
 @Entity(tableName = "audio_dna")
 data class AudioDnaEntity(
@@ -43,6 +43,15 @@ data class AudioDnaEntity(
     val bassMid: Int = 0,
     val bassHigh: Int = 0,
     val structureJson: String? = null,
+    val samplePeakDbfs: Float? = null,
+    val spectralBandsJson: String? = null,
+    val beatTimesJson: String? = null,
+    val sampleRateHz: Int? = null,
+    val channelCount: Int? = null,
+    val analyzedDurationMs: Long? = null,
+    val integratedLufsMeasured: Float? = null,
+    val truePeakDbtpMeasured: Float? = null,
+    val loudnessRangeLuMeasured: Float? = null,
 ) {
     fun waveformBars(): List<Int> = waveform.split(',').mapNotNull(String::toIntOrNull)
 }

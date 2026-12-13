@@ -30,4 +30,4 @@ jobs:
           ./scripts/download-glyph-sdk.ps1
           ./scripts/download-lame.ps1
       - name: Verify debug build
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
