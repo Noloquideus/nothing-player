@@ -224,6 +224,42 @@ class LibraryViewModel(
         }
     }
 
+    private val _libraryProtectionBusy = MutableStateFlow(false)
+    val libraryProtectionBusy = _libraryProtectionBusy.asStateFlow()
+
+    private fun libraryOperation(operation: suspend () -> String) {
+        if (_libraryProtectionBusy.value) return
+        _libraryProtectionBusy.value = true
+        scope.launch {
+            try { _message.value = operation() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { _message.value = error.message ?: "Library operation failed" }
+            finally { _libraryProtectionBusy.value = false }
+        }
+    }
+
+    fun exportLibrary(uri: Uri) = libraryOperation {
+        val result = repository.exportLibrary(uri)
+        "Exported ${result.imported} audio files; ${result.errors.size} failed. Future downloads use the selected folder."
+    }
+
+    fun recoverManagedMusic() = libraryOperation {
+        val result = repository.recoverManagedMusic()
+        "Recovered ${result.imported} local tracks; ${result.errors.size} failed"
+    }
+
+    fun recoverMusicFolder(uri: Uri) = libraryOperation {
+        val result = repository.recoverMusicFolder(uri)
+        "Recovered ${result.imported} tracks; ${result.errors.size} failed"
+    }
+
+    fun useDefaultMusicFolder() = libraryOperation {
+        repository.useDefaultMusicBackupFolder()
+        "New downloads will be copied to Music/Nothing Player"
+    }
+
+    fun musicBackupWarning(): String? = repository.musicBackupWarning()
+
     fun import(uris: List<Uri>) {
         scope.launch {
             val result = repository.importUris(uris)
@@ -240,7 +276,7 @@ class LibraryViewModel(
     fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = "Added to queue" }
     fun remove(track: Track) {
         playback.removeMediaItem(track.uri)
-        scope.launch { repository.remove(track.uri) }
+        scope.launch { repository.remove(track.uri); _message.value = "Removed from library; audio kept" }
     }
     fun attachAudio(track: Track, uri: Uri) {
         scope.launch {
@@ -294,7 +330,7 @@ class LibraryViewModel(
             val deleted = runCatching { repository.deleteAudioVariant(track.uri, variantId) }
                 .onFailure { _message.value = it.message ?: "Could not delete audio file" }
                 .getOrDefault(false)
-            if (deleted) _message.value = "Audio file deleted"
+            if (deleted) _message.value = "Audio version removed; file kept for recovery"
         }
     }
     fun chooseOnlineAudio(sources: Set<MusicSource>, query: String) {
