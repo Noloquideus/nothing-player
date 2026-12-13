@@ -161,6 +161,9 @@ class PlaybackService : MediaLibraryService() {
         val isPlaying = _isPlaying.asStateFlow()
         private val _equalizerSettings = MutableStateFlow(EqualizerSettings())
         private var serviceInstance: PlaybackService? = null
+        fun setPauseAtEndOfMediaItems(value: Boolean) {
+            serviceInstance?.player?.pauseAtEndOfMediaItems = value
+        }
         fun applyEqualizer(settings: EqualizerSettings) {
             _equalizerSettings.value = settings
             serviceInstance?.equalizer?.apply(settings)

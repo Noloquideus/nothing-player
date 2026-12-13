@@ -5,9 +5,10 @@
 - Media3/ExoPlayer remains the playback engine.
 - `pauseAtEndOfMediaItems = false` and skip-silence disabled preserve gapless
   transitions where the source format permits them.
-- The setting formerly called crossfade is explicitly a **sequential fade**:
-  the current player fades out and the next item fades in. It is not presented
-  as overlapping two audio streams.
+- Crossfade uses a second ExoPlayer. The next item is prepared at zero volume
+  before the current item ends, both players are ramped in opposite directions,
+  and the MediaSession player takes over at the secondary player's current
+  position. This is a true overlapping crossfade.
 - ReplayGain track/album comments are read from local files when available and
   attenuated to unity to avoid positive-gain clipping.
 - Parametric mode exposes frequency, gain, Q, preamp and limiter settings. The
@@ -39,5 +40,4 @@ On the connected phone, verify this sequence with two local tracks:
 
 The service now exposes a Media3 `MediaLibraryService` root and the current
 queue for Android Auto/browser clients. Head-unit behavior still needs a
-physical Android Auto validation run. True two-player overlap remains outside
-this single-player engine and is intentionally not called crossfade.
+physical Android Auto validation run.
