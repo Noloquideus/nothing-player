@@ -122,7 +122,9 @@ class NothingPlayerApplication : Application() {
                     trackRepository.recordPlayedMillis(oldId, pendingMs, pendingDay)
                     pendingMs = 0L
                 }
-                if (id != null && state.isPlaying && (id != previousId || !previousPlaying)) trackRepository.recordPlayStart(id, today)
+                // A resume is not a new listening session. Count starts only when
+                // playback moves to another track (or the first track is started).
+                if (id != null && state.isPlaying && id != previousId) trackRepository.recordPlayStart(id, today)
                 if (id != null && id == previousId && previousPlaying && state.isPlaying) {
                     val delta = state.positionMs - previousPosition
                     if (delta in 1..5_000) pendingMs += delta
