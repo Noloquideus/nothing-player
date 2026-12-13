@@ -166,7 +166,7 @@ fun AudioDnaScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("BPM, key, mood and traits are estimates from the local audio signal. Loudness is RMS dBFS, not LUFS.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text("BPM, key, mood and traits are estimates. Loudness and peak values are offline approximations, not certified EBU R128 measurements.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
         }
     }
@@ -180,8 +180,8 @@ fun AudioDnaScreen(
                 DnaMetric("KEY EST.", "${profile.musicalKey} (${(profile.keyConfidence * 100).roundToInt()}%)")
                 DnaMetric("ENERGY", "${profile.energyNormalized}%")
                 DnaMetric("BASS", "${profile.bass}%")
-                DnaMetric("LUFS-I", String.format(Locale.US, "%.1f LUFS", profile.loudnessLufs))
-                DnaMetric("TRUE PEAK", String.format(Locale.US, "%.1f dBTP", profile.truePeakDbtp))
+                DnaMetric("LUFS-I approx", String.format(Locale.US, "%.1f LUFS", profile.loudnessLufs))
+                DnaMetric("PEAK approx", String.format(Locale.US, "%.1f dBTP", profile.truePeakDbtp))
                 DnaMetric("DYNAMICS", String.format(Locale.US, "%.1f dB / %.1f LU", profile.crestFactorDb, profile.loudnessRangeLu))
                 DnaMetric("MOOD", profile.mood)
             }
