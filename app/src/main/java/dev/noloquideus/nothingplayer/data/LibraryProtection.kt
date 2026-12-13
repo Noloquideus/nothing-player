@@ -14,7 +14,7 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 
-/** Non-destructive second copy. Never replace or delete an existing user file. */
+/** Public music and lyric storage plus explicit exports. Never overwrite user files. */
 internal class LibraryProtection(private val context: Context) {
     private val resolver = context.contentResolver
     private val preferences = context.getSharedPreferences("library_protection", Context.MODE_PRIVATE)
@@ -22,10 +22,7 @@ internal class LibraryProtection(private val context: Context) {
     fun chooseFolder(uri: Uri) {
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         require(DocumentFile.fromTreeUri(context, uri)?.canWrite() == true) { "Folder is not writable" }
-        preferences.edit().putString("folder", uri.toString()).apply()
     }
-
-    fun useDefaultFolder() { preferences.edit().remove("folder").apply() }
 
     fun grantRead(uri: Uri) {
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -85,12 +82,14 @@ internal class LibraryProtection(private val context: Context) {
         try {
             if (track.lyrics.isBlank() && track.lyricsLrc.isBlank()) return
             val location = audioLocationUri(track.uri, track.localFilePath)
-            val sharedName = if (location.scheme == "content" && location.authority == "media") {
+            val sharedName = if (location.scheme == "content") {
                 resolver.query(location, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             } else null
-            val base = sharedName?.substringBeforeLast('.') ?: stem(track.title, track.artist,
-                track.audioHash ?: digest(track.uri.toByteArray(Charsets.UTF_8)))
+            val audioHash = track.audioHash ?: digest(track.uri.toByteArray(Charsets.UTF_8))
+            val sourceStem = sharedName?.substringBeforeLast('.')
+            val base = sourceStem?.takeIf { it.endsWith("[${audioHash.take(16)}]") && it.length <= 120 }
+                ?: stem(track.title, track.artist, audioHash)
             fun save(text: String, ext: String) {
                 if (text.isBlank()) return
                 val bytes = text.toByteArray(Charsets.UTF_8)
@@ -171,6 +170,7 @@ internal class LibraryProtection(private val context: Context) {
         }
         val stem = filename.substringBeforeLast('.')
         if (track.lyricsLrc.isNotBlank()) writeNew(directory, "$stem.lrc", track.lyricsLrc)
+        if (track.lyrics.isNotBlank()) writeNew(directory, "$stem.txt", track.lyrics)
         val json = JSONObject().put("schema", 1).put("sha256", digest)
             .put("title", track.title).put("artist", track.artist)
             .put("lyrics", track.lyrics).put("lrc", track.lyricsLrc)
