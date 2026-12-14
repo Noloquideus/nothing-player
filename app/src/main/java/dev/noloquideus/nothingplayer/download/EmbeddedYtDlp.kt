@@ -36,6 +36,13 @@ object EmbeddedYtDlp {
             try {
                 YoutubeDL.getInstance().init(context.applicationContext)
                 FFmpeg.getInstance().init(context.applicationContext)
+                // The wrapper ships a pinned yt-dlp snapshot. YouTube rejects
+                // stale snapshots after 90 days, so refresh it once per app
+                // process before the first metadata/download request.
+                YoutubeDL.getInstance().updateYoutubeDL(
+                    context.applicationContext,
+                    YoutubeDL.UpdateChannel.STABLE,
+                )
                 initialized = true
             } catch (error: Throwable) { initializationError = error }
         }
