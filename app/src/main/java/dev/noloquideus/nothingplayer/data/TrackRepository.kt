@@ -46,6 +46,7 @@ class TrackRepository(
     private val artistRepository = dependencies.artists
     private val lyricsRepository = dependencies.lyrics
     private val protection = LibraryProtection(context)
+    private val bundles = TrackBundleManager(context)
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     fun pagedTracks(query: String, artistId: Long?, artistName: String): Flow<PagingData<Track>> =
         Pager(
@@ -237,12 +238,14 @@ class TrackRepository(
                     } else {
                         val existing = dao.getByUri(uri.toString())
                         if (existing == null) {
+                            val extension = DocumentFile.fromSingleUri(context, uri)?.name?.substringAfterLast('.', "mp3") ?: "mp3"
+                            val managedAudio = bundles.create(uri, extension, artwork, foundLyrics.first, foundLyrics.second)
                             dao.upsert(TrackEntity(
                                 uri = uri.toString(), title = metadata.title, artist = metadata.artist,
                                 durationMs = metadata.durationMs, artwork = artwork, lyrics = foundLyrics.first,
                                 lyricsLrc = foundLyrics.second, isAvailable = true,
                                 importedAt = System.currentTimeMillis() + index, sortOrder = System.currentTimeMillis() + index,
-                                artistId = artistId, audioHash = hash,
+                                artistId = artistId, audioHash = hash, localFilePath = managedAudio,
                             ))
                             linkArtists(uri.toString(), metadata.artist)
                         } else {
@@ -287,12 +290,18 @@ class TrackRepository(
     }
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
-        dao.getByUri(uri) ?: return@withContext
+        val row = dao.getByUri(uri) ?: return@withContext
+        val variants = variantDao.getForTrack(uri)
         database.withTransaction {
             dao.deleteByUri(uri)
             database.audioDnaDao().delete(uri)
         }
-        // Removing a library entry never deletes its original audio or public backup.
+        bundles.delete(row.localFilePath)
+        variants.forEach { bundles.delete(it.localFilePath) }
+        protection.deleteManagedLocation(row.uri)
+        protection.deleteManagedLocation(row.localFilePath)
+        variants.forEach { protection.deleteManagedLocation(it.localFilePath) }
+        // User-selected content URIs remain untouched; managed bundle files are gone.
         if (uri.startsWith("content:")) {
             runCatching {
                 context.contentResolver.releasePersistableUriPermission(
@@ -451,7 +460,10 @@ class TrackRepository(
     }
 
     private suspend fun persistLyrics(uri: String) {
-        dao.getByUri(uri)?.let { protection.saveLyrics(it) }
+        dao.getByUri(uri)?.let { row ->
+            if (bundles.isManaged(row.localFilePath)) bundles.sync(row.localFilePath, row.artwork, row.lyrics, row.lyricsLrc)
+            else protection.saveLyrics(row)
+        }
     }
 
     suspend fun updateArtist(uri: String, artist: String) = withContext(Dispatchers.IO) {
@@ -635,6 +647,14 @@ class TrackRepository(
                         .maxByOrNull { it.lastModified() }
                     val lrc = latest("lrc")?.let { protection.readLocalLrc(it.uri) }
                     val plain = latest("txt")?.let { protection.readLocalText(it.uri) }
+                    val sidecarArtwork = findArtwork(children.filter { it.isFile }, stem)
+                    val resolvedArtwork = sidecarArtwork ?: metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
+                    val resolvedLyrics = if (plain?.isNotBlank() == true || lrc != null) {
+                        (plain.orEmpty().ifBlank { lrc?.first.orEmpty() }) to lrc?.second.orEmpty()
+                    } else {
+                        runCatching { lookupLyrics(metadata.artist, metadata.title, metadata.durationMs) }.getOrDefault("" to "")
+                    }
+                    val managedAudio = bundles.create(file.uri, name.substringAfterLast('.', "mp3"), resolvedArtwork, resolvedLyrics.first, resolvedLyrics.second)
                     val added = database.withTransaction {
                         if (dao.getByUri(file.uri.toString()) != null || dao.findByAudioHash(hash) != null ||
                             variantDao.findByAudioHash(hash) != null) return@withTransaction false
@@ -643,15 +663,19 @@ class TrackRepository(
                             uri = file.uri.toString(),
                             title = metadata.title.takeUnless { it == "Unknown track" }.orEmpty().ifBlank { stem },
                             artist = metadata.artist, durationMs = metadata.durationMs,
-                            artwork = metadata.artwork, isAvailable = true, importedAt = now,
+                            artwork = resolvedArtwork ?: metadata.artwork, isAvailable = true, importedAt = now,
                             sortOrder = now, artistId = ensureArtistIds(metadata.artist).firstOrNull(),
-                            audioHash = hash, lyrics = plain?.takeIf { it.isNotBlank() } ?: lrc?.first.orEmpty(), lyricsLrc = lrc?.second.orEmpty(),
+                            audioHash = hash, localFilePath = managedAudio,
+                            lyrics = resolvedLyrics.first, lyricsLrc = resolvedLyrics.second,
                         )
                         dao.upsert(row)
                         linkArtists(row.uri, row.artist)
                         true
                     }
-                    if (added) { imported++; persistLyrics(file.uri.toString()) } else skipped++
+                    if (added) { imported++; persistLyrics(file.uri.toString()) } else {
+                        bundles.delete(managedAudio)
+                        skipped++
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -661,6 +685,17 @@ class TrackRepository(
             onProgress(index + 1, files.size)
         }
         FolderImportResult(imported, skipped, errors)
+    }
+
+    private fun findArtwork(sidecars: List<DocumentFile>, stem: String): ByteArray? {
+        val image = sidecars
+            .filter { it.name.orEmpty().substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp") }
+            .sortedByDescending { file ->
+                val name = file.name.orEmpty().substringBeforeLast('.').lowercase()
+                if (name == stem.lowercase() || name == "cover" || name == "folder") 2 else 1
+            }
+            .firstOrNull()
+        return image?.let { bundles.readBytes(it.uri)?.let(artworkRepository::normalize) }
     }
 
     private fun readMetadata(uri: Uri): ImportedMetadata = metadataRepository.read(uri)

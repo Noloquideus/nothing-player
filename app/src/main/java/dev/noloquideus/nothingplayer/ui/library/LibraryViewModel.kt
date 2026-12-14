@@ -279,7 +279,7 @@ class LibraryViewModel(
     fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = "Added to queue" }
     fun remove(track: Track) {
         playback.removeMediaItem(track.uri)
-        scope.launch { repository.remove(track.uri); _message.value = "Removed from library; audio kept" }
+        scope.launch { repository.remove(track.uri); _message.value = "Track and managed files removed" }
     }
     fun attachAudio(track: Track, uri: Uri) {
         scope.launch {

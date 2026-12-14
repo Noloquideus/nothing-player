@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
@@ -14,6 +15,11 @@ import dev.noloquideus.nothingplayer.performance.PerformanceMonitor
 class MainActivity : ComponentActivity() {
     private val app get() = application as NothingPlayerApplication
     private lateinit var performanceMonitor: PerformanceMonitor
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        app.glyphCoordinator.setAudioPermissionGranted(granted)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,9 +48,9 @@ class MainActivity : ComponentActivity() {
         app.activityVisible = true
         app.playback.connect()
         app.refreshLibrary()
-        app.glyphCoordinator.setAudioPermissionGranted(
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-        )
+        val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        app.glyphCoordinator.setAudioPermissionGranted(audioGranted)
+        if (!audioGranted) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         app.glyphCoordinator.setAppVisible(true)
     }
 

@@ -75,6 +75,21 @@ internal class LibraryProtection(private val context: Context) {
         return publish(filename, mime(suffix), digest) { source(audio) }
     }
 
+    /** Deletes only files that this app published to its own Downloads/Nothing Player collection. */
+    fun deleteManagedLocation(value: String?) {
+        val uri = value?.takeIf { it.startsWith("content:") }?.let(Uri::parse) ?: return
+        runCatching {
+            val owned = resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.RELATIVE_PATH),
+                null,
+                null,
+                null,
+            )?.use { cursor -> cursor.moveToFirst() && cursor.getString(0) == publicPath } == true
+            if (owned) resolver.delete(uri, null, null)
+        }
+    }
+
     /** Export current lyrics independently of Room. Never overwrite user files:
      * changed text gets a new revision, while identical bytes reuse the existing file.
      */

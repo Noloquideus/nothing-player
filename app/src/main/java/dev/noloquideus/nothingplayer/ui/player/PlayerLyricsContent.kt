@@ -129,19 +129,22 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
             }
             LyricsSection.DISPLAY -> {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (lrcLines.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(true to "Synced", false to "Plain").forEach { (isSynced, label) ->
-                                Text(
-                                    label,
-                                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                                        .background(if (synced == isSynced) NothingRed else NothingSurfaceHigh)
-                                        .clickable { onSyncedChange(isSynced) }
-                                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                )
-                            }
+                    // This is a format selector, not an availability indicator:
+                    // keep it visible even when a track has no LRC yet, so the
+                    // user can always return from generated/search views to the
+                    // plain-text view. When LRC is missing, the synced view falls
+                    // back to the available plain text below.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(true to "LRC / SYNCED", false to "PLAIN TEXT").forEach { (isSynced, label) ->
+                            Text(
+                                label,
+                                modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                    .background(if (synced == isSynced) NothingRed else NothingSurfaceHigh)
+                                    .clickable { onSyncedChange(isSynced) }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
                         }
                     }
                     TextButton(onClick = onFindOnline, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
