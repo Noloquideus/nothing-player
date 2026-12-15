@@ -2,6 +2,12 @@
 
 All notable changes to Nothing Player are documented here.
 
+## [0.10.16] - 2026-12-16
+
+- Fixed widget overlays for Nothing Launcher `RemoteViews` inflation.
+- Made the compact music widget a full-cover tap target with visible play/pause feedback.
+- Kept the debug application installable alongside production as `dev.noloquideus.nothingplayer.debug`.
+
 ## [0.10.14] - 2026-12-16
 
 - Rebuilt the synchronized `main` branch as a fresh signed release APK.
