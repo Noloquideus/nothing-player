@@ -4,10 +4,16 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.DynamicsProcessing
 
 class EqualizerController {
+    private var parametricProcessor: ParametricEqAudioProcessor? = null
     private var equalizer: Equalizer? = null
     private var dynamics: DynamicsProcessing? = null
     private var sessionId = 0
     private var current = EqualizerSettings()
+
+    @Synchronized fun setParametricProcessor(processor: ParametricEqAudioProcessor) {
+        parametricProcessor = processor
+        processor.setSettings(current)
+    }
 
     @Synchronized fun attach(audioSessionId: Int, settings: EqualizerSettings) {
         if (audioSessionId <= 0) return
@@ -22,6 +28,7 @@ class EqualizerController {
 
     @Synchronized fun apply(settings: EqualizerSettings) {
         current = settings
+        parametricProcessor?.setSettings(settings)
         runCatching {
             if (settings.parametric) {
                 equalizer?.enabled = false
@@ -55,12 +62,13 @@ class EqualizerController {
         for (channel in 0 until dp.channelCount) {
             settings.gains.take(frequencies.size).forEachIndexed { index, gain ->
                 val band = dp.getPostEqBandByChannelIndex(channel, index)
-                band.setEnabled(settings.enabled)
+                // Q is applied by ParametricEqAudioProcessor. Keep the
+                // platform post-EQ disabled here to avoid applying the same
+                // gains twice; DynamicsProcessing is retained only for its
+                // optional limiter stage.
+                band.setEnabled(false)
                 band.setCutoffFrequency(frequencies[index])
-                // Android's DynamicsProcessing EqBand exposes cutoff/gain but
-                // not Q on all API 33+ devices; the Q value is retained in the
-                // settings and used by custom backends when available.
-                band.setGain(gain * 12f + settings.preampDb)
+                band.setGain(0f)
             }
             val limiter = dp.getLimiterByChannelIndex(channel)
             limiter.setEnabled(settings.limiterEnabled)
@@ -76,6 +84,7 @@ class EqualizerController {
         dynamics?.release()
         equalizer = null
         dynamics = null
+        parametricProcessor?.reset()
         sessionId = 0
     }
 }

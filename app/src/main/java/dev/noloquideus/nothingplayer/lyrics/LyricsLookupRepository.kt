@@ -74,7 +74,8 @@ class LyricsLookupRepository(
         }
         val matches = outcomes.flatMap { it.getOrDefault(emptyList()) }.filter { match ->
             (if (kind == LyricsKind.SYNCED) LrcParser.parse(match.lrc).isNotEmpty() else match.plain.isNotBlank()) &&
-                matchScore(title, artist, match) >= 1
+                matchScore(title, artist, match) >= 1 &&
+                durationMatches(durationMs, match)
         }.sortedWith(compareByDescending<LyricsMatch> { matchScore(title, artist, it) }
             .thenBy { durationDistance(durationMs, it) }
             .thenBy { ordered.indexOf(it.source) })
@@ -93,7 +94,8 @@ class LyricsLookupRepository(
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { emptyList() })
                 .filter { if (kind == LyricsKind.SYNCED) LrcParser.parse(it.lrc).isNotEmpty() else it.plain.isNotBlank() }
-                .maxWithOrNull(compareBy<LyricsMatch> { matchScore(title, artist, it) }.thenByDescending { durationDistance(durationMs, it) })
+                .filter { durationMatches(durationMs, it) }
+                .maxWithOrNull(compareBy<LyricsMatch> { matchScore(title, artist, it) }.thenBy { durationDistance(durationMs, it) })
                 ?.takeIf { matchScore(title, artist, it) >= 2 }
         }
     }
@@ -316,6 +318,13 @@ class LyricsLookupRepository(
     private fun plainFromLrc(value: String) = LrcParser.parse(value).map { it.text.trim() }.filter(String::isNotBlank).joinToString("\n")
     private fun durationDistance(expected: Long, match: LyricsMatch): Long =
         if (expected > 0) match.durationMs?.let { kotlin.math.abs(it - expected) } ?: Long.MAX_VALUE else 0L
+
+    /** Reject a known-duration lyric result from a different cut/version. */
+    private fun durationMatches(expected: Long, match: LyricsMatch): Boolean {
+        if (expected <= 0L || match.durationMs == null || match.durationMs <= 0L) return true
+        val tolerance = maxOf(5_000L, (expected * 0.05f).toLong())
+        return kotlin.math.abs(match.durationMs - expected) <= tolerance
+    }
 
     private fun cleanQuery(value: String): String = value
         .replace(Regex("""(?i)\s*[\[(](official (music )?video|official audio|lyrics?|lyric video|audio|hd|4k)[\])]"""), "")

@@ -34,16 +34,35 @@ class AndroidTrackFileManager(
     override fun read(uri: Uri): ImportedMetadata = readMetadata(uri)
     override fun readMetadata(uri: Uri): ImportedMetadata {
         val fallbackTitle = DocumentFile.fromSingleUri(context, uri)?.name?.substringBeforeLast('.')?.takeIf(String::isNotBlank) ?: "Unknown track"
+        val filenameParts = parseFilename(fallbackTitle)
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
+            val embeddedLyrics = runCatching {
+                context.contentResolver.openInputStream(uri)?.use(EmbeddedLyricsReader::read)
+            }.getOrNull() ?: EmbeddedLyricsReader.Result()
+            val taggedTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+            val taggedArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+            val title = taggedTitle.takeUnless { it.isBlank() || (filenameParts != null && it.startsWith("${filenameParts.first} -", true)) }
+                ?: filenameParts?.second ?: taggedTitle
+            val artist = taggedArtist.takeUnless { it.isBlank() || it.equals("Unknown artist", true) || it.equals("New Rap Music", true) }
+                ?: filenameParts?.first ?: taggedArtist
             ImportedMetadata(
-                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf(String::isNotBlank) ?: fallbackTitle,
-                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf(String::isNotBlank) ?: "Unknown artist",
+                title = title.ifBlank { fallbackTitle },
+                artist = artist.ifBlank { "Unknown artist" },
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                 artwork = retriever.embeddedPicture?.let(artwork::normalize),
+                embeddedLyrics = embeddedLyrics.plain,
+                embeddedLyricsLrc = embeddedLyrics.lrc,
             )
         } finally { retriever.release() }
+    }
+
+    private fun parseFilename(stem: String): Pair<String, String>? {
+        val separator = Regex("\\s+[-–—]\\s+").find(stem) ?: return null
+        val artist = stem.substring(0, separator.range.first).trim()
+        val title = stem.substring(separator.range.last + 1).replace(Regex("\\s*\\[[^]]+]\\s*$"), "").trim()
+        return artist.takeIf(String::isNotBlank)?.let { it to title.takeIf(String::isNotBlank).orEmpty() }
     }
 
     override fun hashUri(uri: Uri): String? = runCatching { context.contentResolver.openInputStream(uri)?.use(::hashStream) }.getOrNull()
@@ -70,4 +89,11 @@ class AndroidTrackFileManager(
     }
 }
 
-data class ImportedMetadata(val title: String, val artist: String, val durationMs: Long, val artwork: ByteArray?)
+data class ImportedMetadata(
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val artwork: ByteArray?,
+    val embeddedLyrics: String = "",
+    val embeddedLyricsLrc: String = "",
+)

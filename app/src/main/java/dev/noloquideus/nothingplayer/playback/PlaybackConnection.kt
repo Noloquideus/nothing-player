@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import dev.noloquideus.nothingplayer.data.audioLocationUri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -27,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,9 +86,16 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     private var playbackError: PlaybackFailure? = null
     private var failedMediaId: String? = null
     private var overlapPlayer: ExoPlayer? = null
+    private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
     private var overlapMediaId: String? = null
     private var overlapJob: Job? = null
     private var suppressTransitionFade = false
+
+    init {
+        scope.launch {
+            runtime.equalizerSettings.collect { overlapParametricEq.setSettings(it) }
+        }
+    }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -454,7 +463,9 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         val remaining = player.duration - player.currentPosition
         if (remaining !in 1..config.durationMs) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext).build().also { created ->
+        val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext)
+            .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapParametricEq))
+            .build().also { created ->
             created.setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 false,
@@ -473,11 +484,21 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         overlapJob = scope.launch {
             var handedOff = false
             try {
+                // Do not fade in a player that is still buffering. This keeps
+                // the overlap continuous instead of fading into silence.
+                val readyDeadline = SystemClock.elapsedRealtime() + 2_000L
+                while (isActive && secondary.playbackState != Player.STATE_READY && SystemClock.elapsedRealtime() < readyDeadline) {
+                    delay(10L)
+                }
+                if (!isActive || secondary.playbackState != Player.STATE_READY) return@launch
                 val fadeStart = (player.duration - config.durationMs).coerceAtLeast(0L)
                 while (isActive && player.currentMediaItem?.mediaId == mediaId && player.currentPosition < player.duration) {
                     val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
-                    player.volume = baseVolume(mediaId) * (1f - progress)
-                    secondary.volume = baseVolume(nextItem.mediaId) * progress
+                    // Equal-power curves preserve perceived loudness for
+                    // uncorrelated tracks: cos fades out, sin fades in.
+                    val angle = progress * (Math.PI.toFloat() / 2f)
+                    player.volume = baseVolume(mediaId) * kotlin.math.cos(angle)
+                    secondary.volume = baseVolume(nextItem.mediaId) * kotlin.math.sin(angle)
                     delay(20L)
                 }
                 if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
@@ -497,6 +518,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
                     secondary.pause()
                     secondary.clearMediaItems()
                     secondary.volume = 0f
+                    overlapMediaId = null
                 }
                 overlapJob = null
             }

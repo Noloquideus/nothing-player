@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.Futures
 import androidx.media3.common.MediaItem
 import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
+import dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
+    private val parametricEq = ParametricEqAudioProcessor()
     private val runtime get() = (application as NothingPlayerApplication).playbackRuntime
     private lateinit var audioManager: AudioManager
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -47,7 +49,10 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
-        player = ExoPlayer.Builder(this).build().also { exoPlayer ->
+        equalizer.setParametricProcessor(parametricEq)
+        player = ExoPlayer.Builder(this)
+            .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq))
+            .build().also { exoPlayer ->
             exoPlayer.pauseAtEndOfMediaItems = false
             exoPlayer.skipSilenceEnabled = false
             exoPlayer.setAudioAttributes(

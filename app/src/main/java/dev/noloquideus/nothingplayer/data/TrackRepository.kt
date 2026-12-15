@@ -531,24 +531,51 @@ class TrackRepository(
         }
         val cleanTitle = title.trim().ifBlank { metadata.title }
         val cleanArtist = artist.trim().ifBlank { metadata.artist }
-        val shared = protection.saveAudio(file, cleanTitle, cleanArtist).toString()
-        val foundLyrics = if (downloadLyrics && existing == null) lookupLyrics(cleanArtist, cleanTitle, metadata.durationMs) else "" to ""
+        // YouTube already provides a thumbnail in the embedded downloader. If
+        // it is absent, use embedded artwork and then the public artwork
+        // providers before creating the on-device bundle.
+        val resolvedArtwork = artwork ?: metadata.artwork ?: artworkRepository.find(cleanArtist, cleanTitle)
+        val current = existing ?: dao.findByAudioHash(audioHash)
+        // Search both formats in one pass. Providers receive the decoded MP3
+        // duration and rank/reject mismatched versions where the source exposes
+        // a duration (plain-text sources without duration still remain usable).
+        val embeddedLyrics = metadata.embeddedLyrics to metadata.embeddedLyricsLrc
+        val onlineLyrics = if (downloadLyrics &&
+            (current?.lyrics.isNullOrBlank() && embeddedLyrics.first.isBlank() ||
+                current?.lyricsLrc.isNullOrBlank() && embeddedLyrics.second.isBlank())
+        ) lookupLyrics(cleanArtist, cleanTitle, metadata.durationMs) else "" to ""
+        val foundLyrics = embeddedLyrics.first.ifBlank { onlineLyrics.first } to
+            embeddedLyrics.second.ifBlank { onlineLyrics.second }
+        val managedAudio = bundles.create(Uri.fromFile(file), "mp3", resolvedArtwork, foundLyrics.first, foundLyrics.second)
         val row = database.withTransaction {
-            val current = dao.getBySourceUrl(sourceUrl) ?: dao.findByAudioHash(audioHash)
-            if (current != null) {
-                if (fileManager.isAvailable(current.uri, current.localFilePath)) return@withTransaction current
-                val repaired = current.copy(localFilePath = shared, durationMs = metadata.durationMs, audioHash = audioHash, isAvailable = true)
+            val latest = dao.getBySourceUrl(sourceUrl) ?: dao.findByAudioHash(audioHash)
+            if (latest != null) {
+                if (fileManager.isAvailable(latest.uri, latest.localFilePath)) {
+                    bundles.delete(managedAudio)
+                    return@withTransaction latest
+                }
+                val repaired = latest.copy(
+                    localFilePath = managedAudio,
+                    durationMs = metadata.durationMs,
+                    audioHash = audioHash,
+                    isAvailable = true,
+                    artwork = latest.artwork ?: resolvedArtwork,
+                    lyrics = latest.lyrics.ifBlank { foundLyrics.first },
+                    lyricsLrc = latest.lyricsLrc.ifBlank { foundLyrics.second },
+                    lyricsSource = latest.lyricsSource ?: "AUTO",
+                    lyricsUpdatedAt = if (latest.lyricsUpdatedAt != null || (foundLyrics.first.isBlank() && foundLyrics.second.isBlank())) latest.lyricsUpdatedAt else System.currentTimeMillis(),
+                )
                 dao.upsert(repaired)
-                current.activeAudioVariantId?.let { variantDao.updateFile(it, shared, metadata.durationMs, audioHash, System.currentTimeMillis()) }
+                latest.activeAudioVariantId?.let { variantDao.updateFile(it, managedAudio, metadata.durationMs, audioHash, System.currentTimeMillis()) }
                 repaired
             } else {
                 val now = System.currentTimeMillis()
                 val created = TrackEntity(
-                    uri = shared, title = cleanTitle, artist = cleanArtist, durationMs = metadata.durationMs,
-                    artwork = artwork ?: metadata.artwork, lyrics = foundLyrics.first, lyricsLrc = foundLyrics.second,
+                    uri = managedAudio, title = cleanTitle, artist = cleanArtist, durationMs = metadata.durationMs,
+                    artwork = resolvedArtwork, lyrics = foundLyrics.first, lyricsLrc = foundLyrics.second,
                     isAvailable = true, importedAt = now, sortOrder = now,
                     sourceType = if (sourceUrl.startsWith("https://www.youtube.com/") || sourceUrl.startsWith("https://youtube.com/")) TrackSource.YOUTUBE.name else TrackSource.ONLINE.name,
-                    sourceUrl = sourceUrl, localFilePath = shared,
+                    sourceUrl = sourceUrl, localFilePath = managedAudio,
                     artistId = ensureArtistIds(cleanArtist).firstOrNull(), audioHash = audioHash,
                 )
                 dao.upsert(created)
@@ -651,6 +678,8 @@ class TrackRepository(
                     val resolvedArtwork = sidecarArtwork ?: metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
                     val resolvedLyrics = if (plain?.isNotBlank() == true || lrc != null) {
                         (plain.orEmpty().ifBlank { lrc?.first.orEmpty() }) to lrc?.second.orEmpty()
+                    } else if (metadata.embeddedLyrics.isNotBlank() || metadata.embeddedLyricsLrc.isNotBlank()) {
+                        metadata.embeddedLyrics to metadata.embeddedLyricsLrc
                     } else {
                         runCatching { lookupLyrics(metadata.artist, metadata.title, metadata.durationMs) }.getOrDefault("" to "")
                     }
