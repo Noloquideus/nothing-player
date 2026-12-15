@@ -36,7 +36,13 @@ open class NowPlayingWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_title, state.title.ifBlank { context.getString(R.string.app_name) })
         views.setTextViewText(R.id.widget_artist, state.artist.ifBlank { context.getString(R.string.widget_empty_artist) })
         views.setImageViewResource(R.id.widget_play, if (state.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-        state.artwork?.let { views.setImageViewBitmap(R.id.widget_artwork, it) } ?: views.setImageViewResource(R.id.widget_artwork, R.drawable.artwork_placeholder)
+        if (state.artwork != null) {
+            views.setImageViewBitmap(R.id.widget_backdrop, state.artwork)
+            views.setImageViewBitmap(R.id.widget_artwork, state.artwork)
+        } else {
+            views.setImageViewResource(R.id.widget_backdrop, R.drawable.artwork_placeholder)
+            views.setImageViewResource(R.id.widget_artwork, R.drawable.artwork_placeholder)
+        }
         if (selectedLayout != R.layout.widget_now_playing) {
             views.setOnClickPendingIntent(R.id.widget_previous, broadcast(context, WidgetActionReceiver.ACTION_PREVIOUS, id))
         }

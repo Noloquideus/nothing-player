@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:padding="6dp"
     android:background="@drawable/widget_background">
+    <ImageView android:id="@+id/widget_backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:alpha="0.62" android:contentDescription="@string/widget_artwork" />
+    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="#99000000" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="6dp">
     <ImageView android:id="@+id/widget_artwork" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:clipToOutline="true" android:contentDescription="@string/widget_artwork" />
     <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
@@ -17,3 +20,4 @@
             android:background="@drawable/widget_secondary_button_background" android:src="@android:drawable/ic_media_next" android:tint="#F4F4F4" android:contentDescription="@string/widget_next" />
     </LinearLayout>
 </LinearLayout>
+</FrameLayout>

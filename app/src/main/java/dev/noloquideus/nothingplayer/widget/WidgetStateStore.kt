@@ -38,6 +38,7 @@ class WidgetStateStore(context: Context) {
             }.getOrNull()
         }
         return Snapshot(
+            mediaId = prefs.getString(KEY_MEDIA_ID, null).orEmpty(),
             title = prefs.getString(KEY_TITLE, null).orEmpty(),
             artist = prefs.getString(KEY_ARTIST, null).orEmpty(),
             playing = prefs.getBoolean(KEY_PLAYING, false),
@@ -47,7 +48,7 @@ class WidgetStateStore(context: Context) {
         )
     }
 
-    data class Snapshot(val title: String, val artist: String, val playing: Boolean, val positionMs: Long, val durationMs: Long, val artwork: Bitmap?)
+    data class Snapshot(val mediaId: String, val title: String, val artist: String, val playing: Boolean, val positionMs: Long, val durationMs: Long, val artwork: Bitmap?)
 
     private fun smallArtwork(bytes: ByteArray): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

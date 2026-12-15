@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="horizontal" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/widget_background">
+    android:background="@drawable/widget_background">
+    <ImageView android:id="@+id/widget_backdrop" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:alpha="0.62" android:contentDescription="@string/widget_artwork" />
+    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="#99000000" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="horizontal" android:gravity="center_vertical" android:padding="12dp">
     <ImageView android:id="@+id/widget_artwork" android:layout_width="92dp" android:layout_height="match_parent"
         android:background="@drawable/widget_artwork_background" android:clipToOutline="true" android:scaleType="centerCrop" android:contentDescription="@string/widget_artwork" />
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
@@ -21,3 +26,4 @@
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
+</FrameLayout>

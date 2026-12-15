@@ -59,6 +59,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_stats_info" />
         </receiver>
+        <receiver android:name=".widget.AudioDnaWidgetProvider" android:label="@string/widget_audio_dna_name" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_audio_dna_info" />
+        </receiver>
         <receiver android:name=".widget.WidgetActionReceiver" android:exported="false" />
 
         <service
