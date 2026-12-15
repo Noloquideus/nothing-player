@@ -6,6 +6,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.widget.RemoteViews
 import dev.noloquideus.nothingplayer.R
 
@@ -14,7 +18,7 @@ class VinylWidgetProvider : AppWidgetProvider() {
         val state = WidgetStateStore(context).snapshot()
         ids.forEach { id ->
             val views = RemoteViews(context.packageName, R.layout.widget_vinyl)
-            state.artwork?.let { views.setImageViewBitmap(R.id.vinyl_artwork, it) }
+            state.artwork?.let { views.setImageViewBitmap(R.id.vinyl_artwork, circleArtwork(it)) }
                 ?: views.setImageViewResource(R.id.vinyl_artwork, R.drawable.artwork_placeholder)
             views.setImageViewResource(R.id.vinyl_play, if (state.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
             views.setImageViewResource(R.id.vinyl_status_dot, if (state.playing) R.drawable.widget_vinyl_status_green else R.drawable.widget_vinyl_status_red)
@@ -31,6 +35,21 @@ class VinylWidgetProvider : AppWidgetProvider() {
     private fun format(milliseconds: Long): String {
         val totalSeconds = milliseconds / 1000L
         return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
+    }
+
+    private fun circleArtwork(source: Bitmap): Bitmap {
+        val size = minOf(source.width, source.height)
+        val left = (source.width - size) / 2
+        val top = (source.height - size) / 2
+        return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { target ->
+            val canvas = Canvas(target)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101010.toInt() })
+            canvas.save()
+            canvas.clipPath(android.graphics.Path().apply { addCircle(size / 2f, size / 2f, size / 2f, android.graphics.Path.Direction.CW) })
+            canvas.drawBitmap(source, Rect(left, top, left + size, top + size), Rect(0, 0, size, size), paint)
+            canvas.restore()
+        }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle) = onUpdate(context, manager, intArrayOf(appWidgetId))
