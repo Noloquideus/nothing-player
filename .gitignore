@@ -9,5 +9,9 @@ app/src/main/cpp/vendor/chromaprint/src/3rdparty/googletest/
 work/
 app/libs/*.aar
 app/src/main/cpp/vendor/lame/
+# Local Room/SQLite databases and their journal files.
+*.db
+*.db-shm
+*.db-wal
 *.iml
 .DS_Store
