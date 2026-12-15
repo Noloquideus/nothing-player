@@ -37,36 +37,22 @@ class AudioDnaWidgetProvider : AppWidgetProvider() {
 
     private fun update(context: Context, manager: AppWidgetManager, id: Int, state: WidgetStateStore.Snapshot, profile: dev.noloquideus.nothingplayer.dna.AudioDnaEntity?) {
         val options = manager.getAppWidgetOptions(id)
-        val expanded = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) >= 220 || options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) >= 170
+        val expanded = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) >= 220
         val layout = if (expanded) R.layout.widget_audio_dna_expanded else R.layout.widget_audio_dna_compact
         val views = RemoteViews(context.packageName, layout)
-        views.setTextViewText(R.id.dna_track_title, state.title.ifBlank { context.getString(R.string.app_name) })
-        views.setTextViewText(R.id.dna_track_artist, state.artist.ifBlank { context.getString(R.string.widget_empty_artist) })
-        if (profile == null) {
-            views.setTextViewText(R.id.dna_status, "OPEN TRACK TO ANALYZE")
-            views.setTextViewText(R.id.dna_bpm, "BPM —")
-            views.setTextViewText(R.id.dna_key, "KEY —")
-            views.setTextViewText(R.id.dna_lufs, "LUFS —")
-            views.setTextViewText(R.id.dna_energy, "ENERGY —")
-            views.setTextViewText(R.id.dna_bass, "BASS —")
-            views.setTextViewText(R.id.dna_glyph, "GLYPH —")
-        } else {
-            val bpm = if (profile.bpm > 0 && profile.bpmConfidence >= 0.15f) profile.bpm.toString() else "Unknown"
-            val key = if (profile.musicalKey.isBlank() || profile.keyConfidence < 0.10f) "Unknown" else profile.musicalKey
-            val lufs = profile.integratedLufsMeasured?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
-            val glyph = when {
-                profile.bass >= 70 -> "BASS PULSE"
-                profile.energy >= 70 -> "BEAT"
-                else -> "WAVE"
-            }
-            views.setTextViewText(R.id.dna_status, "ANALYSIS v${profile.analysisVersion}")
-            views.setTextViewText(R.id.dna_bpm, "BPM $bpm")
-            views.setTextViewText(R.id.dna_key, "KEY $key")
-            views.setTextViewText(R.id.dna_lufs, "LUFS $lufs")
-            views.setTextViewText(R.id.dna_energy, "ENERGY ${profile.energy}%")
-            views.setTextViewText(R.id.dna_bass, "BASS ${profile.bass}%")
-            views.setTextViewText(R.id.dna_glyph, "GLYPH $glyph")
+        val bpm = profile?.takeIf { it.bpm > 0 && it.bpmConfidence >= 0.15f }?.bpm?.toString() ?: "—"
+        val key = profile?.takeIf { it.musicalKey.isNotBlank() && it.keyConfidence >= 0.10f }?.musicalKey ?: "—"
+        views.setTextViewText(R.id.dna_bpm, bpm)
+        views.setTextViewText(R.id.dna_key, key)
+        views.setTextViewText(R.id.dna_energy, profile?.let { "${it.energy}%" } ?: "—")
+        if (expanded) {
+            views.setTextViewText(R.id.dna_track_title, state.title)
+            views.setTextViewText(R.id.dna_lufs, profile?.integratedLufsMeasured?.let { String.format(Locale.US, "%.1f", it) } ?: "—")
+            views.setTextViewText(R.id.dna_bass, profile?.let { "BASS ${it.bass}%" } ?: "BASS —")
+            views.setTextViewText(R.id.dna_brightness, profile?.let { "BRIGHT ${it.brightness}%" } ?: "BRIGHT —")
+            views.setTextViewText(R.id.dna_dynamic, profile?.let { "DYN ${it.dynamic}%" } ?: "DYN —")
         }
+        views.setImageViewBitmap(R.id.dna_waveform, WidgetArtwork.waveform(profile?.waveformBars().orEmpty(), state, expanded))
         views.setOnClickPendingIntent(R.id.dna_widget_root, PendingIntent.getActivity(
             context, id + 70000, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

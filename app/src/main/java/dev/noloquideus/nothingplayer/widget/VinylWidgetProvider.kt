@@ -15,13 +15,8 @@ class VinylWidgetProvider : AppWidgetProvider() {
         val state = WidgetStateStore(context).snapshot()
         ids.forEach { id ->
             val views = RemoteViews(context.packageName, R.layout.widget_vinyl)
-            views.setTextViewText(R.id.vinyl_title, state.title.ifBlank { context.getString(R.string.app_name) })
-            views.setTextViewText(R.id.vinyl_artist, state.artist.ifBlank { context.getString(R.string.widget_empty_artist) })
-            state.artwork?.let { views.setImageViewBitmap(R.id.vinyl_backdrop, it); views.setImageViewBitmap(R.id.vinyl_artwork, it) }
-                ?: views.setImageViewResource(R.id.vinyl_artwork, R.drawable.artwork_placeholder)
-            views.setImageViewResource(R.id.vinyl_play, if (state.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-            views.setOnClickPendingIntent(R.id.vinyl_play, PendingIntent.getBroadcast(context, id * 17, Intent(context, WidgetActionReceiver::class.java).setAction(WidgetActionReceiver.ACTION_PLAY_PAUSE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            views.setOnClickPendingIntent(R.id.vinyl_widget_root, PendingIntent.getActivity(context, id + 90000, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            views.setImageViewBitmap(R.id.vinyl_disc, WidgetArtwork.vinyl(state))
+            views.setOnClickPendingIntent(R.id.vinyl_disc, PendingIntent.getBroadcast(context, id * 17, Intent(context, WidgetActionReceiver::class.java).setAction(WidgetActionReceiver.ACTION_PLAY_PAUSE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             manager.updateAppWidget(id, views)
         }
     }
