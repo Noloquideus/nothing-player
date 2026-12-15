@@ -2,6 +2,11 @@
 
 All notable changes to Nothing Player are documented here.
 
+## [0.10.14] - 2026-12-16
+
+- Rebuilt the synchronized `main` branch as a fresh signed release APK.
+- Preserved the adaptive control, Audio DNA and Vinyl widget implementation from `v0.10.13`.
+
 ## [0.10.13] - 2026-12-16
 
 - Replaced the legacy home-screen widget set with one resizable music-control widget.
