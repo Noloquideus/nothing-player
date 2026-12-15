@@ -9,26 +9,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import android.util.Log
 
 class WidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in setOf(ACTION_PLAY_PAUSE, ACTION_PREVIOUS, ACTION_NEXT)) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main.immediate).launch {
             val app = context.applicationContext as NothingPlayerApplication
             val playback = app.playback
-            val wasConnected = playback.state.value.isConnected
             try {
                 playback.connect()
-                val ready = withTimeoutOrNull(6_000L) {
+                val ready = withTimeoutOrNull(7_000L) {
                     playback.state.first { it.isConnected && it.currentMediaId != null }
                 }
                 if (ready != null) when (intent.action) {
                     ACTION_PLAY_PAUSE -> playback.togglePlayPause()
                     ACTION_PREVIOUS -> playback.previous()
                     ACTION_NEXT -> playback.next()
-                }
+                } else Log.w("WidgetAction", "No playable media session for ${intent.action}")
+            } catch (error: Exception) {
+                Log.e("WidgetAction", "Playback command failed", error)
             } finally {
-                if (!wasConnected && !app.activityVisible) playback.disconnect()
                 pending.finish()
             }
         }
