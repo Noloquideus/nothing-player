@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/vinyl_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background" android:padding="10dp">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/vinyl_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_vinyl_background" android:padding="10dp">
     <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:background="#B8080808" android:text="" />
 
-    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginEnd="14dp">
-        <ImageView android:layout_width="108dp" android:layout_height="108dp" android:layout_gravity="center" android:src="@drawable/vinyl_disc" android:contentDescription="@string/widget_vinyl_description" />
-        <ImageView android:id="@+id/vinyl_artwork" android:layout_width="52dp" android:layout_height="52dp" android:layout_gravity="center" android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:clipToOutline="true" android:contentDescription="@string/widget_artwork" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginEnd="18dp">
+        <ImageView android:layout_width="116dp" android:layout_height="116dp" android:layout_gravity="center" android:src="@drawable/vinyl_disc" android:contentDescription="@string/widget_vinyl_description" />
+        <ImageView android:id="@+id/vinyl_artwork" android:layout_width="56dp" android:layout_height="56dp" android:layout_gravity="center" android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:clipToOutline="true" android:contentDescription="@string/widget_artwork" />
         <ImageButton android:id="@+id/vinyl_play" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="center" android:background="@drawable/widget_vinyl_play_background" android:padding="9dp" android:tint="#F4F4F4" android:contentDescription="@string/widget_play_pause" />
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="horizontal" android:paddingStart="2dp" android:paddingEnd="2dp">
@@ -13,5 +13,6 @@
         </LinearLayout>
     </FrameLayout>
 
-    <ImageView android:id="@+id/vinyl_seek" android:layout_width="14dp" android:layout_height="86dp" android:layout_gravity="center|end" android:scaleType="fitCenter" android:src="@drawable/widget_vinyl_slider" android:contentDescription="@string/widget_seek" />
+    <ImageView android:id="@+id/vinyl_head" android:layout_width="18dp" android:layout_height="96dp" android:layout_gravity="center|end" android:scaleType="fitCenter" android:src="@drawable/widget_vinyl_head" android:contentDescription="@string/widget_seek" />
+    <ImageView android:id="@+id/vinyl_status_dot" android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="bottom|end" android:layout_marginEnd="3dp" android:layout_marginBottom="3dp" android:src="@drawable/widget_vinyl_status_red" android:contentDescription="@string/widget_play_pause" />
 </FrameLayout>

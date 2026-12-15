@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import dev.noloquideus.nothingplayer.MainActivity
 import dev.noloquideus.nothingplayer.R
 
 class VinylWidgetProvider : AppWidgetProvider() {
@@ -18,12 +17,13 @@ class VinylWidgetProvider : AppWidgetProvider() {
             state.artwork?.let { views.setImageViewBitmap(R.id.vinyl_artwork, it) }
                 ?: views.setImageViewResource(R.id.vinyl_artwork, R.drawable.artwork_placeholder)
             views.setImageViewResource(R.id.vinyl_play, if (state.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            views.setImageViewResource(R.id.vinyl_status_dot, if (state.playing) R.drawable.widget_vinyl_status_green else R.drawable.widget_vinyl_status_red)
             val duration = state.durationMs.coerceAtLeast(0L)
             val position = state.positionMs.coerceIn(0L, duration)
             views.setTextViewText(R.id.vinyl_position, format(position))
             views.setTextViewText(R.id.vinyl_duration, format(duration))
             views.setOnClickPendingIntent(R.id.vinyl_play, PendingIntent.getBroadcast(context, id * 17, Intent(context, WidgetActionReceiver::class.java).setAction(WidgetActionReceiver.ACTION_PLAY_PAUSE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            views.setOnClickPendingIntent(R.id.vinyl_widget_root, PendingIntent.getActivity(context, id + 90000, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            views.setOnClickPendingIntent(R.id.vinyl_widget_root, PendingIntent.getBroadcast(context, id + 90000, Intent(context, WidgetActionReceiver::class.java).setAction(WidgetActionReceiver.ACTION_PLAY_PAUSE), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             manager.updateAppWidget(id, views)
         }
     }
