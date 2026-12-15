@@ -3,7 +3,7 @@
     android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_background" android:clipToOutline="true">
     <ImageView android:id="@+id/widget_backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.50" android:contentDescription="@string/widget_artwork" />
-    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="#B8101010" />
+    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:background="#B8101010" android:text="" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:padding="14dp">
         <ImageView android:id="@+id/widget_artwork" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.88" android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:contentDescription="@string/widget_artwork" />
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.12" android:layout_marginStart="14dp" android:gravity="center_vertical" android:orientation="vertical">

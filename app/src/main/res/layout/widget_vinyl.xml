@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/vinyl_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background" android:padding="12dp">
     <ImageView android:id="@+id/vinyl_backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.28" android:contentDescription="@string/widget_artwork" />
-    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="#D8101010" />
+    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:background="#D8101010" android:text="" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal">
         <FrameLayout android:layout_width="92dp" android:layout_height="92dp">
             <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/vinyl_disc" />
