@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/vinyl_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background" android:padding="12dp">
-    <ImageView android:id="@+id/vinyl_backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.28" android:contentDescription="@string/widget_artwork" />
-    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:background="#D8101010" android:text="" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal">
-        <FrameLayout android:layout_width="92dp" android:layout_height="92dp">
-            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/vinyl_disc" />
-            <ImageView android:id="@+id/vinyl_artwork" android:layout_width="36dp" android:layout_height="36dp" android:layout_gravity="center" android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:contentDescription="@string/widget_artwork" />
-        </FrameLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="14dp" android:orientation="vertical">
-            <TextView android:fontFamily="monospace" android:text="VINYL PLAYER" android:textColor="#FF3933" android:textSize="11sp" android:letterSpacing="0.10" android:layout_width="match_parent" android:layout_height="wrap_content" />
-            <TextView android:id="@+id/vinyl_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="#F4F4F4" android:textSize="17sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-            <TextView android:id="@+id/vinyl_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#AAAAAA" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
-            <ImageButton android:id="@+id/vinyl_play" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginTop="10dp" android:background="@drawable/widget_play_background" android:tint="#101010" android:contentDescription="@string/widget_play_pause" />
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/vinyl_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background" android:padding="10dp">
+    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:background="#B8080808" android:text="" />
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginEnd="14dp">
+        <ImageView android:layout_width="108dp" android:layout_height="108dp" android:layout_gravity="center" android:src="@drawable/vinyl_disc" android:contentDescription="@string/widget_vinyl_description" />
+        <ImageView android:id="@+id/vinyl_artwork" android:layout_width="52dp" android:layout_height="52dp" android:layout_gravity="center" android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:clipToOutline="true" android:contentDescription="@string/widget_artwork" />
+        <ImageButton android:id="@+id/vinyl_play" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="center" android:background="@drawable/widget_vinyl_play_background" android:padding="9dp" android:tint="#F4F4F4" android:contentDescription="@string/widget_play_pause" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="horizontal" android:paddingStart="2dp" android:paddingEnd="2dp">
+            <TextView android:id="@+id/vinyl_position" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#BEBEBE" android:textSize="10sp" />
+            <TextView android:id="@+id/vinyl_duration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#BEBEBE" android:textSize="10sp" />
         </LinearLayout>
-    </LinearLayout>
+    </FrameLayout>
+
+    <ImageView android:id="@+id/vinyl_seek" android:layout_width="14dp" android:layout_height="86dp" android:layout_gravity="center|end" android:scaleType="fitCenter" android:src="@drawable/widget_vinyl_slider" android:contentDescription="@string/widget_seek" />
 </FrameLayout>
