@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import dev.noloquideus.nothingplayer.widget.ListeningStatsWidgetProvider
+import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
 
 class NothingPlayerApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -107,6 +108,7 @@ class NothingPlayerApplication : Application() {
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.reconcileStorage() }
+        applicationScope.launch { GitHubUpdateChecker.check(this@NothingPlayerApplication) }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
         applicationScope.launch {
             trackRepository.listeningDays.collect { ListeningStatsWidgetProvider.refresh(this@NothingPlayerApplication) }

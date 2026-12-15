@@ -3,6 +3,8 @@ package dev.noloquideus.nothingplayer.playback
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.app.PendingIntent
+import android.content.Intent
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.AudioAttributes
@@ -15,6 +17,7 @@ import androidx.media3.session.LibraryResult
 import com.google.common.util.concurrent.Futures
 import androidx.media3.common.MediaItem
 import dev.noloquideus.nothingplayer.NothingPlayerApplication
+import dev.noloquideus.nothingplayer.MainActivity
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
 import dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
@@ -98,6 +101,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             })
         }
+        val sessionActivity = PendingIntent.getActivity(this, 4001, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, object : MediaLibraryService.MediaLibrarySession.Callback {
             override fun onGetLibraryRoot(
                 session: MediaLibraryService.MediaLibrarySession,
@@ -126,7 +130,10 @@ class PlaybackService : MediaLibraryService() {
                     params,
                 ),
             )
-        }).build()
+        })
+            .setSessionActivity(sessionActivity)
+            .setId("nothing-player-wear")
+            .build()
         widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
         widgetScope.launch { runtime.equalizerSettings.collect { equalizer.apply(it) } }
         widgetJob = widgetScope.launch {

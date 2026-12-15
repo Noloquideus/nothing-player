@@ -1,0 +1,63 @@
+package dev.noloquideus.nothingplayer.update
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import dev.noloquideus.nothingplayer.BuildConfig
+import dev.noloquideus.nothingplayer.R
+import dev.noloquideus.nothingplayer.network.SharedHttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONObject
+
+object GitHubUpdateChecker {
+    private const val API = "https://api.github.com/repos/Noloquideus/nothing-player/releases/latest"
+    private const val PREFS = "update_checker"
+    private const val CHANNEL = "app_updates"
+    private const val NOTIFICATION_ID = 9042
+    private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000L
+
+    suspend fun check(context: Context, force: Boolean = false): String? = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!force && System.currentTimeMillis() - prefs.getLong("last_check", 0L) < CHECK_INTERVAL_MS) return@withContext null
+        prefs.edit().putLong("last_check", System.currentTimeMillis()).apply()
+        runCatching {
+            val request = Request.Builder().url(API).header("Accept", "application/vnd.github+json").build()
+            val body = SharedHttpClient.metadata.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching null
+                response.body?.string().orEmpty()
+            }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name").trim()
+            if (tag.isBlank() || !isNewer(tag, BuildConfig.VERSION_NAME)) return@runCatching null
+            val url = json.optString("html_url", "https://github.com/Noloquideus/nothing-player/releases")
+            notify(context, tag, url)
+            tag
+        }.getOrNull()
+    }
+
+    private fun isNewer(remote: String, local: String): Boolean {
+        fun parse(value: String) = value.trim().removePrefix("v").substringBefore('-')
+            .split('.').map { it.toIntOrNull() ?: 0 }.let { it + List((3 - it.size).coerceAtLeast(0)) { 0 } }
+        val r = parse(remote); val l = parse(local)
+        return (0..2).firstNotNullOfOrNull { index -> (r[index] - l[index]).takeIf { it != 0 } }?.let { it > 0 } ?: false
+    }
+
+    private fun notify(context: Context, tag: String, url: String) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val open = PendingIntent.getActivity(context, NOTIFICATION_ID, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        manager.notify(NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_tile_music)
+            .setContentTitle("Nothing Player update available")
+            .setContentText("Release $tag is available on GitHub")
+            .setContentIntent(open).setAutoCancel(true).build())
+    }
+}
