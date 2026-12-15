@@ -2,6 +2,12 @@
 
 All notable changes to Nothing Player are documented here.
 
+## [0.10.17] - 2026-12-16
+
+- Redesigned Vinyl Player as a 2×2 widget with optional 3×3/4×4 resizing.
+- Added centered circular artwork, visible tonearm, playback status dot and full-widget Play/Pause action.
+- Removed light borders from all home-screen widgets.
+
 ## [0.10.16] - 2026-12-16
 
 - Fixed widget overlays for Nothing Launcher `RemoteViews` inflation.
