@@ -36,7 +36,10 @@ class AudioDnaWidgetProvider : AppWidgetProvider() {
     }
 
     private fun update(context: Context, manager: AppWidgetManager, id: Int, state: WidgetStateStore.Snapshot, profile: dev.noloquideus.nothingplayer.dna.AudioDnaEntity?) {
-        val views = RemoteViews(context.packageName, R.layout.widget_audio_dna)
+        val options = manager.getAppWidgetOptions(id)
+        val expanded = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) >= 220 || options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) >= 170
+        val layout = if (expanded) R.layout.widget_audio_dna_expanded else R.layout.widget_audio_dna_compact
+        val views = RemoteViews(context.packageName, layout)
         views.setTextViewText(R.id.dna_track_title, state.title.ifBlank { context.getString(R.string.app_name) })
         views.setTextViewText(R.id.dna_track_artist, state.artist.ifBlank { context.getString(R.string.widget_empty_artist) })
         if (profile == null) {

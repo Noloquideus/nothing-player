@@ -47,21 +47,17 @@
             </intent-filter>
         </service>
 
-        <receiver android:name=".widget.NowPlayingWidgetProvider" android:label="@string/widget_name_compact" android:exported="false">
+        <receiver android:name=".widget.MusicControlWidgetProvider" android:label="@string/widget_control_description" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now_playing_info" />
-        </receiver>
-        <receiver android:name=".widget.NowPlayingLargeWidgetProvider" android:label="@string/widget_name_large" android:exported="false">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now_playing_large_info" />
-        </receiver>
-        <receiver android:name=".widget.ListeningStatsWidgetProvider" android:label="@string/widget_stats_name" android:exported="false">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_stats_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_control_info" />
         </receiver>
         <receiver android:name=".widget.AudioDnaWidgetProvider" android:label="@string/widget_audio_dna_name" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_audio_dna_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_audio_dna_adaptive_info" />
+        </receiver>
+        <receiver android:name=".widget.VinylWidgetProvider" android:label="@string/widget_vinyl_description" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_vinyl_info" />
         </receiver>
         <receiver android:name=".widget.WidgetActionReceiver" android:exported="false" />
 

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:clipToOutline="true">
+    <ImageView android:id="@+id/widget_backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.50" android:contentDescription="@string/widget_artwork" />
+    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="#B8101010" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:padding="14dp">
+        <ImageView android:id="@+id/widget_artwork" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.88" android:scaleType="centerCrop" android:background="@drawable/widget_artwork_background" android:contentDescription="@string/widget_artwork" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.12" android:layout_marginStart="14dp" android:gravity="center_vertical" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#F4F4F4" android:textSize="19sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+                    <TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textColor="#CCCCCC" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+                </LinearLayout>
+                <ImageView android:id="@+id/widget_glyph" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_widget_glyph" android:contentDescription="@string/widget_glyph" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/widget_progress" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:progressTint="#FF3933" android:progressBackgroundTint="#555555" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <TextView android:id="@+id/widget_position" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#DDDDDD" android:textSize="11sp" />
+                <TextView android:id="@+id/widget_duration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#DDDDDD" android:textSize="11sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:orientation="horizontal">
+                <ImageButton android:id="@+id/widget_previous" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/widget_secondary_button_background" android:src="@android:drawable/ic_media_previous" android:tint="#F4F4F4" android:contentDescription="@string/widget_previous" />
+                <ImageButton android:id="@+id/widget_play" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="14dp" android:background="@drawable/widget_play_background" android:tint="#101010" android:contentDescription="@string/widget_play_pause" />
+                <ImageButton android:id="@+id/widget_next" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="14dp" android:background="@drawable/widget_secondary_button_background" android:src="@android:drawable/ic_media_next" android:tint="#F4F4F4" android:contentDescription="@string/widget_next" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

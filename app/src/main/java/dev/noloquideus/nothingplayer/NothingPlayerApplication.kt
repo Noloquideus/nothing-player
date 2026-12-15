@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import dev.noloquideus.nothingplayer.widget.ListeningStatsWidgetProvider
 import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
 
 class NothingPlayerApplication : Application() {
@@ -110,9 +109,6 @@ class NothingPlayerApplication : Application() {
         applicationScope.launch { trackRepository.reconcileStorage() }
         applicationScope.launch { GitHubUpdateChecker.check(this@NothingPlayerApplication) }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
-        applicationScope.launch {
-            trackRepository.listeningDays.collect { ListeningStatsWidgetProvider.refresh(this@NothingPlayerApplication) }
-        }
         applicationScope.launch {
             var previousId: String? = null
             var previousPosition = 0L

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/dna_widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp" android:background="@drawable/widget_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="AUDIO DNA" android:fontFamily="monospace" android:textSize="13sp" android:letterSpacing="0.13" android:textColor="#F4F4F4" />
+            <TextView android:id="@+id/dna_track_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="#F4F4F4" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/dna_track_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#AAAAAA" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/dna_glyph_icon" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_widget_glyph" android:contentDescription="@string/widget_glyph" />
+    </LinearLayout>
+    <TextView android:id="@+id/dna_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="#FF3933" android:textSize="10sp" android:fontFamily="monospace" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+        <TextView android:id="@+id/dna_bpm" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#F4F4F4" android:textSize="17sp" android:fontFamily="monospace" />
+        <TextView android:id="@+id/dna_key" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#F4F4F4" android:textSize="17sp" android:fontFamily="monospace" />
+        <TextView android:id="@+id/dna_lufs" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#F4F4F4" android:textSize="17sp" android:fontFamily="monospace" />
+    </LinearLayout>
+    <TextView android:id="@+id/dna_energy" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="#CCCCCC" android:textSize="12sp" />
+    <TextView android:id="@+id/dna_bass" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#CCCCCC" android:textSize="12sp" />
+    <TextView android:id="@+id/dna_glyph" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="#FF3933" android:textSize="12sp" android:fontFamily="monospace" />
+</LinearLayout>

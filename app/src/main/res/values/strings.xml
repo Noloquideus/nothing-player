@@ -1,19 +1,15 @@
 <resources>
     <string name="app_name">Nothing Player</string>
-    <string name="widget_description_compact">Compact music controls</string>
-    <string name="widget_description_large">Music controls with song progress</string>
-    <string name="widget_name_compact">Nothing Player · Compact</string>
-    <string name="widget_name_large">Nothing Player · Wide</string>
+    <string name="widget_control_description">Resizable Nothing Player controls</string>
+    <string name="widget_vinyl_description">Vinyl-style player controls</string>
+    <string name="widget_glyph">Glyph visualization</string>
     <string name="widget_empty_artist">Open the app to play music</string>
     <string name="widget_artwork">Song cover</string>
     <string name="widget_previous">Previous song</string>
     <string name="widget_play_pause">Play or pause</string>
     <string name="widget_next">Next song</string>
-    <string name="widget_stats_name">Nothing Player · Listening</string>
-    <string name="widget_stats_description">Listening time by week, month and year</string>
     <string name="widget_audio_dna_name">Nothing Player · Audio DNA</string>
     <string name="widget_audio_dna_description">BPM, key, loudness and Glyph analysis for the current track</string>
-    <string name="widget_stats_chart">Listening activity chart</string>
     <string name="playback_source_unavailable">Audio source is unavailable. Retrying once.</string>
     <string name="playback_unsupported_audio">This audio format cannot be played. Retrying once.</string>
     <string name="playback_track_skipped">The track was skipped after a failed retry.</string>
