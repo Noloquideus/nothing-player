@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to Nothing Player are documented here.
+
+## [0.10.12] - 2026-12-15
+
+- Added Wear OS media-session support with a stable session ID and app launch action.
+- Added GitHub release update checks with rate limiting and release notifications.
+- Added an Audio DNA home-screen widget with BPM, key, LUFS, energy, bass and Glyph recommendation.
+- Added a Quick Settings tile for play/pause control.
+- Added full-cover, center-cropped artwork layers to now-playing widgets.
+
+## [0.10.9] - 2026-12-15
+
+- Added equal-power Crossfade 2.0 with readiness synchronization.
+- Applied parametric EQ with real Q-aware biquad filters to both overlapping streams.
+- Reworked ReplayGain to use decoded libebur128 LUFS and True Peak measurements.
+- Fixed manual lyrics search so alternative duration candidates are retained and ranked.
+
+## [0.10.4] - 2026-12-14
+
+- Restored the Lyrics format switch and managed track bundles.
+- Improved embedded lyrics, artwork and audio-file handling.
+
+## [0.10.0] - 2026-12-13
+
+- Added Audio DNA analysis, recognition improvements and expanded Glyph effects.
+- Added listening statistics and responsive home-screen widgets.
+
+## [0.9.0] - 2026-12-12
+
+- Added listening statistics, year summaries and responsive widgets.
+
+## [0.8.0] - 2026-12-12
+
+- Added offline Audio DNA track analysis.
+
+## [0.7.0] - 2026-12-11
+
+- Added music recognition and multiple lyrics providers.
+
+## [0.6.0] - 2026-12-10
+
+- Added overlapping crossfade and parametric equalizer foundations.
+
+## [0.5.0] - 2026-12-10
+
+- Added A-B repeat and 10-band equalizer controls.
+
+[0.10.12]: https://github.com/Noloquideus/nothing-player/releases/tag/v0.10.12
