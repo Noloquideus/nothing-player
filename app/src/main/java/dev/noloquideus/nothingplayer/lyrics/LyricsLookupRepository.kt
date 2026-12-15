@@ -74,8 +74,7 @@ class LyricsLookupRepository(
         }
         val matches = outcomes.flatMap { it.getOrDefault(emptyList()) }.filter { match ->
             (if (kind == LyricsKind.SYNCED) LrcParser.parse(match.lrc).isNotEmpty() else match.plain.isNotBlank()) &&
-                matchScore(title, artist, match) >= 1 &&
-                durationMatches(durationMs, match)
+                matchScore(title, artist, match) >= 1
         }.sortedWith(compareByDescending<LyricsMatch> { matchScore(title, artist, it) }
             .thenBy { durationDistance(durationMs, it) }
             .thenBy { ordered.indexOf(it.source) })
