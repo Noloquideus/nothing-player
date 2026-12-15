@@ -2,6 +2,13 @@
 
 All notable changes to Nothing Player are documented here.
 
+## [0.10.13] - 2026-12-16
+
+- Replaced the legacy home-screen widget set with one resizable music-control widget.
+- Added adaptive compact and expanded Audio DNA widget layouts.
+- Added the Vinyl Player widget with artwork, play/pause and full-cover background.
+- Removed obsolete listening-stats and duplicate now-playing widget providers.
+
 ## [0.10.12] - 2026-12-15
 
 - Added Wear OS media-session support with a stable session ID and app launch action.
