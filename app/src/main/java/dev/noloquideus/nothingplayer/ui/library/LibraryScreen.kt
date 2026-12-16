@@ -26,14 +26,12 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.People
@@ -407,7 +405,6 @@ private fun TrackRow(
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (selected || isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
-            .then(if (selected) Modifier.border(1.dp, NothingRed.copy(alpha = 0.72f), RoundedCornerShape(10.dp)) else Modifier)
             .graphicsLayer {
                 translationY = animatedOffset
                 scaleX = lift
@@ -493,12 +490,18 @@ private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
                     }
                 }
             } else {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Paused",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.matchParentSize().padding(13.dp),
-                )
+                Row(
+                    modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(10.dp, 16.dp, 22.dp, 16.dp, 10.dp).forEach { height ->
+                        Box(
+                            Modifier.width(3.dp).height(height)
+                                .clip(RoundedCornerShape(1.dp)).background(NothingRed),
+                        )
+                    }
+                }
             }
         }
     }
