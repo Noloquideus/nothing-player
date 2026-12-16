@@ -181,6 +181,7 @@ fun NothingSegmentedControl(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    dotText: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -197,12 +198,20 @@ fun NothingSegmentedControl(
                 shape = RoundedCornerShape(11.dp),
                 color = if (selected) NothingWhite else Color.Transparent,
             ) {
-                Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        option.uppercase(),
-                        color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                Box(Modifier.padding(vertical = if (dotText) 7.dp else 10.dp), contentAlignment = Alignment.Center) {
+                    if (dotText) {
+                        NothingDotTitle(
+                            option,
+                            compact = true,
+                            color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            option.uppercase(),
+                            color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }

@@ -60,6 +60,7 @@ import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import kotlin.math.pow
 import kotlinx.coroutines.flow.first
 
@@ -111,6 +112,7 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                         options = listOf("SYNCED", "PLAIN"),
                         selectedIndex = if (synced) 0 else 1,
                         onSelected = { onSyncedChange(it == 0) },
+                        dotText = true,
                     )
                     if (value.isBlank()) {
                         OutlinedButton(
@@ -118,10 +120,11 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                             enabled = track != null,
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = NothingWhite),
                         ) {
                             Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(19.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("FIND TEXT", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            NothingDotTitle("FIND TEXT", compact = true, color = NothingWhite, modifier = Modifier.width(112.dp))
                         }
                     }
                 }
