@@ -294,7 +294,10 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
         } else {
             val effectiveStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle
             val effectiveSegments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().height(if (effectiveStyle == ProgressBarStyle.RADIAL) 204.dp else 63.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 StyledProgressBar(
                     trackKey = track?.uri,
                     positionMs = state.positionMs,
@@ -309,6 +312,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                     onSeekFinished = seek,
                 )
             }
+            if (effectiveStyle == ProgressBarStyle.RADIAL) Spacer(Modifier.height(18.dp))
             if (effectiveStyle != ProgressBarStyle.RADIAL) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall)
