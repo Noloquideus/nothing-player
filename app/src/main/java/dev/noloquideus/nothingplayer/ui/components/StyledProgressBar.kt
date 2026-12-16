@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.glyph.GlyphFrame
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -28,6 +29,7 @@ import kotlin.math.sin
 fun StyledProgressBar(
     trackKey: String?, positionMs: Long, durationMs: Long, enabled: Boolean,
     style: ProgressBarStyle, segments: ProgressSegmentStyle,
+    reactiveFrame: GlyphFrame? = null,
     modifier: Modifier = Modifier, height: Dp = 64.dp,
     onSeekFinished: (Long) -> Unit,
 ) {
@@ -58,10 +60,10 @@ fun StyledProgressBar(
                 drawRect(Color(0xFF555555), size = Size(size.width, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
                 drawRect(NothingRed, size = Size(size.width * progress, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
             }
-            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, duration)
+            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, duration, reactiveFrame)
             ProgressBarStyle.EQUALIZER, ProgressBarStyle.WAVEFORM -> {
                 val count = if (style == ProgressBarStyle.EQUALIZER) 48 else 72
-                val amplitudes = amplitudes(trackKey, count, style == ProgressBarStyle.EQUALIZER)
+                val amplitudes = amplitudes(trackKey, count, style == ProgressBarStyle.EQUALIZER, reactiveFrame)
                 val spacing = size.width / count
                 amplitudes.forEachIndexed { index, amp ->
                     val x = spacing * index + spacing / 2f
@@ -77,15 +79,14 @@ fun StyledProgressBar(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, durationMs: Long) {
-    drawRoundRect(Color(0xFF101010), cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, durationMs: Long, frame: GlyphFrame?) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val count = 72
     val radius = size.minDimension * .255f
     val maxLength = size.minDimension * .20f
     repeat(count) { i ->
         val angle = (i.toFloat() / count * Math.PI * 2f).toFloat() - Math.PI.toFloat() / 2f
-        val amp = (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f))).coerceIn(.25f, 1f)
+        val amp = frameAmplitude(frame, i, count) ?: (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f)))
         val length = size.minDimension * (.11f + amp * .20f)
         val start = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
         val end = Offset(center.x + cos(angle) * (radius + length), center.y + sin(angle) * (radius + length))
@@ -119,6 +120,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Fl
     drawContext.canvas.nativeCanvas.drawText("${(progress * 100).toInt()}%", center.x, center.y + 23.dp.toPx(), paint)
 }
 
+private fun frameAmplitude(frame: GlyphFrame?, index: Int, count: Int): Float? {
+    if (frame == null || frame.brightness.maxOrNull() ?: 0f <= .02f) return null
+    val x = (index.toFloat() / count * frame.width).toInt().coerceIn(0, frame.width - 1)
+    val value = (0 until frame.height).maxOfOrNull { y -> frame.brightness[y * frame.width + x] } ?: return null
+    val peak = frame.brightness.maxOrNull()?.coerceAtLeast(.02f) ?: return null
+    return (value / peak).coerceIn(.2f, 1f)
+}
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSegment(x: Float, y: Float, width: Float, height: Float, color: Color, style: ProgressSegmentStyle) {
     when (style) {
         ProgressSegmentStyle.FULL -> drawRoundRect(color, Offset(x - width / 2f, y - height / 2f), Size(width, height), androidx.compose.ui.geometry.CornerRadius(width / 2f))
@@ -133,7 +142,20 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSegment(x: Floa
     }
 }
 
-private fun amplitudes(key: String?, count: Int, equalizer: Boolean): List<Float> {
+private fun amplitudes(key: String?, count: Int, equalizer: Boolean, frame: GlyphFrame?): List<Float> {
+    frame?.let { current ->
+        val peak = current.brightness.maxOrNull() ?: 0f
+        if (peak > 0.02f) {
+            return List(count) { index ->
+                val start = index * current.width / count
+                val end = ((index + 1) * current.width / count).coerceAtLeast(start + 1)
+                val value = (start until end).maxOfOrNull { x ->
+                    (0 until current.height).maxOfOrNull { y -> current.brightness[y * current.width + x] } ?: 0f
+                } ?: 0f
+                (value / peak).coerceIn(.08f, 1f)
+            }
+        }
+    }
     var seed = (key ?: "empty").hashCode().toLong() xor if (equalizer) 991L else 31337L
     return List(count) {
         seed = seed * 6364136223846793005L + 1442695040888963407L

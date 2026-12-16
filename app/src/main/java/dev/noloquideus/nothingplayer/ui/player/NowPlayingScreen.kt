@@ -128,7 +128,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }
-            PlayerDock(track, playback, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { track?.let(onEditTrack) }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+            PlayerDock(track, playback, frame, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { track?.let(onEditTrack) }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
         }
     }
     if (showLyricsSources) {
@@ -287,7 +287,7 @@ private fun gainToDb(value: Float): Int = (value * 12f).toInt()
 }
 
 @Composable
-private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPanel, globalProgress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
+private fun PlayerDock(track: Track?, state: PlaybackState, reactiveFrame: GlyphFrame, selected: PlayerPanel, globalProgress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (selected == PlayerPanel.LYRICS) {
             LyricsMiniDock(track, state, previous, next, toggle, seek)
@@ -295,7 +295,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
             val effectiveStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle
             val effectiveSegments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle
             Box(
-                Modifier.fillMaxWidth().height(if (effectiveStyle == ProgressBarStyle.RADIAL) 204.dp else 63.dp),
+                Modifier.fillMaxWidth().height(if (effectiveStyle == ProgressBarStyle.RADIAL) 250.dp else 63.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 StyledProgressBar(
@@ -308,11 +308,12 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                     // The global style is used only when that setting is explicitly GLOBAL.
                     style = effectiveStyle,
                     segments = effectiveSegments,
-                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 180.dp else 63.dp,
+                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 220.dp else 63.dp,
+                    reactiveFrame = reactiveFrame,
                     onSeekFinished = seek,
                 )
             }
-            if (effectiveStyle == ProgressBarStyle.RADIAL) Spacer(Modifier.height(18.dp))
+            if (effectiveStyle == ProgressBarStyle.RADIAL) Spacer(Modifier.height(28.dp))
             if (effectiveStyle != ProgressBarStyle.RADIAL) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall)
