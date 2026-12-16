@@ -90,10 +90,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Fl
         val start = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
         val end = Offset(center.x + cos(angle) * (radius + length), center.y + sin(angle) * (radius + length))
         val active = i.toFloat() / count <= progress
+        val color = if (active) NothingRed else Color(0xFF666666)
         when (segments) {
-            ProgressSegmentStyle.FULL -> drawLine(if (active) NothingRed else Color(0xFF666666), start, end, 3.2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
-            ProgressSegmentStyle.DOT -> drawCircle(if (active) NothingRed else Color(0xFF666666), 2.4.dp.toPx(), end)
-            ProgressSegmentStyle.SQUARE -> drawRect(if (active) NothingRed else Color(0xFF666666), Offset(end.x - 2.5.dp.toPx(), end.y - 2.5.dp.toPx()), Size(5.dp.toPx(), 5.dp.toPx()))
+            ProgressSegmentStyle.FULL -> drawLine(color, start, end, 3.2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            ProgressSegmentStyle.DOT, ProgressSegmentStyle.SQUARE -> {
+                val pieces = if (segments == ProgressSegmentStyle.DOT) 7 else 5
+                repeat(pieces) { piece ->
+                    val t = (piece + 1f) / pieces
+                    val point = Offset(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t)
+                    if (segments == ProgressSegmentStyle.DOT) drawCircle(color, 2.2.dp.toPx(), point)
+                    else drawRect(color, Offset(point.x - 2.4.dp.toPx(), point.y - 2.4.dp.toPx()), Size(4.8.dp.toPx(), 4.8.dp.toPx()))
+                }
+            }
         }
     }
     val markerAngle = progress * Math.PI.toFloat() * 2f - Math.PI.toFloat() / 2f
