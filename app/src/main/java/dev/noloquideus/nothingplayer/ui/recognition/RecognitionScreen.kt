@@ -33,6 +33,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.blur
 import androidx.compose.material.icons.Icons
@@ -174,6 +179,19 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
 @Composable
 private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Float>, onClick: () -> Unit) {
     val scale by animateFloatAsState(if (listening) 1.08f else 1f, tween(500), label = "identify-scale")
+    val transition = rememberInfiniteTransition(label = "identify-animation")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
+        label = "identify-phase",
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "identify-pulse",
+    )
     Box(
         modifier = Modifier
             .size(300.dp)
@@ -187,15 +205,31 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
             val radius = size.minDimension / 2f
             drawCircle(Color(0xFF080808), radius, center)
             drawCircle(Color(0xFF171717), radius * .76f, center)
-            listOf(.86f to 54, .91f to 64, .96f to 72).forEach { (ring, count) ->
+            listOf(.86f to 54, .91f to 64, .96f to 72).forEachIndexed { ringIndex, (ring, count) ->
                 repeat(count) { index ->
                     val angle = (index.toFloat() / count) * (2f * Math.PI.toFloat())
+                    val ringPulse = if (listening) pulse * .012f * (ringIndex + 1) else 0f
+                    val animatedRing = ring + ringPulse
                     val point = androidx.compose.ui.geometry.Offset(
-                        center.x + kotlin.math.cos(angle) * radius * ring,
-                        center.y + kotlin.math.sin(angle) * radius * ring,
+                        center.x + kotlin.math.cos(angle) * radius * animatedRing,
+                        center.y + kotlin.math.sin(angle) * radius * animatedRing,
                     )
-                    drawCircle(Color.White.copy(alpha = when (ring) { .86f -> .30f; .91f -> .20f; else -> .12f }), radius * .012f, point)
+                    val distance = kotlin.math.abs(kotlin.math.sin((angle - phase) * 1.5f))
+                    val baseAlpha = when (ring) { .86f -> .30f; .91f -> .20f; else -> .12f }
+                    val highlight = if (listening) (1f - distance) * .55f else 0f
+                    drawCircle(Color.White.copy(alpha = (baseAlpha + highlight).coerceIn(0f, .9f)), radius * .012f, point)
                 }
+            }
+            if (listening) {
+                val accentAngle = phase * .85f - Math.PI.toFloat() / 2f
+                drawCircle(
+                    NothingRed,
+                    radius * .024f,
+                    androidx.compose.ui.geometry.Offset(
+                        center.x + kotlin.math.cos(accentAngle) * radius * .91f,
+                        center.y + kotlin.math.sin(accentAngle) * radius * .91f,
+                    ),
+                )
             }
             val mark = radius * .10f
             drawLine(Color.White.copy(alpha = .8f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f + mark), strokeWidth = 2f)
@@ -208,7 +242,8 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
             for (x in -columns..columns) {
                 val envelope = (1f - kotlin.math.abs(x) / columns.toFloat()).pow(.72f)
                 val live = levels.getOrElse((x + columns).coerceIn(0, levels.lastIndex)) { 0f }
-                val height = (envelope * (4f + live * 3f) + 1f).toInt()
+                val wave = if (listening) (kotlin.math.sin(phase * 2.2f + x * .8f) + 1f) * .8f else 0f
+                val height = (envelope * (4f + live * 3f + wave) + 1f).toInt()
                 for (y in -height..height) {
                     val distance = kotlin.math.abs(y) / height.coerceAtLeast(1).toFloat()
                     if (distance < .95f) {
