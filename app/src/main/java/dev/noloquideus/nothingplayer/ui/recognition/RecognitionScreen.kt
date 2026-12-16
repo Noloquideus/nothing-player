@@ -189,14 +189,14 @@ private fun IdentifyButton(enabled: Boolean, onClick: () -> Unit) {
                         drawCircle(
                             Color.White.copy(alpha = (.55f + (1f - distance) * .45f).coerceIn(0f, 1f)),
                             radius * .018f,
-                            androidx.compose.ui.geometry.Offset(center.x + x * dotSpacing, center.y - radius * .06f + y * dotSpacing),
+                            androidx.compose.ui.geometry.Offset(center.x + x * dotSpacing, center.y - radius * .18f + y * dotSpacing),
                         )
                     }
                 }
             }
             drawCircle(NothingRed, radius * .024f, androidx.compose.ui.geometry.Offset(center.x, center.y - radius * .53f))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(230.dp).offset(y = 38.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(230.dp).offset(y = 50.dp)) {
             Text(
                 "IDENTIFY",
                 modifier = Modifier.fillMaxWidth(),
