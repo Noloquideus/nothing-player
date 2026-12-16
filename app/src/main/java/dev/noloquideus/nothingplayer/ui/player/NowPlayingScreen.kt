@@ -179,13 +179,25 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
 
 @Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, radialProgress: Boolean, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).aspectRatio(if (radialProgress) 1.28f else 1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-            ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize())
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleLarge.copy(fontSize = 29.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track?.artist ?: "Import a track from Library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (radialProgress) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(.62f).aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                    ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize())
+                }
+                Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(track?.artist ?: "Import a track from Library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize())
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleLarge.copy(fontSize = 29.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track?.artist ?: "Import a track from Library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -293,7 +305,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                     // The global style is used only when that setting is explicitly GLOBAL.
                     style = effectiveStyle,
                     segments = effectiveSegments,
-                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 220.dp else 63.dp,
+                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 180.dp else 63.dp,
                     onSeekFinished = seek,
                 )
             }
