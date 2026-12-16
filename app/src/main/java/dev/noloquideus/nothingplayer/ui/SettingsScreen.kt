@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,9 @@ import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
+import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
+import dev.noloquideus.nothingplayer.recognition.RecognitionSource
+import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -40,13 +45,20 @@ fun SettingsScreen(
     onOpenRemote: () -> Unit,
     onOpenWrapped: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
+    recognitionRepository: RecognitionRepository,
 ) {
     var languageOpen by remember { mutableStateOf(false) }
-    BackHandler {
-        if (languageOpen) languageOpen = false else onBack()
-    }
     var protectionOpen by remember { mutableStateOf(false) }
     var progressOpen by remember { mutableStateOf(false) }
+    var shazamOpen by remember { mutableStateOf(false) }
+    BackHandler {
+        when {
+            languageOpen -> languageOpen = false
+            progressOpen -> progressOpen = false
+            shazamOpen -> shazamOpen = false
+            else -> onBack()
+        }
+    }
     val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     val protectionBusy by libraryViewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -54,12 +66,14 @@ fun SettingsScreen(
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(if (languageOpen) "LANGUAGE" else if (progressOpen) "PROGRESS BAR" else "SETTINGS", onBack = { when { languageOpen -> languageOpen = false; progressOpen -> progressOpen = false; else -> onBack() } }) {
+        ScreenChrome(if (languageOpen) "LANGUAGE" else if (progressOpen) "PROGRESS BAR" else if (shazamOpen) "SHAZAM" else "SETTINGS", onBack = { when { languageOpen -> languageOpen = false; progressOpen -> progressOpen = false; shazamOpen -> shazamOpen = false; else -> onBack() } }) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (progressOpen) {
+                if (shazamOpen) {
+                    ShazamSettingsContent(recognitionRepository)
+                } else if (progressOpen) {
                     Text("GLOBAL STYLE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Use global style when no local override exists")
@@ -99,6 +113,9 @@ fun SettingsScreen(
                     Button(onClick = { progressOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("PROGRESS BAR", fontWeight = FontWeight.Bold)
                     }
+                    Button(onClick = { shazamOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("SHAZAM", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -121,4 +138,54 @@ fun SettingsScreen(
             dismissButton = { Button(onClick = { protectionOpen = false }) { Text("CLOSE") } },
         )
     }
+}
+
+@Composable
+private fun ShazamSettingsContent(repository: RecognitionRepository) {
+    var selected by remember { mutableStateOf(repository.selectedSources()) }
+    val fields = listOf(
+        ApiKeyStore.Provider.AUDD to "AudD API token",
+        ApiKeyStore.Provider.ACOUST_ID to "AcoustID application key",
+        ApiKeyStore.Provider.ACOUST_ID_USER to "AcoustID user key",
+        ApiKeyStore.Provider.ACRCLOUD_HOST to "ACRCloud host",
+        ApiKeyStore.Provider.ACRCLOUD_KEY to "ACRCloud access key",
+        ApiKeyStore.Provider.ACRCLOUD_SECRET to "ACRCloud access secret",
+    )
+    var drafts by remember { mutableStateOf(fields.associate { it.first to "" }) }
+    Text("SOURCES", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text("Only selected sources are queried during recognition.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    RecognitionSource.entries.forEach { source ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FilterChip(
+                selected = source in selected,
+                onClick = {
+                    val next = if (source in selected && selected.size > 1) selected - source else selected + source
+                    selected = next
+                    repository.setSelectedSources(next)
+                },
+                label = { Text(source.label) },
+            )
+            Text(
+                if (repository.configured(source)) "READY" else "KEY NEEDED",
+                modifier = Modifier.padding(top = 16.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (repository.configured(source)) dev.noloquideus.nothingplayer.ui.theme.NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    Text("SOURCE KEYS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text("Keys are stored locally on this device. Leave a field blank to keep its current value.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    fields.forEach { (provider, label) ->
+        OutlinedTextField(
+            value = drafts[provider].orEmpty(),
+            onValueChange = { drafts = drafts + (provider to it) },
+            label = { Text(label) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Button(onClick = {
+        drafts.forEach { (provider, value) -> if (value.isNotBlank()) repository.setKey(provider, value) }
+        drafts = fields.associate { it.first to "" }
+    }, modifier = Modifier.fillMaxWidth()) { Text("SAVE KEYS") }
 }

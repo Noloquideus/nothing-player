@@ -43,15 +43,19 @@ class RecognitionViewModel(
     val repository: RecognitionRepository,
     private val glyphCoordinator: GlyphCoordinator,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(RecognitionUiState())
+    private val _state = MutableStateFlow(RecognitionUiState(selected = repository.selectedSources()))
     val state = _state.asStateFlow()
     private var sessionJob: Job? = null
+
+    fun refreshSelection() {
+        if (!_state.value.busy) _state.update { it.copy(selected = repository.selectedSources()) }
+    }
 
     fun select(source: RecognitionSource) {
         _state.update { current ->
             if (current.busy) current else current.copy(
-                selected = if (source in current.selected && current.selected.size > 1) current.selected - source
-                    else current.selected + source,
+                selected = (if (source in current.selected && current.selected.size > 1) current.selected - source
+                    else current.selected + source).also(repository::setSelectedSources),
             )
         }
     }

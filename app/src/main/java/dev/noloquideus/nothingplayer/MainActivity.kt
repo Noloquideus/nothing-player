@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                     trackRepository = app.trackRepository,
                     playback = app.playback,
                     progressBarSettings = app.progressBarSettings,
+                    recognitionRepository = app.recognitionRepository,
                 )
             }
         }

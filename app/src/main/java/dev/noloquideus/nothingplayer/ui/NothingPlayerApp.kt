@@ -61,6 +61,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
+import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
@@ -114,6 +115,7 @@ fun NothingPlayerApp(
     trackRepository: TrackRepository,
     playback: PlaybackConnection,
     progressBarSettings: ProgressBarSettingsRepository,
+    recognitionRepository: RecognitionRepository,
 ) {
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
@@ -299,6 +301,7 @@ fun NothingPlayerApp(
                 onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 progressBarSettings = progressBarSettings,
+                recognitionRepository = recognitionRepository,
             )
         }
     }

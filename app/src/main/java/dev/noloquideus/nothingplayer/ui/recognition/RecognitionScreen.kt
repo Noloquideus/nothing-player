@@ -17,23 +17,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -49,7 +44,6 @@ import dev.noloquideus.nothingplayer.recognition.AudioSample
 import dev.noloquideus.nothingplayer.recognition.RecognitionMatch
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
-import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
@@ -57,7 +51,6 @@ import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -70,7 +63,7 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
             RecognitionViewModel(app.recognitionRepository, app.glyphCoordinator) as T
     } })
     val state by vm.state.collectAsState()
-    val repository = vm.repository
+    LaunchedEffect(Unit) { vm.refreshSelection() }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
@@ -80,8 +73,6 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     BackHandler { vm.cancel(); onBack() }
-    var keysDialog by remember { mutableStateOf(false) }
-    var keysVersion by remember { mutableStateOf(0) }
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.start(null) else vm.showMessage("Microphone permission is required")
     }
@@ -91,17 +82,6 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("RECOGNIZE", "Recognize nearby music or an audio file", { vm.cancel(); onBack() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RecognitionSource.entries.forEach { source ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        FilterChip(selected = source in state.selected, onClick = { vm.select(source) }, label = { Text(source.label) })
-                        Text(if (repository.configured(source)) "READY" else "KEY NEEDED",
-                            modifier = Modifier.padding(top = 16.dp), style = MaterialTheme.typography.labelSmall,
-                            color = if (repository.configured(source)) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Text("Only the selected sources are queried. AudD and ACRCloud may consume your own quota.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { keysDialog = true }) { Text("SOURCE KEYS / SETTINGS") }
                 Button(onClick = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start(null)
                     else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -142,39 +122,5 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
             onCancel = vm::cancel,
         )
     }
-    if (keysDialog) RecognitionKeysDialog(repository, keysVersion, onDismiss = { keysDialog = false }, onSaved = { keysVersion++ })
 }
 
-@Composable
-private fun RecognitionKeysDialog(repository: RecognitionRepository, revision: Int, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val fields = listOf(
-        ApiKeyStore.Provider.AUDD to "AudD API token",
-        ApiKeyStore.Provider.ACOUST_ID to "AcoustID application key",
-        ApiKeyStore.Provider.ACOUST_ID_USER to "AcoustID user key (recommended)",
-        ApiKeyStore.Provider.ACRCLOUD_HOST to "ACRCloud host",
-        ApiKeyStore.Provider.ACRCLOUD_KEY to "ACRCloud access key",
-        ApiKeyStore.Provider.ACRCLOUD_SECRET to "ACRCloud access secret",
-    )
-    var drafts by remember(revision) { mutableStateOf(fields.associate { it.first to "" }) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("RECOGNITION KEYS") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Enter your own keys. Existing keys remain stored locally when a field is blank.",
-                    style = MaterialTheme.typography.bodySmall)
-                fields.forEach { (provider, label) ->
-                    OutlinedTextField(drafts[provider].orEmpty(), { drafts = drafts + (provider to it) },
-                        label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                drafts.forEach { (provider, value) -> if (value.isNotBlank()) repository.setKey(provider, value) }
-                onSaved(); onDismiss()
-            }) { Text("SAVE", color = NothingRed) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } },
-    )
-}

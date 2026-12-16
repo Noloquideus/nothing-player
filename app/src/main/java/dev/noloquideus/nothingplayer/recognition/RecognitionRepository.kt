@@ -69,6 +69,7 @@ data class RecognitionMatch(
 /** Microphone and file recognition. Each provider is queried directly with the user's own credentials. */
 class RecognitionRepository(private val context: Context) {
     private val keys = ApiKeyStore(context)
+    private val preferences = context.getSharedPreferences("recognition_settings", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().callTimeout(35, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -86,6 +87,16 @@ class RecognitionRepository(private val context: Context) {
     }
 
     fun setKey(provider: ApiKeyStore.Provider, value: String) = keys.set(provider, value)
+
+    fun selectedSources(): Set<RecognitionSource> = preferences.getStringSet("selected_sources", null)
+        ?.mapNotNull { name -> runCatching { RecognitionSource.valueOf(name) }.getOrNull() }
+        ?.toSet()
+        ?.takeIf { it.isNotEmpty() }
+        ?: setOf(RecognitionSource.SHAZAM)
+
+    fun setSelectedSources(sources: Set<RecognitionSource>) {
+        preferences.edit().putStringSet("selected_sources", sources.map { it.name }.toSet()).apply()
+    }
 
     suspend fun recordMicrophone(onLevel: suspend (progress: Float, level: Float) -> Unit = { _, _ -> }): AudioSample = withContext(Dispatchers.IO) {
         val rate = 16_000
