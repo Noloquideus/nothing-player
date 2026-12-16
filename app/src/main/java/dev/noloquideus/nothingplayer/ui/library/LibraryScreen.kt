@@ -495,9 +495,9 @@ private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf(10.dp, 16.dp, 22.dp, 16.dp, 10.dp).forEach { height ->
+                    repeat(5) {
                         Box(
-                            Modifier.width(3.dp).height(height)
+                            Modifier.width(3.dp).height(5.dp)
                                 .clip(RoundedCornerShape(1.dp)).background(NothingRed),
                         )
                     }
