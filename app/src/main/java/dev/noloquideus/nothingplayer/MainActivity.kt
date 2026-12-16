@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
                     remoteMusicViewModel = app.remoteMusicViewModel,
                     trackRepository = app.trackRepository,
                     playback = app.playback,
+                    progressBarSettings = app.progressBarSettings,
                 )
             }
         }

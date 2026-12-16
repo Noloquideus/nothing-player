@@ -60,6 +60,7 @@ import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
@@ -112,6 +113,7 @@ fun NothingPlayerApp(
     remoteMusicViewModel: RemoteMusicViewModel,
     trackRepository: TrackRepository,
     playback: PlaybackConnection,
+    progressBarSettings: ProgressBarSettingsRepository,
 ) {
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
@@ -230,6 +232,7 @@ fun NothingPlayerApp(
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
                 onEditTrack = editTrack,
+                progressBarSettings = progressBarSettings,
             )
         }
         composable(Routes.PlayerAudio) {
@@ -242,6 +245,7 @@ fun NothingPlayerApp(
                 onOpenAudioDna = openAudioDna,
                 onEditTrack = editTrack,
                 openAudioOnStart = true,
+                progressBarSettings = progressBarSettings,
             )
         }
         composable(Routes.Studio) {
@@ -294,6 +298,7 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
+                progressBarSettings = progressBarSettings,
             )
         }
     }

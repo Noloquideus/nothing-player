@@ -28,6 +28,8 @@ data class Track(
     val eqGains: String? = null,
     val crossfadeEnabled: Boolean? = null,
     val crossfadeDurationMs: Long? = null,
+    val progressSegmentStyle: String? = null,
+    val progressBarStyle: String? = null,
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
     val totalPlayedMs: Long = 0L,
@@ -42,7 +44,8 @@ data class Track(
             glyphMode == other.glyphMode && glyphIntensity == other.glyphIntensity &&
             glyphCustomPresetId == other.glyphCustomPresetId && eqEnabled == other.eqEnabled &&
             eqParametric == other.eqParametric && eqPreset == other.eqPreset && eqGains == other.eqGains &&
-            crossfadeEnabled == other.crossfadeEnabled && crossfadeDurationMs == other.crossfadeDurationMs
+            crossfadeEnabled == other.crossfadeEnabled && crossfadeDurationMs == other.crossfadeDurationMs &&
+            progressSegmentStyle == other.progressSegmentStyle && progressBarStyle == other.progressBarStyle
 
     override fun hashCode(): Int = 31 * uri.hashCode() + title.hashCode()
 }

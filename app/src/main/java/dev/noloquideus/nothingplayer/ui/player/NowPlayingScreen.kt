@@ -55,6 +55,10 @@ import dev.noloquideus.nothingplayer.ui.components.NothingLabel
 import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
 import dev.noloquideus.nothingplayer.ui.components.NothingOutlineCard
 import dev.noloquideus.nothingplayer.ui.components.WaveformSeekBar as DottedWaveformSeekBar
+import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
+import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
+import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -66,7 +70,7 @@ import kotlinx.coroutines.flow.first
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 @Composable
-fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onEditTrack: (Track) -> Unit, openAudioOnStart: Boolean = false) {
+fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false) {
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
@@ -83,6 +87,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val lyricsSourceOrder by viewModel.lyricsSourceOrder.collectAsStateWithLifecycle()
     val lyricsMatches by viewModel.lyricsMatches.collectAsStateWithLifecycle()
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
+    val globalProgress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     var panel by remember { mutableStateOf(if (openAudioOnStart) PlayerPanel.AUDIO else PlayerPanel.MAIN) }
     var speed by remember { mutableFloatStateOf(1f) }
     var pitch by remember { mutableFloatStateOf(0f) }
@@ -123,7 +128,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }
-            PlayerDock(track, playback, panel, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+            PlayerDock(track, playback, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { track?.let(onEditTrack) }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
         }
     }
     if (showLyricsSources) {
@@ -270,18 +275,20 @@ private fun gainToDb(value: Float): Int = (value * 12f).toInt()
 }
 
 @Composable
-private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPanel, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
+private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPanel, globalProgress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (selected == PlayerPanel.LYRICS) {
             LyricsMiniDock(track, state, previous, next, toggle, seek)
         } else {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                WaveformSeekBar(
+                StyledProgressBar(
                     trackKey = track?.uri,
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
                     enabled = track != null,
                     modifier = Modifier.fillMaxWidth(0.9f),
+                    style = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() }?.takeUnless { globalProgress.useGlobal } ?: globalProgress.barStyle,
+                    segments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() }?.takeUnless { globalProgress.useGlobal } ?: globalProgress.segmentStyle,
                     onSeekFinished = seek,
                 )
             }
@@ -302,7 +309,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
             FeatureButton(Icons.Default.AutoAwesome, "Glyph", selected == PlayerPanel.GLYPH, glyph)
             FeatureButton(Icons.Default.Speed, "Audio", selected == PlayerPanel.AUDIO, audio)
             FeatureButton(Icons.Default.GraphicEq, "Audio DNA", false, audioDna)
-            FeatureButton(Icons.Default.MoreVert, "More settings", false, {})
+            FeatureButton(Icons.Default.MoreVert, "More settings", false, more)
         }
     }
 }

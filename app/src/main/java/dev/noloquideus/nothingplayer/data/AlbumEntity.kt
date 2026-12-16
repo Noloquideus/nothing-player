@@ -37,6 +37,8 @@ data class AlbumTrackEntity(
     val eqGains: String? = null,
     val crossfadeEnabled: Boolean? = null,
     val crossfadeDurationMs: Long? = null,
+    val progressSegmentStyle: String? = null,
+    val progressBarStyle: String? = null,
 ) {
     fun withSettings(settings: TrackPersonalSettings) = copy(
         glyphMode = settings.glyphMode,
@@ -48,6 +50,8 @@ data class AlbumTrackEntity(
         eqGains = settings.equalizer?.gains?.take(10)?.joinToString(",") { it.coerceIn(-1f, 1f).toString() },
         crossfadeEnabled = settings.crossfadeEnabled,
         crossfadeDurationMs = settings.crossfadeDurationMs,
+        progressSegmentStyle = settings.progressSegmentStyle,
+        progressBarStyle = settings.progressBarStyle,
     )
 
     fun applyTo(track: Track): Track = track.copy(
@@ -60,5 +64,7 @@ data class AlbumTrackEntity(
         eqGains = eqGains,
         crossfadeEnabled = crossfadeEnabled,
         crossfadeDurationMs = crossfadeDurationMs,
+        progressSegmentStyle = progressSegmentStyle,
+        progressBarStyle = progressBarStyle,
     )
 }

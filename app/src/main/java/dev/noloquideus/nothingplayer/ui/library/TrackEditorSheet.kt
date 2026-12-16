@@ -66,6 +66,8 @@ import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.ui.player.LyricsSearchSheet
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
+import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
+import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.launch
 
@@ -97,6 +99,8 @@ fun TrackEditorSheet(
     var trackEqualizer by remember(track.uri) { mutableStateOf(track.personalSettings().equalizer) }
     var trackCrossfadeEnabled by remember(track.uri) { mutableStateOf(track.crossfadeEnabled) }
     var trackCrossfadeDuration by remember(track.uri) { mutableStateOf((track.crossfadeDurationMs ?: 4_000L).toFloat() / 1_000f) }
+    var progressSegmentStyle by remember(track.uri) { mutableStateOf(track.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() }) }
+    var progressBarStyle by remember(track.uri) { mutableStateOf(track.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() }) }
     var eqExpanded by remember(track.uri) { mutableStateOf(false) }
     var lrcStartDelay by remember(track.uri) { mutableStateOf(0f) }
     var editingLyrics by remember(track.uri) { mutableStateOf(false) }
@@ -217,7 +221,7 @@ fun TrackEditorSheet(
                 Slider(value = glyphIntensity ?: 0.75f, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             }
             Text("TRACK EQUALIZER", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = trackEqualizer == null, onClick = { trackEqualizer = null; eqExpanded = false }, label = { Text("USE GLOBAL") })
                 FilterChip(selected = trackEqualizer != null, onClick = { trackEqualizer = trackEqualizer ?: globalEqualizer; eqExpanded = true }, label = { Text("CUSTOM FOR TRACK") })
             }
@@ -249,7 +253,7 @@ fun TrackEditorSheet(
                 }
             }
             Text("TRACK CROSSFADE", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(null to "GLOBAL", true to "ON", false to "OFF").forEach { (value, label) ->
                     FilterChip(selected = trackCrossfadeEnabled == value, onClick = { trackCrossfadeEnabled = value }, label = { Text(label) })
                 }
@@ -257,6 +261,20 @@ fun TrackEditorSheet(
             if (trackCrossfadeEnabled == true) {
                 Text("Fade duration ${trackCrossfadeDuration.toInt()} sec", style = MaterialTheme.typography.labelMedium)
                 Slider(value = trackCrossfadeDuration, onValueChange = { trackCrossfadeDuration = it }, valueRange = 1f..12f, steps = 10)
+            }
+            Text("TRACK PROGRESS BAR", style = MaterialTheme.typography.titleMedium)
+            Text("Each option is independent. GLOBAL uses the setting from Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = progressSegmentStyle == null, onClick = { progressSegmentStyle = null }, label = { Text("GLOBAL SEGMENTS") })
+                ProgressSegmentStyle.entries.forEach { item ->
+                    FilterChip(selected = progressSegmentStyle == item, onClick = { progressSegmentStyle = item }, label = { Text(item.name) })
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = progressBarStyle == null, onClick = { progressBarStyle = null }, label = { Text("GLOBAL STYLE") })
+                ProgressBarStyle.entries.forEach { item ->
+                    FilterChip(selected = progressBarStyle == item, onClick = { progressBarStyle = item }, label = { Text(item.name) })
+                }
             }
             } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -321,6 +339,8 @@ fun TrackEditorSheet(
                     equalizer = trackEqualizer,
                     crossfadeEnabled = trackCrossfadeEnabled,
                     crossfadeDurationMs = if (trackCrossfadeEnabled == null) null else (trackCrossfadeDuration.toInt() * 1_000L),
+                    progressSegmentStyle = progressSegmentStyle?.name,
+                    progressBarStyle = progressBarStyle?.name,
                 ))
             },
             enabled = title.isNotBlank(),

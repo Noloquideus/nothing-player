@@ -86,8 +86,8 @@ interface TrackDao {
     @Query("UPDATE tracks SET glyphMode = :mode, glyphIntensity = :intensity, glyphEnabled = :enabled WHERE uri = :uri")
     suspend fun updateGlyphOverride(uri: String, mode: String?, intensity: Float?, enabled: Boolean?)
 
-    @Query("UPDATE tracks SET glyphMode = :glyphMode, glyphCustomPresetId = :glyphCustomPresetId, glyphIntensity = :glyphIntensity, eqEnabled = :eqEnabled, eqParametric = :eqParametric, eqPreset = :eqPreset, eqGains = :eqGains, crossfadeEnabled = :crossfadeEnabled, crossfadeDurationMs = :crossfadeDurationMs WHERE uri = :uri")
-    suspend fun updatePersonalSettings(uri: String, glyphMode: String?, glyphCustomPresetId: String?, glyphIntensity: Float?, eqEnabled: Boolean?, eqParametric: Boolean?, eqPreset: String?, eqGains: String?, crossfadeEnabled: Boolean?, crossfadeDurationMs: Long?)
+    @Query("UPDATE tracks SET glyphMode = :glyphMode, glyphCustomPresetId = :glyphCustomPresetId, glyphIntensity = :glyphIntensity, eqEnabled = :eqEnabled, eqParametric = :eqParametric, eqPreset = :eqPreset, eqGains = :eqGains, crossfadeEnabled = :crossfadeEnabled, crossfadeDurationMs = :crossfadeDurationMs, progressSegmentStyle = :progressSegmentStyle, progressBarStyle = :progressBarStyle WHERE uri = :uri")
+    suspend fun updatePersonalSettings(uri: String, glyphMode: String?, glyphCustomPresetId: String?, glyphIntensity: Float?, eqEnabled: Boolean?, eqParametric: Boolean?, eqPreset: String?, eqGains: String?, crossfadeEnabled: Boolean?, crossfadeDurationMs: Long?, progressSegmentStyle: String?, progressBarStyle: String?)
 
     @Query("UPDATE tracks SET audioHash = :audioHash WHERE uri = :uri")
     suspend fun updateAudioHash(uri: String, audioHash: String)

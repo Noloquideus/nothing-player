@@ -18,6 +18,7 @@ import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
 import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
 import dev.noloquideus.nothingplayer.remote.RemoteMusicRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 
 /** Small manual composition root. New feature dependencies should be added here, not created in UI. */
 class AppContainer(context: Context, runtime: PlaybackRuntime) {
@@ -37,4 +38,5 @@ class AppContainer(context: Context, runtime: PlaybackRuntime) {
     val radioFavorites by lazy { RadioFavoritesRepository(appContext) }
     val remoteMusic by lazy { RemoteMusicRepository(appContext) }
     val recognitionRepository by lazy { RecognitionRepository(appContext) }
+    val progressBarSettings by lazy { ProgressBarSettingsRepository(appContext) }
 }

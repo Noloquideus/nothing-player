@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 
 class NothingPlayerApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -72,6 +73,8 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var remoteMusicViewModel: RemoteMusicViewModel
         private set
+    lateinit var progressBarSettings: ProgressBarSettingsRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +94,7 @@ class NothingPlayerApplication : Application() {
             scope = applicationScope,
         )
         remoteMusicViewModel = RemoteMusicViewModel(container.remoteMusic, playback, applicationScope)
+        progressBarSettings = container.progressBarSettings
         glyphCoordinator = GlyphCoordinator(
             context = this,
             scope = applicationScope,

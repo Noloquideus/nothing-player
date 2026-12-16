@@ -489,6 +489,8 @@ class TrackRepository(
             eqGains = eq?.gains?.take(10)?.joinToString(",") { it.coerceIn(-1f, 1f).toString() },
             crossfadeEnabled = settings.crossfadeEnabled,
             crossfadeDurationMs = settings.crossfadeDurationMs?.coerceIn(1_000L, 12_000L),
+            progressSegmentStyle = settings.progressSegmentStyle,
+            progressBarStyle = settings.progressBarStyle,
         )
     }
 

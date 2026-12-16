@@ -10,6 +10,8 @@ data class TrackPersonalSettings(
     val equalizer: EqualizerSettings? = null,
     val crossfadeEnabled: Boolean? = null,
     val crossfadeDurationMs: Long? = null,
+    val progressSegmentStyle: String? = null,
+    val progressBarStyle: String? = null,
 )
 
 fun Track.personalSettings(): TrackPersonalSettings {
@@ -27,5 +29,7 @@ fun Track.personalSettings(): TrackPersonalSettings {
         equalizer = equalizer,
         crossfadeEnabled = crossfadeEnabled,
         crossfadeDurationMs = crossfadeDurationMs,
+        progressSegmentStyle = progressSegmentStyle,
+        progressBarStyle = progressBarStyle,
     )
 }
