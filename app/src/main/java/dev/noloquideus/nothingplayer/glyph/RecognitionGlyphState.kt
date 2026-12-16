@@ -43,7 +43,7 @@ internal object RecognitionGlyphRenderer {
             val y = index / SIZE
             when (state) {
                 RecognitionGlyphState.Preparing -> centerPulse(x, y, elapsedMs)
-                is RecognitionGlyphState.Listening -> listening(x, y, state)
+                is RecognitionGlyphState.Listening -> listening(x, y, state, elapsedMs)
                 RecognitionGlyphState.Fingerprinting -> fingerprinting(x, y, elapsedMs)
                 RecognitionGlyphState.Matching -> matching(x, y, elapsedMs)
                 RecognitionGlyphState.Aggregating -> centerPulse(x, y, elapsedMs)
@@ -57,17 +57,25 @@ internal object RecognitionGlyphRenderer {
         return GlyphFrame(SIZE, SIZE, cells)
     }
 
-    private fun listening(x: Int, y: Int, state: RecognitionGlyphState.Listening): Float {
+    private fun listening(x: Int, y: Int, state: RecognitionGlyphState.Listening, elapsedMs: Long): Float {
         val distance = hypot((x - 6).toFloat(), (y - 6).toFloat())
         if (abs(distance - 5.2f) < 0.55f) {
             val angle = (atan2((y - 6).toDouble(), (x - 6).toDouble()) + PI / 2 + 2 * PI) % (2 * PI)
-            return if (angle / (2 * PI) <= state.progress.coerceIn(0f, 1f)) 0.78f else 0.08f
+            val phase = (elapsedMs.coerceAtLeast(0L) % 1_500L) / 1_500.0 * 2.0 * PI
+            val distanceFromPhase = ((phase - angle + 2.0 * PI) % (2.0 * PI))
+            val movingHighlight = (1.0 - (distanceFromPhase / (PI * .7)).coerceIn(0.0, 1.0)).toFloat()
+            val progressRing = if (angle / (2 * PI) <= state.progress.coerceIn(0f, 1f)) .62f else .08f
+            return (progressRing + movingHighlight * .32f).coerceIn(0f, .9f)
         }
         if (x !in 3..9) return 0f
         val level = (state.levels.getOrNull(x - 3) ?: state.level).coerceIn(0f, 1f)
         if (!level.isFinite()) return 0f
-        val height = if (level < 0.04f) 0 else (level * 3f).toInt().coerceIn(1, 3)
-        return if (height > 0 && abs(y - 6) <= height) 0.65f else 0f
+        val phase = sin(elapsedMs.coerceAtLeast(0L) * 2 * PI / 620.0 + x * .9).toFloat()
+        val animatedLevel = (level * .72f + ((phase + 1f) * .14f)).coerceIn(0f, 1f)
+        val height = if (animatedLevel < 0.04f) 0 else (animatedLevel * 4f).toInt().coerceIn(1, 4)
+        return if (height > 0 && abs(y - 6) <= height) {
+            (.45f + animatedLevel * .4f).coerceIn(.45f, .9f)
+        } else 0f
     }
 
     private fun matching(x: Int, y: Int, elapsedMs: Long): Float {
