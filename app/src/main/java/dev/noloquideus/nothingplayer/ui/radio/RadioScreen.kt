@@ -80,65 +80,67 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("RADIO.", "INTERNET STATIONS", onBack) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = viewModel::setQuery,
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        placeholder = { Text("Search stations") },
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    Box {
-                        IconButton(onClick = { showFilters = !showFilters }) {
-                            Icon(Icons.Default.Tune, "Filters", tint = if (showFilters) NothingRed else NothingWhite)
-                        }
-                        DropdownMenu(
-                            expanded = showFilters,
-                            onDismissRequest = { showFilters = false },
-                        ) {
-                            RadioFilterMenu(
-                                state = state,
-                                onSource = { viewModel.selectSource(it); showFilters = false },
-                                onTab = { viewModel.selectTab(it); showFilters = false },
-                                onCountry = { viewModel.selectCountry(it); showFilters = false },
-                                onGenre = { viewModel.selectGenre(it); showFilters = false },
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 190.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                    item {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = state.query,
+                                onValueChange = viewModel::setQuery,
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                leadingIcon = { Icon(Icons.Default.Search, null) },
+                                placeholder = { Text("Search stations") },
+                                shape = RoundedCornerShape(14.dp),
                             )
+                            Box {
+                                IconButton(onClick = { showFilters = !showFilters }) {
+                                    Icon(Icons.Default.Tune, "Filters", tint = if (showFilters) NothingRed else NothingWhite)
+                                }
+                                DropdownMenu(
+                                    expanded = showFilters,
+                                    onDismissRequest = { showFilters = false },
+                                ) {
+                                    RadioFilterMenu(
+                                        state = state,
+                                        onSource = { viewModel.selectSource(it); showFilters = false },
+                                        onTab = { viewModel.selectTab(it); showFilters = false },
+                                        onCountry = { viewModel.selectCountry(it); showFilters = false },
+                                        onGenre = { viewModel.selectGenre(it); showFilters = false },
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { showAddStation = true }) {
+                                Icon(Icons.Default.Add, "Add station", tint = NothingRed)
+                            }
                         }
                     }
-                    IconButton(onClick = { showAddStation = true }) {
-                        Icon(Icons.Default.Add, "Add station", tint = NothingRed)
+                    state.error?.let { message ->
+                        item {
+                            SectionCard {
+                                Text(message, color = NothingRed)
+                                Button(
+                                    onClick = viewModel::clearError,
+                                    colors = ButtonDefaults.buttonColors(containerColor = NothingSurfaceHigh),
+                                ) { Text("DISMISS") }
+                            }
+                        }
                     }
-                }
-                Text(
-                    sourceCaption(state.source),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                state.error?.let { message ->
-                    SectionCard {
-                        Text(message, color = NothingRed)
-                        Button(
-                            onClick = viewModel::clearError,
-                            colors = ButtonDefaults.buttonColors(containerColor = NothingSurfaceHigh),
-                        ) { Text("DISMISS") }
+                    if (state.loading) {
+                        item {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = NothingRed)
+                            }
+                        }
                     }
-                }
-                if (state.loading) {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = NothingRed)
+                    if (state.radioReconnecting) {
+                        item {
+                            Text("RECONNECTING STREAM…", color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
-                }
-                if (state.radioReconnecting) {
-                    Text("RECONNECTING STREAM…", color = NothingRed, style = MaterialTheme.typography.labelSmall)
-                }
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 190.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
                     if (state.favorites.isNotEmpty()) {
                         item {
                             NothingLabel("YOUR FAVORITES")
@@ -175,7 +177,6 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                             Text("No stations found", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 32.dp))
                         }
                     }
-                }
             }
         }
     }
