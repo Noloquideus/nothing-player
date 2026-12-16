@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
@@ -57,7 +59,6 @@ import dev.noloquideus.nothingplayer.recognition.RecognitionMatch
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
-import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
@@ -195,10 +196,24 @@ private fun IdentifyButton(enabled: Boolean, onClick: () -> Unit) {
             }
             drawCircle(NothingRed, radius * .024f, androidx.compose.ui.geometry.Offset(center.x, center.y - radius * .53f))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.offset(y = 38.dp)) {
-            NothingDotTitle("IDENTIFY", compact = true, color = NothingWhite, modifier = Modifier.width(140.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(230.dp).offset(y = 38.dp)) {
+            Text(
+                "IDENTIFY",
+                modifier = Modifier.fillMaxWidth(),
+                color = NothingWhite,
+                fontSize = 18.sp,
+                letterSpacing = 4.sp,
+                textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.height(8.dp))
-            NothingDotTitle("TAP TO START", compact = true, color = Color(0xFF3B3B3B), modifier = Modifier.width(180.dp))
+            Text(
+                "TAP TO START",
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF3B3B3B),
+                fontSize = 12.sp,
+                letterSpacing = 2.5.sp,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
