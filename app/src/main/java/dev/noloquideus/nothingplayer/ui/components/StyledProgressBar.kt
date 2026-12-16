@@ -30,6 +30,7 @@ fun StyledProgressBar(
     trackKey: String?, positionMs: Long, durationMs: Long, enabled: Boolean,
     style: ProgressBarStyle, segments: ProgressSegmentStyle,
     reactiveFrame: GlyphFrame? = null,
+    spectrum: List<Float> = emptyList(),
     modifier: Modifier = Modifier, height: Dp = 64.dp,
     onSeekFinished: (Long) -> Unit,
 ) {
@@ -60,10 +61,10 @@ fun StyledProgressBar(
                 drawRect(Color(0xFF555555), size = Size(size.width, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
                 drawRect(NothingRed, size = Size(size.width * progress, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
             }
-            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, duration, reactiveFrame)
+            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, duration, reactiveFrame, spectrum)
             ProgressBarStyle.EQUALIZER, ProgressBarStyle.WAVEFORM -> {
                 val count = if (style == ProgressBarStyle.EQUALIZER) 48 else 72
-                val amplitudes = amplitudes(trackKey, count, style == ProgressBarStyle.EQUALIZER, reactiveFrame)
+                val amplitudes = amplitudes(trackKey, count, style == ProgressBarStyle.EQUALIZER, reactiveFrame, spectrum)
                 val spacing = size.width / count
                 amplitudes.forEachIndexed { index, amp ->
                     val x = spacing * index + spacing / 2f
@@ -79,16 +80,16 @@ fun StyledProgressBar(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, durationMs: Long, frame: GlyphFrame?) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, durationMs: Long, frame: GlyphFrame?, spectrum: List<Float>) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val count = 72
     val radius = size.minDimension * .255f
     val maxLength = size.minDimension * .20f
-    val energy = frame?.brightness?.average()?.coerceIn(.05, 1.0)?.toFloat() ?: .45f
+    val energy = spectrumEnergy(spectrum) ?: frame?.brightness?.average()?.coerceIn(.05, 1.0)?.toFloat() ?: .45f
     val beatPulse = (.25f + energy * 2.2f).coerceIn(.25f, 1.35f)
     repeat(count) { i ->
         val angle = (i.toFloat() / count * Math.PI * 2f).toFloat() - Math.PI.toFloat() / 2f
-        val texture = frameAmplitude(frame, i, count) ?: (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f)))
+        val texture = spectrumValue(spectrum, i, count) ?: frameAmplitude(frame, i, count) ?: (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f)))
         val amp = (texture * .28f + beatPulse * .72f).coerceIn(.12f, 1.35f)
         val length = size.minDimension * (.07f + amp * .25f)
         val start = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
@@ -145,7 +146,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSegment(x: Floa
     }
 }
 
-private fun amplitudes(key: String?, count: Int, equalizer: Boolean, frame: GlyphFrame?): List<Float> {
+private fun amplitudes(key: String?, count: Int, equalizer: Boolean, frame: GlyphFrame?, spectrum: List<Float>): List<Float> {
+    if (spectrum.isNotEmpty()) return List(count) { index -> spectrumValue(spectrum, index, count) ?: .08f }
     frame?.let { current ->
         val peak = current.brightness.maxOrNull() ?: 0f
         if (peak > 0.02f) {
@@ -166,3 +168,10 @@ private fun amplitudes(key: String?, count: Int, equalizer: Boolean, frame: Glyp
         (.14f + noise * .86f) * (.55f + .45f * kotlin.math.abs(sin(it * .31f + .8f))).toFloat()
     }
 }
+
+private fun spectrumValue(spectrum: List<Float>, index: Int, count: Int): Float? {
+    if (spectrum.isEmpty()) return null
+    return spectrum[(index * spectrum.size / count).coerceIn(0, spectrum.lastIndex)].coerceIn(.04f, 1f)
+}
+
+private fun spectrumEnergy(spectrum: List<Float>): Float? = spectrum.takeIf { it.isNotEmpty() }?.average()?.toFloat()?.coerceIn(.04f, 1f)

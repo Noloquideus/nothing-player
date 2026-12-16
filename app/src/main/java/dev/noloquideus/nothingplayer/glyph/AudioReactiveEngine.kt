@@ -16,6 +16,8 @@ sealed interface AudioAnalysisStatus {
 class AudioReactiveEngine : AutoCloseable {
     private val _frames = MutableStateFlow(GlyphFrame.blank())
     val frames: StateFlow<GlyphFrame> = _frames.asStateFlow()
+    private val _spectrum = MutableStateFlow<List<Float>>(emptyList())
+    val spectrum: StateFlow<List<Float>> = _spectrum.asStateFlow()
     private val _status = MutableStateFlow<AudioAnalysisStatus>(AudioAnalysisStatus.Idle)
     val status: StateFlow<AudioAnalysisStatus> = _status.asStateFlow()
 
@@ -104,6 +106,7 @@ class AudioReactiveEngine : AutoCloseable {
         lastEmittedFrame = null
         lastFrameAtMs = 0L
         _frames.value = GlyphFrame.blank()
+        _spectrum.value = emptyList()
         _status.value = AudioAnalysisStatus.Idle
     }
 
@@ -118,7 +121,24 @@ class AudioReactiveEngine : AutoCloseable {
     private fun captureFft(callbackGeneration: Int, data: ByteArray?) {
         if (callbackGeneration != generation) return
         fft = copyInto(fft, data)
+        _spectrum.value = spectrumFrom(data)
         emitFrame()
+    }
+
+    private fun spectrumFrom(data: ByteArray?): List<Float> {
+        if (data == null || data.size < 8) return emptyList()
+        val bins = data.size / 2
+        return List(48) { band ->
+            val start = (1 + band * (bins - 2) / 48).coerceIn(1, bins - 1)
+            val end = (1 + (band + 1) * (bins - 2) / 48).coerceAtLeast(start + 1).coerceAtMost(bins)
+            var peak = 0f
+            for (bin in start until end) {
+                val real = data.getOrElse(bin * 2) { 0 }.toFloat()
+                val imaginary = data.getOrElse(bin * 2 + 1) { 0 }.toFloat()
+                peak = maxOf(peak, kotlin.math.sqrt(real * real + imaginary * imaginary) / 180f)
+            }
+            peak.coerceIn(0f, 1f)
+        }
     }
 
     private fun copyInto(previous: ByteArray?, data: ByteArray?): ByteArray? {
@@ -171,6 +191,7 @@ class AudioReactiveEngine : AutoCloseable {
         lastFrameAtMs = 0L
         smoothedFrame = null
         lastEmittedFrame = null
+        _spectrum.value = emptyList()
     }
 
     override fun close() = stop()

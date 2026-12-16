@@ -19,6 +19,7 @@ class GlyphViewModel(
 ) {
     val settings = settingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, GlyphSettings())
     val frame = coordinator.engine.frames
+    val spectrum = coordinator.engine.spectrum
     val analysisStatus = coordinator.engine.status
     val glyphStatus = coordinator.controller.status
     val presets = presetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
