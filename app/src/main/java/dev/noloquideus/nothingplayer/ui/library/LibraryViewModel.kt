@@ -116,6 +116,10 @@ class LibraryViewModel(
         .map { it.currentMediaId }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, null)
+    val isPlaying = playback.state
+        .map { it.isPlaying }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, false)
 
     fun setSearchQuery(value: String) { query.value = value }
     fun openArtists() { _artistSheetOpen.value = true }

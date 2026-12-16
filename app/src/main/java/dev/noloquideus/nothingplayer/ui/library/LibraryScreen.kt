@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,12 +26,14 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.People
@@ -63,6 +66,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +92,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val currentMediaId by viewModel.currentMediaId.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val editingTrack by viewModel.editingTrack.collectAsStateWithLifecycle()
     val audioVariants by viewModel.audioVariants.collectAsStateWithLifecycle()
@@ -219,6 +230,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         TrackRow(
                             track,
                             selected = currentMediaId == track.uri,
+                            playing = currentMediaId == track.uri && isPlaying,
                             onClick = { if (currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
                             onRemove = { viewModel.remove(track) },
                             onEdit = { viewModel.beginEdit(track) },
@@ -367,6 +379,7 @@ private fun EmptyLibrary(onImport: () -> Unit) {
 private fun TrackRow(
     track: Track,
     selected: Boolean,
+    playing: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onEdit: () -> Unit,
@@ -393,7 +406,8 @@ private fun TrackRow(
     )
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .background(if (isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .background(if (selected || isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
+            .then(if (selected) Modifier.border(1.dp, NothingRed.copy(alpha = 0.72f), RoundedCornerShape(10.dp)) else Modifier)
             .graphicsLayer {
                 translationY = animatedOffset
                 scaleX = lift
@@ -411,7 +425,7 @@ private fun TrackRow(
             .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 0.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TrackArtwork(track)
+        TrackArtwork(track, selected = selected, playing = playing)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -449,6 +463,43 @@ private fun TrackRow(
 }
 
 @Composable
-private fun TrackArtwork(track: Track) {
-    ArtworkImage(track.artwork, "Album artwork", Modifier, 46.dp)
+private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
+    Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp))) {
+        ArtworkImage(track.artwork, "Album artwork", Modifier, 46.dp)
+        if (selected) {
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)))
+            if (playing) {
+                val transition = rememberInfiniteTransition(label = "library-playing-artwork")
+                Row(
+                    modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    listOf(0.55f, 0.9f, 0.68f, 1f, 0.45f).forEachIndexed { index, target ->
+                        val level by transition.animateFloat(
+                            initialValue = 0.22f,
+                            targetValue = target,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(380 + index * 75, easing = FastOutSlowInEasing),
+                                repeatMode = RepeatMode.Reverse,
+                                initialStartOffset = StartOffset(index * 70),
+                            ),
+                            label = "library-bar-$index",
+                        )
+                        Box(
+                            Modifier.width(3.dp).fillMaxHeight(level)
+                                .clip(RoundedCornerShape(2.dp)).background(NothingRed),
+                        )
+                    }
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Paused",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.matchParentSize().padding(13.dp),
+                )
+            }
+        }
+    }
 }
