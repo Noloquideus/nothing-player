@@ -138,7 +138,7 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                         }
                     }
                 }
-                if (state.status.isNotBlank()) Text(state.status, color = NothingRed)
+                if (!state.busy && state.status.isNotBlank()) Text(state.status, color = NothingRed)
                 state.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 state.results.forEachIndexed { index, match ->
                     AnimatedVisibility(
@@ -166,18 +166,9 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
             }
         }
     }
-    AnimatedVisibility(
-        visible = state.stage != RecognitionStage.IDLE,
-        enter = fadeIn(tween(350)) + scaleIn(tween(350), initialScale = .98f),
-        exit = fadeOut(tween(250)) + scaleOut(tween(250), targetScale = .98f),
-    ) {
-        RecognitionListeningOverlay(
-            isListening = state.stage == RecognitionStage.LISTENING,
-            progress = state.progress,
-            levels = state.levels,
-            onCancel = vm::cancel,
-        )
-    }
+    // The legacy full-screen listening overlay remains available in
+    // RecognitionListeningOverlay.kt, but the Shazam flow now stays on the
+    // animated Nothing button screen.
 }
 
 @Composable
