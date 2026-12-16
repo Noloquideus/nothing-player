@@ -98,11 +98,9 @@ fun AudioDnaScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    Text("Nothing Player", color = MaterialTheme.colorScheme.onSurface, letterSpacing = 3.sp)
+                    Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
-                NothingDotTitle("AUDIO DNA")
-                Text("Track analysis · local estimates", color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 2.sp)
             }
             item {
                 NothingOutlineCard {

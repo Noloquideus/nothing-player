@@ -13,13 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -34,8 +31,6 @@ fun StudioScreen(
     onOpenEqualizer: () -> Unit,
     onOpenAudio: () -> Unit,
 ) {
-    val track by playerViewModel.currentTrack.collectAsStateWithLifecycle()
-    val playback by playerViewModel.playbackState.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("SOUND STUDIO", "Make music feel different", onBack) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -43,7 +38,6 @@ fun StudioScreen(
                 StudioCard("Equalizer", "Shape your frequency response", onOpenEqualizer)
                 StudioCard("Speed & pitch", "Change how the track plays", onOpenAudio)
                 Spacer(Modifier.weight(1f))
-                track?.let { MiniPlayer(it, playback, onOpenPlayer, playerViewModel::togglePlayPause) }
             }
         }
     }

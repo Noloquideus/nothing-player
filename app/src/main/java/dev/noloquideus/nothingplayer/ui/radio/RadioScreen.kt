@@ -128,7 +128,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    contentPadding = PaddingValues(bottom = 190.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (state.favorites.isNotEmpty()) {

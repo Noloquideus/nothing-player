@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -113,7 +114,7 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                 if (state.loading && state.tracks.isEmpty()) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = NothingRed)
                 }
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 190.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     items(state.tracks, key = { "${it.accountId}:${it.id}" }) { track ->
                         RemoteTrackRow(track, state.nowPlayingId == "remote:${track.accountId}:${track.id}", viewModel::play)
                     }

@@ -24,6 +24,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Keep the system navigation area transparent so the floating dock sits
+        // over the same Nothing background instead of a separate black strip.
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.statusBarColor = android.graphics.Color.rgb(9, 9, 9)
+        window.isNavigationBarContrastEnforced = false
         performanceMonitor = PerformanceMonitor(window)
         setContent {
             NothingPlayerTheme {

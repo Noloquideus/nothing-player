@@ -2,8 +2,12 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +56,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +64,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,17 +88,17 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.model.Track
-import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
+import dev.noloquideus.nothingplayer.R
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
-import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingLabel
+import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenRemote: () -> Unit, onOpenIdentify: () -> Unit, onOpenWrapped: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
     val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -108,30 +122,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
-    var selectedTab by remember { mutableStateOf("TRACKS") }
-    var searchOpen by remember { mutableStateOf(false) }
-    var protectionOpen by remember { mutableStateOf(false) }
-    val protectionBusy by viewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
-    val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.exportLibrary(uri)
-    }
     val folderProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
     val mp3Folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.importMp3Folder(uri)
-    }
-    if (protectionOpen) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { protectionOpen = false },
-            title = { Text("LIBRARY PROTECTION") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Downloaded MP3 and lyrics are stored in Download/Nothing Player. Imported audio stays in its original folder. Export creates a separate copy.")
-                    viewModel.musicBackupWarning()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    androidx.compose.material3.TextButton(onClick = { protectionOpen = false; exportFolder.launch(null) }, enabled = !protectionBusy) { Text("EXPORT LIBRARY") }
-                }
-            },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { protectionOpen = false }) { Text("CLOSE") } },
-        )
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.import(uris)
@@ -147,117 +140,116 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    NothingDotTitle("LIBARY", compact = true)
-                    Text("${allTracks.size} songs · On this device", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val showPinnedSearch by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 190.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LibraryTile(
+                    imageRes = R.drawable.tile_artists,
+                    onClick = viewModel::openArtists,
+                    modifier = Modifier.weight(1f),
+                )
+                LibraryTile(
+                    imageRes = R.drawable.tile_playlists,
+                    onClick = onOpenAlbums,
+                    modifier = Modifier.weight(1f),
+                )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("ONLINE", modifier = Modifier.clickable(onClick = onOpenRemote).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Text("LISTENING", modifier = Modifier.clickable(onClick = onOpenWrapped).padding(4.dp), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+            folderProgress?.let { (completed, total) -> item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (total == 0) "Scanning MP3 folder…" else "Importing MP3: $completed / $total",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (total > 0) androidx.compose.material3.LinearProgressIndicator(
+                        progress = { completed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                    else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-            }
-            androidx.compose.material3.TextButton(onClick = { protectionOpen = true }, enabled = !protectionBusy) {
-                Text(if (protectionBusy) "LIBRARY BUSY…" else "BACKUP LIBRARY")
-            }
-            folderProgress?.let { (completed, total) ->
-                Text(if (total == 0) "Scanning MP3 folder…" else "Importing MP3: $completed / $total",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (total > 0) androidx.compose.material3.LinearProgressIndicator(
-                    progress = { completed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
-                else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            if (searchOpen) {
+            } }
+            item {
                 OutlinedTextField(
                     value = query,
                     onValueChange = viewModel::setSearchQuery,
                     leadingIcon = { Icon(Icons.Default.Search, null) },
-                    placeholder = { Text("Search songs") },
+                    placeholder = { SearchSongsPlaceholder() },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Songs", "Artists").forEachIndexed { index, label ->
-                    val active = (selectedTab == "TRACKS") == (index == 0)
-                    Text(label, modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                        .background(if (active) NothingRed else NothingSurfaceHigh)
-                        .clickable {
-                            selectedTab = if (index == 0) "TRACKS" else "ARTISTS"
-                            if (index == 1) viewModel.openArtists()
-                        }.padding(horizontal = 16.dp, vertical = 9.dp),
-                        color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
+            item {
+              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("My tracks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text("${allTracks.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { }) { Icon(Icons.Default.KeyboardArrowDown, "Filters", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { }) { Icon(Icons.Default.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { }) { Icon(Icons.Default.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = viewModel::openCreateSong) {
+                    Icon(Icons.Default.Add, "Add track", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("Albums", modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(NothingSurfaceHigh)
-                    .clickable(onClick = onOpenAlbums).padding(horizontal = 16.dp, vertical = 9.dp),
-                    color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyMedium)
-                IconButton(onClick = { searchOpen = !searchOpen }) {
-                    Icon(Icons.Default.Search, "Search", tint = if (searchOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Recently added  ↓", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(
-                    onClick = viewModel::openCreateSong,
-                    enabled = !protectionBusy,
-                    modifier = Modifier.size(48.dp).background(NothingRed, CircleShape),
-                ) {
-                    Icon(Icons.Default.Add, "Add song", tint = MaterialTheme.colorScheme.onBackground)
-                }
+              }
             }
             if (allTracks.isEmpty()) {
-                EmptyLibrary(onImport = viewModel::openCreateSong)
+                item { EmptyLibrary(onImport = viewModel::openCreateSong) }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(
-                        count = pagedTracks.itemCount,
-                        key = pagedTracks.itemKey { it.uri },
-                        contentType = { "track" },
-                    ) { index ->
-                        val track = pagedTracks[index] ?: return@items
-                        TrackRow(
-                            track,
-                            selected = currentMediaId == track.uri,
-                            playing = currentMediaId == track.uri && isPlaying,
-                            onClick = { if (currentMediaId == track.uri) onOpenPlayer() else viewModel.play(track) },
-                            onRemove = { viewModel.remove(track) },
-                            onEdit = { viewModel.beginEdit(track) },
-                            onAudioDna = { onOpenAudioDna(track.uri) },
-                            onPlayNext = { viewModel.playNext(track) },
-                            onAddToQueue = { viewModel.addToQueue(track) },
-                            onAttach = { pendingAttach = track; attachLauncher.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
-                            isDragging = draggingUri == track.uri,
-                            dragOffset = if (draggingUri == track.uri) dragOffset else 0f,
-                            onDragStart = { draggingUri = track.uri; dragOffset = 0f },
-                            onDrag = { delta ->
-                                if (draggingUri == track.uri) {
-                                    dragOffset += delta
-                                    if (dragOffset <= -64f) { viewModel.moveUp(track); dragOffset += 64f }
-                                    if (dragOffset >= 64f) { viewModel.moveDown(track); dragOffset -= 64f }
-                                }
-                            },
-                            onDragEnd = { draggingUri = null; dragOffset = 0f },
-                        )
-                    }
+                items(
+                    count = pagedTracks.itemCount,
+                    key = pagedTracks.itemKey { it.uri },
+                    contentType = { "track" },
+                ) { index ->
+                    val track = pagedTracks[index] ?: return@items
+                    TrackRow(
+                        track,
+                        selected = currentMediaId == track.uri,
+                        playing = currentMediaId == track.uri && isPlaying,
+                        onClick = { viewModel.play(track) },
+                        onRemove = { viewModel.remove(track) },
+                        onEdit = { viewModel.beginEdit(track) },
+                        onAudioDna = { onOpenAudioDna(track.uri) },
+                        onPlayNext = { viewModel.playNext(track) },
+                        onAddToQueue = { viewModel.addToQueue(track) },
+                        onAttach = { pendingAttach = track; attachLauncher.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                        isDragging = draggingUri == track.uri,
+                        dragOffset = if (draggingUri == track.uri) dragOffset else 0f,
+                        onDragStart = { draggingUri = track.uri; dragOffset = 0f },
+                        onDrag = { delta ->
+                            if (draggingUri == track.uri) {
+                                dragOffset += delta
+                                if (dragOffset <= -96f) { viewModel.moveUp(track); dragOffset += 96f }
+                                if (dragOffset >= 96f) { viewModel.moveDown(track); dragOffset -= 96f }
+                            }
+                        },
+                        onDragEnd = { draggingUri = null; dragOffset = 0f },
+                    )
                 }
             }
-            LibraryMiniPlayer(allTracks, viewModel, onOpenPlayer)
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                Text("▤\nLibrary", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = NothingRed, style = MaterialTheme.typography.labelLarge)
-                Text("◉\nRadio", modifier = Modifier.clickable(onClick = onOpenRadio).padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                Text("◉\nShazam", modifier = Modifier.clickable(onClick = onOpenIdentify).padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                Text("◉\nStudio", modifier = Modifier.clickable(onClick = onOpenGlyph).padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
+        }
+        if (showPinnedSearch) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = viewModel::setSearchQuery,
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    placeholder = { SearchSongsPlaceholder() },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            Spacer(Modifier.height(4.dp))
+        }
         }
     }
     editingTrack?.let { track ->
@@ -341,20 +333,54 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
 }
 
 @Composable
-private fun LibraryMiniPlayer(
-    tracks: List<Track>,
-    viewModel: LibraryViewModel,
-    onOpenPlayer: () -> Unit,
+private fun LibraryTile(
+    imageRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // Keep the 500 ms playback clock below the library screen. Scrolling and rows
-    // now recompose only when the current media id or library data changes.
-    val playback by viewModel.playbackState.collectAsStateWithLifecycle()
-    val current = remember(tracks, playback.currentMediaId) {
-        tracks.firstOrNull { it.uri == playback.currentMediaId }
+    val shape = RoundedCornerShape(20.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val tileScale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "library-tile-scale",
+    )
+    Box(
+        modifier
+            .aspectRatio(1328f / 1184f)
+            .clip(shape)
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+                translationY = if (pressed) 1.dp.toPx() else 0f
+                shadowElevation = if (pressed) 2.dp.toPx() else 0f
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+    ) {
+        Image(
+            painter = painterResource(imageRes),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.16f
+                    scaleY = 1.16f
+                },
+            contentScale = ContentScale.FillBounds,
+        )
     }
-    if (current != null) {
-        MiniPlayer(current, playback, onOpenPlayer, viewModel::togglePlayPause)
-        Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+private fun SearchSongsPlaceholder() {
+    Box(Modifier.width(180.dp).height(24.dp)) {
+        NothingDotTitle(
+            "Search Songs",
+            modifier = Modifier.fillMaxSize(),
+            compact = true,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -393,22 +419,22 @@ private fun TrackRow(
     var menuOpen by remember { mutableStateOf(false) }
     val animatedOffset by animateFloatAsState(
         targetValue = if (isDragging) dragOffset else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 520f),
         label = "track-drag-offset",
     )
     val lift by animateFloatAsState(
-        targetValue = if (isDragging) 1.025f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isDragging) 1.012f else 1f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
         label = "track-drag-lift",
     )
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (selected || isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer {
-                translationY = animatedOffset
+                translationY = if (isDragging) dragOffset else animatedOffset
                 scaleX = lift
                 scaleY = lift
-                shadowElevation = if (isDragging) 12.dp.toPx() else 0f
+                shadowElevation = if (isDragging) 6.dp.toPx() else 0f
             }
             .pointerInput(track.uri) {
                 detectDragGesturesAfterLongPress(

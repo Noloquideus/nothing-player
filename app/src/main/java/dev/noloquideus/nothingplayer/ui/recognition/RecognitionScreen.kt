@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -90,7 +91,6 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("RECOGNIZE", "Recognize nearby music or an audio file", { vm.cancel(); onBack() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("RECOGNITION SOURCES", style = MaterialTheme.typography.titleMedium, color = NothingRed)
                 RecognitionSource.entries.forEach { source ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         FilterChip(selected = source in state.selected, onClick = { vm.select(source) }, label = { Text(source.label) })
@@ -130,7 +130,7 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
                         }
                     }
                 }
-                Spacer(Modifier.padding(bottom = 20.dp))
+                Spacer(Modifier.height(190.dp))
             }
         }
     }

@@ -1,10 +1,40 @@
 package dev.noloquideus.nothingplayer.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import android.net.Uri
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphStudioScreen
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
@@ -25,6 +55,14 @@ import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
 import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
+import dev.noloquideus.nothingplayer.ui.components.NothingBottomNavigation
+import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 
 private object Routes {
     const val Library = "library"
@@ -39,6 +77,28 @@ private object Routes {
     const val Wrapped = "wrapped"
     const val AudioDna = "audio_dna/{uri}"
     const val Albums = "albums"
+    const val Settings = "settings"
+}
+
+private const val NAVIGATION_TRANSITION_DURATION_MS = 220
+
+private fun navigationIndex(route: String?): Int = when (route) {
+    Routes.Library -> 0
+    Routes.Radio -> 1
+    Routes.Identify -> 2
+    Routes.Studio, Routes.Glyph, Routes.Equalizer, Routes.PlayerAudio -> 3
+    Routes.Settings -> 4
+    else -> -1
+}
+
+private fun navigationSlideDirection(initialRoute: String?, targetRoute: String?): SlideDirection? {
+    val initial = navigationIndex(initialRoute)
+    val target = navigationIndex(targetRoute)
+    return when {
+        initial < 0 || target < 0 || initial == target -> null
+        target > initial -> SlideDirection.Left
+        else -> SlideDirection.Right
+    }
 }
 
 @Composable
@@ -54,6 +114,37 @@ fun NothingPlayerApp(
     playback: PlaybackConnection,
 ) {
     val navController = rememberNavController()
+    val backStackEntry = navController.currentBackStackEntryAsState().value
+    val currentRoute = backStackEntry?.destination?.route
+    val currentTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
+    val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+    var nowPlayingRevealed by remember { mutableStateOf(false) }
+    LaunchedEffect(currentTrack?.uri, playbackState.isPlaying) {
+        if (currentTrack != null && playbackState.isPlaying) nowPlayingRevealed = true
+    }
+    val showNowPlaying = currentTrack != null && nowPlayingRevealed
+    val isMainScreen = currentRoute == Routes.Library ||
+        currentRoute == Routes.Radio ||
+        currentRoute == Routes.Identify ||
+        currentRoute == Routes.Studio ||
+        currentRoute == Routes.Settings
+    val showDock = isMainScreen && currentRoute != Routes.Albums
+    // The dock is only part of the five primary navigation screens.
+    val showMiniPlayer = showNowPlaying && isMainScreen
+    val selectedSection = when {
+        currentRoute == Routes.Radio -> Routes.Radio
+        currentRoute == Routes.Identify -> Routes.Identify
+        currentRoute == Routes.Studio || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.PlayerAudio -> Routes.Studio
+        currentRoute == Routes.Settings -> Routes.Settings
+        else -> Routes.Library
+    }
+    fun openSection(route: String) {
+        navController.navigate(route) {
+            popUpTo(Routes.Library) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     val openAudioDna: (String) -> Unit = { uri -> navController.navigate("audio_dna/${Uri.encode(uri)}") }
     val editTrack: (dev.noloquideus.nothingplayer.model.Track) -> Unit = { track ->
         val albumId = playback.activeAlbumId.value
@@ -66,7 +157,58 @@ fun NothingPlayerApp(
             navController.popBackStack(Routes.Library, inclusive = false)
         }
     }
-    NavHost(navController, startDestination = Routes.Library) {
+    Box(Modifier.fillMaxSize()) {
+    NavHost(
+        navController,
+        startDestination = Routes.Library,
+        modifier = Modifier.fillMaxSize(),
+        enterTransition = {
+            if (targetState.destination.route == Routes.Player || targetState.destination.route == Routes.PlayerAudio) {
+                slideIntoContainer(
+                    SlideDirection.Up,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                ) + fadeIn(animationSpec = tween(220))
+            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
+                slideIntoContainer(
+                    it,
+                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                )
+            } ?: EnterTransition.None
+        },
+        exitTransition = {
+            if (targetState.destination.route == Routes.Player || targetState.destination.route == Routes.PlayerAudio) {
+                fadeOut(animationSpec = tween(180))
+            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
+                slideOutOfContainer(
+                    it,
+                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                )
+            } ?: ExitTransition.None
+        },
+        popEnterTransition = {
+            if (initialState.destination.route == Routes.Player || initialState.destination.route == Routes.PlayerAudio) {
+                slideIntoContainer(
+                    SlideDirection.Down,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                ) + fadeIn(animationSpec = tween(220))
+            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
+                slideIntoContainer(
+                    it,
+                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                )
+            } ?: EnterTransition.None
+        },
+        popExitTransition = {
+            if (initialState.destination.route == Routes.Player || initialState.destination.route == Routes.PlayerAudio) {
+                fadeOut(animationSpec = tween(180))
+            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
+                slideOutOfContainer(
+                    it,
+                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                )
+            } ?: ExitTransition.None
+        },
+    ) {
         composable(Routes.Library) {
             LibraryScreen(
                 viewModel = libraryViewModel,
@@ -74,9 +216,7 @@ fun NothingPlayerApp(
                 onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
                 onOpenRadio = { navController.navigate(Routes.Radio) },
-                onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenIdentify = { navController.navigate(Routes.Identify) },
-                onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 onOpenAlbums = { navController.navigate(Routes.Albums) },
                 onOpenAudioDna = openAudioDna,
             )
@@ -148,5 +288,66 @@ fun NothingPlayerApp(
         composable(Routes.Albums) {
             AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) })
         }
+        composable(Routes.Settings) {
+            SettingsScreen(
+                libraryViewModel = libraryViewModel,
+                onBack = navController::popBackStack,
+                onOpenRemote = { navController.navigate(Routes.Remote) },
+                onOpenWrapped = { navController.navigate(Routes.Wrapped) },
+            )
+        }
+    }
+    AnimatedVisibility(
+        visible = showDock,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+        exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(180)),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding(),
+            shape = RoundedCornerShape(18.dp),
+            color = NothingSurface.copy(alpha = 0.82f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        ) {
+        Column {
+        if (showMiniPlayer) {
+            AnimatedVisibility(
+                visible = showMiniPlayer,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                currentTrack?.let { track ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        MiniPlayer(
+                            track = track,
+                            state = playbackState,
+                            onOpen = { navController.navigate(Routes.Player) },
+                            onTogglePlayPause = playerViewModel::togglePlayPause,
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = Color.Transparent,
+                            shape = RoundedCornerShape(0.dp),
+                        )
+                        Box(
+                            Modifier.fillMaxWidth().height(1.dp)
+                                .background(NothingSurfaceHigh.copy(alpha = 0.9f)),
+                        )
+                    }
+                }
+            }
+        }
+        NothingBottomNavigation(
+            selected = selectedSection,
+            onLibrary = { openSection(Routes.Library) },
+            onRadio = { openSection(Routes.Radio) },
+            onShazam = { openSection(Routes.Identify) },
+            onStudio = { openSection(Routes.Studio) },
+            onSettings = { openSection(Routes.Settings) },
+        )
+        }
+    }
+    }
     }
 }

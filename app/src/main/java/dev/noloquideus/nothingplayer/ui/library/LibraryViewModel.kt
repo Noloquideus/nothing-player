@@ -33,6 +33,8 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 
@@ -57,6 +59,7 @@ class LibraryViewModel(
     equalizerSettingsRepository: EqualizerSettingsRepository,
     private val sourceSearch: MusicSourceSearch,
 ) {
+    private val reorderMutex = Mutex()
     val glyphPresets = glyphPresetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val globalEqualizer = equalizerSettingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     private val query = MutableStateFlow("")
@@ -305,8 +308,12 @@ class LibraryViewModel(
                 .onFailure { _message.value = it.message ?: "Could not add audio file" }
         }
     }
-    fun moveUp(track: Track) = scope.launch { repository.move(track.uri, -1) }
-    fun moveDown(track: Track) = scope.launch { repository.move(track.uri, 1) }
+    fun moveUp(track: Track) = scope.launch {
+        reorderMutex.withLock { repository.move(track.uri, -1) }
+    }
+    fun moveDown(track: Track) = scope.launch {
+        reorderMutex.withLock { repository.move(track.uri, 1) }
+    }
     fun beginEdit(track: Track) {
         _editingTrack.value = track
         audioVariantsJob?.cancel()

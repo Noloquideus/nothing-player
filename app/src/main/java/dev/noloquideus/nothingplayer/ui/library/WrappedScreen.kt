@@ -76,7 +76,6 @@ fun WrappedScreen(tracks: List<Track>, days: List<ListeningDayEntity>, onBack: (
     }
     Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         TextButton(onClick = onBack) { Text("‹  НАЗАД", color = NothingRed) }
-        NothingDotTitle("LISTENING", compact = true)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             periods.forEachIndexed { index, label ->
                 val active = selectedPeriod == index
