@@ -491,9 +491,9 @@ private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
                 }
             } else {
                 Row(
-                    modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 13.dp),
+                    modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Bottom,
                 ) {
                     repeat(5) {
                         Box(
