@@ -62,7 +62,8 @@ fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolea
                 val columns = value.sumOf { DotGlyphs[it]!!.first().length + 1 } - 1
                 val scale = minOf(size.width / columns, size.height / rows)
                 val dot = (scale * 0.34f).coerceAtLeast(1.2f)
-                var cursor = 0f
+                val renderedWidth = columns * scale
+                var cursor = (size.width - renderedWidth) / 2f
                 value.forEach { char ->
                     val glyph = DotGlyphs[char]!!
                     glyph.forEachIndexed { row, bits ->
