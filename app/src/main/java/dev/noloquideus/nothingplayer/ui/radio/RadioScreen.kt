@@ -30,7 +30,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +75,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showAddStation by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.load() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -90,8 +91,35 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                         placeholder = { Text("Search stations") },
                         shape = RoundedCornerShape(14.dp),
                     )
-                    IconButton(onClick = viewModel::playRandom) {
-                        Icon(Icons.Default.Shuffle, "Random station", tint = NothingWhite)
+                    Box {
+                        IconButton(onClick = { showFilters = !showFilters }) {
+                            Icon(Icons.Default.Tune, "Filters", tint = if (showFilters) NothingRed else NothingWhite)
+                        }
+                        DropdownMenu(
+                            expanded = showFilters,
+                            onDismissRequest = { showFilters = false },
+                        ) {
+                            when (state.tab) {
+                                RadioTab.COUNTRIES -> FilterMenuItems(
+                                    title = "COUNTRY",
+                                    values = COUNTRIES,
+                                    selected = state.country,
+                                    onSelect = { viewModel.selectCountry(it); showFilters = false },
+                                )
+                                RadioTab.GENRES -> FilterMenuItems(
+                                    title = "GENRE",
+                                    values = GENRES,
+                                    selected = state.genre,
+                                    onSelect = { viewModel.selectGenre(it); showFilters = false },
+                                )
+                                else -> {
+                                    DropdownMenuItem(
+                                        text = { Text("Choose COUNTRIES or GENRES first") },
+                                        onClick = { showFilters = false },
+                                    )
+                                }
+                            }
+                        }
                     }
                     IconButton(onClick = { showAddStation = true }) {
                         Icon(Icons.Default.Add, "Add station", tint = NothingRed)
@@ -103,11 +131,9 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                 )
-                TabRow(state.tab, viewModel::selectTab)
-                when (state.tab) {
-                    RadioTab.COUNTRIES -> FilterRow(COUNTRIES, state.country, viewModel::selectCountry)
-                    RadioTab.GENRES -> FilterRow(GENRES, state.genre, viewModel::selectGenre)
-                    else -> Unit
+                TabRow(state.tab) { tab ->
+                    showFilters = false
+                    viewModel.selectTab(tab)
                 }
                 state.error?.let { message ->
                     SectionCard {
@@ -216,15 +242,26 @@ private fun SourceRow(selected: RadioSource, onSelect: (RadioSource) -> Unit) {
 }
 
 @Composable
-private fun FilterRow(values: List<String>, selected: String?, onSelect: (String?) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 8.dp)) {
-        items(values) { value ->
-            Surface(
-                onClick = { onSelect(value.takeIf { it != selected }) },
-                color = if (selected == value) NothingRed else NothingSurface,
-                shape = RoundedCornerShape(16.dp),
-            ) { Text(value, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), color = NothingWhite, fontSize = 12.sp) }
-        }
+private fun FilterMenuItems(
+    title: String,
+    values: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(title, color = NothingRed, fontWeight = FontWeight.Bold) },
+        onClick = {},
+        enabled = false,
+    )
+    DropdownMenuItem(
+        text = { Text("ALL") },
+        onClick = { onSelect(null) },
+    )
+    values.forEach { value ->
+        DropdownMenuItem(
+            text = { Text(if (selected == value) "✓ $value" else value) },
+            onClick = { onSelect(value.takeIf { it != selected }) },
+        )
     }
 }
 
