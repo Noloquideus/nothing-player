@@ -297,9 +297,11 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                     onSeekFinished = seek,
                 )
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall)
-                Text(formatDuration(state.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            if (effectiveStyle != ProgressBarStyle.RADIAL) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelSmall)
+                    Text(formatDuration(state.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
                 IconButton(onClick = shuffle, enabled = track != null, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.Shuffle, "Shuffle", modifier = Modifier.size(28.dp), tint = if (state.shuffleEnabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant) }
