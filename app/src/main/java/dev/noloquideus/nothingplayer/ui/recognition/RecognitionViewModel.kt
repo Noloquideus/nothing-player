@@ -133,7 +133,6 @@ class RecognitionViewModel(
                     delay(800L)
                 }
             } catch (cancelled: CancellationException) {
-                if (_state.value.sessionId == id) showMessage("Recognition cancelled")
                 throw cancelled
             } catch (error: Exception) {
                 if (_state.value.sessionId == id) {
@@ -156,7 +155,7 @@ class RecognitionViewModel(
         val wasBusy = _state.value.busy
         repository.cancelCurrentRequest()
         sessionJob?.cancel()
-        _state.update { it.copy(sessionId = null, busy = false, stage = RecognitionStage.IDLE, status = "Recognition cancelled") }
+        _state.update { it.copy(sessionId = null, busy = false, stage = RecognitionStage.IDLE, status = "") }
         if (wasBusy) glyphCoordinator.cancelRecognition() else glyphCoordinator.setRecognitionState(null)
     }
 

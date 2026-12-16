@@ -25,6 +25,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
@@ -43,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,36 +112,53 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                 Box(Modifier.fillMaxWidth().height(410.dp), contentAlignment = Alignment.Center) {
                     IdentifyButton(
                         enabled = !state.busy,
+                        listening = state.busy,
+                        levels = state.levels,
                         onClick = {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start(null)
                             else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                         },
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
-                        Text("SHAZAM SETTINGS")
-                    }
-                    OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !state.busy, modifier = Modifier.weight(1f)) {
-                        Text("FROM FILE")
+                val controlsBlur by animateDpAsState(if (state.busy) 16.dp else 0.dp, tween(350), label = "recognition-controls-blur")
+                AnimatedVisibility(
+                    visible = !state.busy,
+                    enter = fadeIn(tween(250)) + scaleIn(tween(250), initialScale = .96f),
+                    exit = fadeOut(tween(350)) + shrinkVertically(tween(350)),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().blur(controlsBlur),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
+                            Text("SHAZAM SETTINGS")
+                        }
+                        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f)) {
+                            Text("FROM FILE")
+                        }
                     }
                 }
                 if (state.status.isNotBlank()) Text(state.status, color = NothingRed)
                 state.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                state.results.forEach { match ->
-                    Surface(color = NothingSurface, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(match.title, style = MaterialTheme.typography.titleMedium)
-                            Text(match.artist, style = MaterialTheme.typography.bodyMedium)
-                            Text(listOfNotNull(match.source.label, match.album, match.score?.let { score ->
-                                when (match.source) {
-                                    RecognitionSource.ACRCLOUD -> "Provider score %.0f/100".format(score)
-                                    RecognitionSource.ACOUSTID -> "Provider score %.2f/1".format(score)
-                                    else -> null
-                                }
-                            }).joinToString(" · "),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { onSaveMatch(match.title, match.artist) }) { Text("ADD TO LIBRARY", color = NothingRed) }
+                state.results.forEachIndexed { index, match ->
+                    AnimatedVisibility(
+                        visible = !state.busy,
+                        enter = fadeIn(tween(350, delayMillis = index * 90)) + scaleIn(tween(350, delayMillis = index * 90), initialScale = .92f),
+                    ) {
+                        Surface(color = NothingSurface, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(match.title, style = MaterialTheme.typography.titleMedium)
+                                Text(match.artist, style = MaterialTheme.typography.bodyMedium)
+                                Text(listOfNotNull(match.source.label, match.album, match.score?.let { score ->
+                                    when (match.source) {
+                                        RecognitionSource.ACRCLOUD -> "Provider score %.0f/100".format(score)
+                                        RecognitionSource.ACOUSTID -> "Provider score %.2f/1".format(score)
+                                        else -> null
+                                    }
+                                }).joinToString(" · "),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { onSaveMatch(match.title, match.artist) }) { Text("ADD TO LIBRARY", color = NothingRed) }
+                            }
                         }
                     }
                 }
@@ -138,7 +166,11 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
             }
         }
     }
-    if (state.stage != RecognitionStage.IDLE) {
+    AnimatedVisibility(
+        visible = state.stage != RecognitionStage.IDLE,
+        enter = fadeIn(tween(350)) + scaleIn(tween(350), initialScale = .98f),
+        exit = fadeOut(tween(250)) + scaleOut(tween(250), targetScale = .98f),
+    ) {
         RecognitionListeningOverlay(
             isListening = state.stage == RecognitionStage.LISTENING,
             progress = state.progress,
@@ -149,11 +181,13 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
 }
 
 @Composable
-private fun IdentifyButton(enabled: Boolean, onClick: () -> Unit) {
+private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Float>, onClick: () -> Unit) {
+    val scale by animateFloatAsState(if (listening) 1.08f else 1f, tween(500), label = "identify-scale")
     Box(
         modifier = Modifier
             .size(300.dp)
             .clip(CircleShape)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -182,7 +216,8 @@ private fun IdentifyButton(enabled: Boolean, onClick: () -> Unit) {
             val dotSpacing = radius * .045f
             for (x in -columns..columns) {
                 val envelope = (1f - kotlin.math.abs(x) / columns.toFloat()).pow(.72f)
-                val height = (envelope * 6f + 1f).toInt()
+                val live = levels.getOrElse((x + columns).coerceIn(0, levels.lastIndex)) { 0f }
+                val height = (envelope * (4f + live * 3f) + 1f).toInt()
                 for (y in -height..height) {
                     val distance = kotlin.math.abs(y) / height.coerceAtLeast(1).toFloat()
                     if (distance < .95f) {
