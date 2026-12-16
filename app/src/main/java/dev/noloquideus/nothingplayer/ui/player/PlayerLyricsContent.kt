@@ -113,18 +113,27 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                         selectedIndex = if (synced) 0 else 1,
                         onSelected = { onSyncedChange(it == 0) },
                         dotText = true,
+                        selectedColor = NothingRed,
+                        selectedContentColor = NothingWhite,
+                        unselectedContentColor = NothingWhite.copy(alpha = 0.72f),
                     )
                     if (value.isBlank()) {
-                        OutlinedButton(
+                        Surface(
                             onClick = { track?.let(onEdit) },
                             enabled = track != null,
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = NothingWhite),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            color = NothingRed,
                         ) {
-                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.width(8.dp))
-                            NothingDotTitle("FIND TEXT", compact = true, color = NothingWhite, modifier = Modifier.width(112.dp))
+                            Row(
+                                Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = null, tint = NothingWhite, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                                NothingDotTitle("FIND TEXT", compact = true, color = NothingWhite, modifier = Modifier.width(112.dp))
+                            }
                         }
                     }
                 }

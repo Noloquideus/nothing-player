@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -182,11 +183,15 @@ fun NothingSegmentedControl(
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     dotText: Boolean = false,
+    selectedColor: Color = NothingWhite,
+    selectedContentColor: Color = Color.Black,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(NothingSurfaceHigh, RoundedCornerShape(14.dp))
+            .border(1.dp, NothingWhite.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -196,19 +201,19 @@ fun NothingSegmentedControl(
                 modifier = Modifier.weight(1f),
                 onClick = { onSelected(index) },
                 shape = RoundedCornerShape(11.dp),
-                color = if (selected) NothingWhite else Color.Transparent,
+                color = if (selected) selectedColor else Color.Transparent,
             ) {
                 Box(Modifier.padding(vertical = if (dotText) 7.dp else 10.dp), contentAlignment = Alignment.Center) {
                     if (dotText) {
                         NothingDotTitle(
                             option,
                             compact = true,
-                            color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (selected) selectedContentColor else unselectedContentColor,
                         )
                     } else {
                         Text(
                             option.uppercase(),
-                            color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (selected) selectedContentColor else unselectedContentColor,
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
