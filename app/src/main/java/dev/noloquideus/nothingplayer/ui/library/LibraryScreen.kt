@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -465,42 +464,32 @@ private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
         ArtworkImage(track.artwork, "Album artwork", Modifier, 46.dp)
         if (selected) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)))
-            if (playing) {
-                val transition = rememberInfiniteTransition(label = "library-playing-artwork")
-                Row(
-                    modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    listOf(0.55f, 0.9f, 0.68f, 1f, 0.45f).forEachIndexed { index, target ->
-                        val level by transition.animateFloat(
-                            initialValue = 0.22f,
-                            targetValue = target,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(380 + index * 75, easing = FastOutSlowInEasing),
-                                repeatMode = RepeatMode.Reverse,
-                                initialStartOffset = StartOffset(index * 70),
-                            ),
-                            label = "library-bar-$index",
-                        )
-                        Box(
-                            Modifier.width(3.dp).fillMaxHeight(level)
-                                .clip(RoundedCornerShape(2.dp)).background(NothingRed),
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    repeat(5) {
-                        Box(
-                            Modifier.width(3.dp).height(5.dp)
-                                .clip(RoundedCornerShape(1.dp)).background(NothingRed),
-                        )
-                    }
+            val transition = rememberInfiniteTransition(label = "library-playing-artwork")
+            val activeAmount by animateFloatAsState(
+                targetValue = if (playing) 1f else 0f,
+                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                label = "library-playing-amplitude",
+            )
+            Row(
+                modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                listOf(0.55f, 0.9f, 0.68f, 1f, 0.45f).forEachIndexed { index, target ->
+                    val wave by transition.animateFloat(
+                        initialValue = 0.22f,
+                        targetValue = target,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(380 + index * 75, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                            initialStartOffset = StartOffset(index * 70),
+                        ),
+                        label = "library-bar-$index",
+                    )
+                    Box(
+                        Modifier.width(3.dp).height((5f + 20f * wave * activeAmount).dp)
+                            .clip(RoundedCornerShape(2.dp)).background(NothingRed),
+                    )
                 }
             }
         }
