@@ -280,6 +280,8 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
         if (selected == PlayerPanel.LYRICS) {
             LyricsMiniDock(track, state, previous, next, toggle, seek)
         } else {
+            val effectiveStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle
+            val effectiveSegments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 StyledProgressBar(
                     trackKey = track?.uri,
@@ -289,8 +291,9 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                     modifier = Modifier.fillMaxWidth(0.9f),
                     // A local track/playlist override wins independently for each setting.
                     // The global style is used only when that setting is explicitly GLOBAL.
-                    style = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle,
-                    segments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle,
+                    style = effectiveStyle,
+                    segments = effectiveSegments,
+                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 220.dp else 63.dp,
                     onSeekFinished = seek,
                 )
             }

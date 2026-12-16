@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,7 +58,7 @@ fun StyledProgressBar(
                 drawRect(Color(0xFF555555), size = Size(size.width, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
                 drawRect(NothingRed, size = Size(size.width * progress, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
             }
-            ProgressBarStyle.RADIAL -> radial(progress, segments)
+            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, duration)
             ProgressBarStyle.EQUALIZER, ProgressBarStyle.WAVEFORM -> {
                 val count = if (style == ProgressBarStyle.EQUALIZER) 48 else 72
                 val amplitudes = amplitudes(trackKey, count, style == ProgressBarStyle.EQUALIZER)
@@ -66,7 +67,9 @@ fun StyledProgressBar(
                     val x = spacing * index + spacing / 2f
                     val h = if (style == ProgressBarStyle.EQUALIZER) size.height * (.10f + amp * .78f) else size.height * (.12f + amp * .55f)
                     val active = index + .5f <= progress * count
-                    drawSegment(x, size.height / 2f, spacing * .34f, h, if (active) NothingRed else Color(0xFF5A5A5A), segments)
+                    val baseline = if (style == ProgressBarStyle.EQUALIZER) size.height - 5.dp.toPx() else size.height / 2f
+                    val segmentCenter = if (style == ProgressBarStyle.EQUALIZER) baseline - h / 2f else baseline
+                    drawSegment(x, segmentCenter, spacing * .34f, h, if (active) NothingRed else Color(0xFF5A5A5A), segments)
                 }
                 drawLine(Color.White, Offset(size.width * progress, size.height * .08f), Offset(size.width * progress, size.height * .92f), 2.dp.toPx())
             }
@@ -74,21 +77,38 @@ fun StyledProgressBar(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, durationMs: Long) {
+    drawRoundRect(Color(0xFF101010), cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))
     val center = Offset(size.width / 2f, size.height / 2f)
-    val count = 64
-    val radius = size.minDimension * .27f
+    val count = 72
+    val radius = size.minDimension * .255f
+    val maxLength = size.minDimension * .20f
     repeat(count) { i ->
         val angle = (i.toFloat() / count * Math.PI * 2f).toFloat() - Math.PI.toFloat() / 2f
-        val amp = .55f + .45f * kotlin.math.abs(sin(i * .47f))
-        val length = size.minDimension * (.12f + amp * .18f)
+        val amp = (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f))).coerceIn(.25f, 1f)
+        val length = size.minDimension * (.11f + amp * .20f)
         val start = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
         val end = Offset(center.x + cos(angle) * (radius + length), center.y + sin(angle) * (radius + length))
         val active = i.toFloat() / count <= progress
-        if (segments == ProgressSegmentStyle.FULL) drawLine(if (active) NothingRed else Color(0xFF5A5A5A), start, end, 3.dp.toPx())
-        else drawCircle(if (active) NothingRed else Color(0xFF5A5A5A), if (segments == ProgressSegmentStyle.DOT) 2.2.dp.toPx() else 3.dp.toPx(), end)
+        when (segments) {
+            ProgressSegmentStyle.FULL -> drawLine(if (active) NothingRed else Color(0xFF666666), start, end, 3.2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            ProgressSegmentStyle.DOT -> drawCircle(if (active) NothingRed else Color(0xFF666666), 2.4.dp.toPx(), end)
+            ProgressSegmentStyle.SQUARE -> drawRect(if (active) NothingRed else Color(0xFF666666), Offset(end.x - 2.5.dp.toPx(), end.y - 2.5.dp.toPx()), Size(5.dp.toPx(), 5.dp.toPx()))
+        }
     }
-    drawCircle(Color(0xFF222222), radius * .72f, center)
+    val markerAngle = progress * Math.PI.toFloat() * 2f - Math.PI.toFloat() / 2f
+    drawCircle(Color.White, 4.dp.toPx(), Offset(center.x + cos(markerAngle) * (radius + maxLength + 7.dp.toPx()), center.y + sin(markerAngle) * (radius + maxLength + 7.dp.toPx())))
+    drawCircle(Color(0xFF101010), radius * .72f, center)
+    drawCircle(Color(0xFF3B3B3B), radius * .72f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER }
+    paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+    paint.textSize = 16.dp.toPx()
+    paint.color = android.graphics.Color.WHITE
+    drawContext.canvas.nativeCanvas.drawText(formatDuration(positionMs), center.x, center.y + 5.dp.toPx(), paint)
+    paint.typeface = android.graphics.Typeface.DEFAULT
+    paint.textSize = 9.dp.toPx()
+    paint.color = android.graphics.Color.rgb(145, 145, 145)
+    drawContext.canvas.nativeCanvas.drawText("${(progress * 100).toInt()}%", center.x, center.y + 23.dp.toPx(), paint)
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSegment(x: Float, y: Float, width: Float, height: Float, color: Color, style: ProgressSegmentStyle) {
