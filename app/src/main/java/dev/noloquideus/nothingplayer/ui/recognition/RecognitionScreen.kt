@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,9 +16,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -30,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -47,6 +54,7 @@ import dev.noloquideus.nothingplayer.recognition.RecognitionSource
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -54,7 +62,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 @Composable
-fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit) {
+fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatch: (String, String) -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as NothingPlayerApplication
     val vm: RecognitionViewModel = viewModel(factory = remember(app) { object : ViewModelProvider.Factory {
@@ -82,15 +90,31 @@ fun RecognitionScreen(onBack: () -> Unit, onSaveMatch: (String, String) -> Unit)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("RECOGNIZE", "Recognize nearby music or an audio file", { vm.cancel(); onBack() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = {
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start(null)
-                    else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("RECOGNIZE FROM MICROPHONE") }
-                OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("RECOGNIZE AUDIO FILE")
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Surface(
+                        onClick = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start(null)
+                            else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(220.dp),
+                        shape = CircleShape,
+                        color = NothingRed,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(Icons.Default.Mic, contentDescription = "Recognize", tint = NothingWhite, modifier = Modifier.size(64.dp))
+                            Text("SHAZAM", color = NothingWhite, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
-                Text("Shazam uses Audile/SongRec fingerprinting without a key. AcoustID works best with a full recording. AudD and ACRCloud need personal credentials and may impose limits.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
+                        Text("SHAZAM SETTINGS")
+                    }
+                    OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !state.busy, modifier = Modifier.weight(1f)) {
+                        Text("FROM FILE")
+                    }
+                }
                 if (state.status.isNotBlank()) Text(state.status, color = NothingRed)
                 state.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 state.results.forEach { match ->

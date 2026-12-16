@@ -269,6 +269,7 @@ fun NothingPlayerApp(
         composable(Routes.Identify) {
             RecognitionScreen(
                 onBack = navController::popBackStack,
+                onOpenSettings = { navController.navigate(Routes.Settings) },
                 onSaveMatch = { title, artist ->
                     libraryViewModel.saveRecognized(title, artist)
                     navController.popBackStack()
