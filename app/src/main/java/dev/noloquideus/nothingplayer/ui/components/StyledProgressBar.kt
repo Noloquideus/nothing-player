@@ -84,10 +84,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Fl
     val count = 72
     val radius = size.minDimension * .255f
     val maxLength = size.minDimension * .20f
+    val energy = frame?.brightness?.average()?.coerceIn(.05, 1.0)?.toFloat() ?: .45f
+    val beatPulse = (.25f + energy * 2.2f).coerceIn(.25f, 1.35f)
     repeat(count) { i ->
         val angle = (i.toFloat() / count * Math.PI * 2f).toFloat() - Math.PI.toFloat() / 2f
-        val amp = frameAmplitude(frame, i, count) ?: (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f)))
-        val length = size.minDimension * (.11f + amp * .20f)
+        val texture = frameAmplitude(frame, i, count) ?: (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f)))
+        val amp = (texture * .28f + beatPulse * .72f).coerceIn(.12f, 1.35f)
+        val length = size.minDimension * (.07f + amp * .25f)
         val start = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
         val end = Offset(center.x + cos(angle) * (radius + length), center.y + sin(angle) * (radius + length))
         val active = i.toFloat() / count <= progress
