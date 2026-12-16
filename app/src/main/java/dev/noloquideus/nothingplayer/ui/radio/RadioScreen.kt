@@ -99,42 +99,24 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                             expanded = showFilters,
                             onDismissRequest = { showFilters = false },
                         ) {
-                            when (state.tab) {
-                                RadioTab.COUNTRIES -> FilterMenuItems(
-                                    title = "COUNTRY",
-                                    values = COUNTRIES,
-                                    selected = state.country,
-                                    onSelect = { viewModel.selectCountry(it); showFilters = false },
-                                )
-                                RadioTab.GENRES -> FilterMenuItems(
-                                    title = "GENRE",
-                                    values = GENRES,
-                                    selected = state.genre,
-                                    onSelect = { viewModel.selectGenre(it); showFilters = false },
-                                )
-                                else -> {
-                                    DropdownMenuItem(
-                                        text = { Text("Choose COUNTRIES or GENRES first") },
-                                        onClick = { showFilters = false },
-                                    )
-                                }
-                            }
+                            RadioFilterMenu(
+                                state = state,
+                                onSource = { viewModel.selectSource(it); showFilters = false },
+                                onTab = { viewModel.selectTab(it); showFilters = false },
+                                onCountry = { viewModel.selectCountry(it); showFilters = false },
+                                onGenre = { viewModel.selectGenre(it); showFilters = false },
+                            )
                         }
                     }
                     IconButton(onClick = { showAddStation = true }) {
                         Icon(Icons.Default.Add, "Add station", tint = NothingRed)
                     }
                 }
-                SourceRow(state.source, viewModel::selectSource)
                 Text(
                     sourceCaption(state.source),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                 )
-                TabRow(state.tab) { tab ->
-                    showFilters = false
-                    viewModel.selectTab(tab)
-                }
                 state.error?.let { message ->
                     SectionCard {
                         Text(message, color = NothingRed)
@@ -262,6 +244,48 @@ private fun FilterMenuItems(
             text = { Text(if (selected == value) "✓ $value" else value) },
             onClick = { onSelect(value.takeIf { it != selected }) },
         )
+    }
+}
+
+@Composable
+private fun RadioFilterMenu(
+    state: RadioUiState,
+    onSource: (RadioSource) -> Unit,
+    onTab: (RadioTab) -> Unit,
+    onCountry: (String?) -> Unit,
+    onGenre: (String?) -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text("RESOURCES", color = NothingRed, fontWeight = FontWeight.Bold) },
+        onClick = {},
+        enabled = false,
+    )
+    RadioSource.entries.filterNot { it == RadioSource.CUSTOM }.forEach { source ->
+        DropdownMenuItem(
+            text = { Text(if (state.source == source) "✓ ${source.title.uppercase()}" else source.title.uppercase()) },
+            onClick = { onSource(source) },
+        )
+    }
+    DropdownMenuItem(
+        text = { Text("BROWSE", color = NothingRed, fontWeight = FontWeight.Bold) },
+        onClick = {},
+        enabled = false,
+    )
+    listOf(
+        RadioTab.FOR_YOU to "FOR YOU",
+        RadioTab.POPULAR to "POPULAR",
+        RadioTab.COUNTRIES to "COUNTRIES",
+        RadioTab.GENRES to "GENRES",
+    ).forEach { (tab, label) ->
+        DropdownMenuItem(
+            text = { Text(if (state.tab == tab) "✓ $label" else label) },
+            onClick = { onTab(tab) },
+        )
+    }
+    when (state.tab) {
+        RadioTab.COUNTRIES -> FilterMenuItems("COUNTRY", COUNTRIES, state.country, onCountry)
+        RadioTab.GENRES -> FilterMenuItems("GENRE", GENRES, state.genre, onGenre)
+        else -> Unit
     }
 }
 
