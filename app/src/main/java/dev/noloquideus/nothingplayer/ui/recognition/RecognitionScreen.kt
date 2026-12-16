@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
@@ -150,7 +151,7 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
 private fun IdentifyButton(enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(320.dp)
+            .size(270.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -176,27 +177,28 @@ private fun IdentifyButton(enabled: Boolean, onClick: () -> Unit) {
             drawLine(Color.White.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(size.width - radius * .08f - mark, center.y), androidx.compose.ui.geometry.Offset(size.width - radius * .08f, center.y), strokeWidth = 2f)
             drawLine(Color.White.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f - mark), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f), strokeWidth = 2f)
 
-            val columns = 13
-            val dotSpacing = radius * .065f
+            val columns = 10
+            val dotSpacing = radius * .045f
             for (x in -columns..columns) {
                 val envelope = (1f - kotlin.math.abs(x) / columns.toFloat()).pow(.72f)
-                val height = (envelope * 8f + 1f).toInt()
+                val height = (envelope * 6f + 1f).toInt()
                 for (y in -height..height) {
                     val distance = kotlin.math.abs(y) / height.coerceAtLeast(1).toFloat()
                     if (distance < .95f) {
                         drawCircle(
                             Color.White.copy(alpha = (.55f + (1f - distance) * .45f).coerceIn(0f, 1f)),
                             radius * .018f,
-                            androidx.compose.ui.geometry.Offset(center.x + x * dotSpacing, center.y - radius * .08f + y * dotSpacing),
+                            androidx.compose.ui.geometry.Offset(center.x + x * dotSpacing, center.y - radius * .06f + y * dotSpacing),
                         )
                     }
                 }
             }
             drawCircle(NothingRed, radius * .024f, androidx.compose.ui.geometry.Offset(center.x, center.y - radius * .53f))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 132.dp)) {
-            NothingDotTitle("IDENTIFY", compact = true, color = NothingWhite, modifier = Modifier.width(150.dp))
-            NothingDotTitle("TAP TO START", compact = true, color = Color(0xFF3B3B3B), modifier = Modifier.width(190.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.offset(y = 38.dp)) {
+            NothingDotTitle("IDENTIFY", compact = true, color = NothingWhite, modifier = Modifier.width(140.dp))
+            Spacer(Modifier.height(8.dp))
+            NothingDotTitle("TAP TO START", compact = true, color = Color(0xFF3B3B3B), modifier = Modifier.width(180.dp))
         }
     }
 }
