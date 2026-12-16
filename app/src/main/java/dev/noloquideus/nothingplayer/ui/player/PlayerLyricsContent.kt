@@ -69,36 +69,9 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
     val value = track?.let { current -> if (synced) current.lyricsLrc.ifBlank { current.lyrics } else current.lyrics }.orEmpty()
     val lrcLines = remember(value) { LrcParser.parse(value) }
     val activeLine = remember(lrcLines, positionMs) { LrcParser.lineAt(lrcLines, positionMs) }
-    var section by remember(track?.uri) { mutableStateOf(if (value.isBlank()) LyricsSection.GROQ else LyricsSection.DISPLAY) }
+    var section by remember(track?.uri) { mutableStateOf(LyricsSection.DISPLAY) }
     LaunchedEffect(value) { if (value.isNotBlank()) section = LyricsSection.DISPLAY }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                LyricsSection.DISPLAY to "LYRICS",
-                LyricsSection.GROQ to "GROQ",
-                LyricsSection.WHISPER to "WHISPER.CPP",
-            ).forEach { (target, label) ->
-                Text(
-                    label,
-                    modifier = Modifier.weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (section == target) NothingRed else NothingSurfaceHigh)
-                        .clickable {
-                            section = target
-                            when (target) {
-                                LyricsSection.GROQ -> onGenerationMethodChange(LrcGenerationMethod.GROQ)
-                                LyricsSection.WHISPER -> onGenerationMethodChange(LrcGenerationMethod.WHISPER_CPP)
-                                LyricsSection.DISPLAY -> Unit
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
         when (section) {
             LyricsSection.GROQ, LyricsSection.WHISPER -> {
                 val method = if (section == LyricsSection.GROQ) LrcGenerationMethod.GROQ else LrcGenerationMethod.WHISPER_CPP
@@ -135,7 +108,7 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                     // plain-text view. When LRC is missing, the synced view falls
                     // back to the available plain text below.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(true to "LRC / SYNCED", false to "PLAIN TEXT").forEach { (isSynced, label) ->
+                        listOf(true to "SYNCED", false to "PLAIN").forEach { (isSynced, label) ->
                             Text(
                                 label,
                                 modifier = Modifier.clip(RoundedCornerShape(20.dp))
@@ -147,13 +120,13 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                             )
                         }
                     }
-                    TextButton(onClick = onFindOnline, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
+                    if (value.isBlank()) TextButton(onClick = { track?.let(onEdit) }, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
                             Text(if (loading) "Searching lyrics…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { section = LyricsSection.GROQ }) { Text("OPEN GENERATION") }
+                            TextButton(onClick = { track?.let(onEdit) }, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
                         }
                         lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
                         !synced -> Text(lrcLines.joinToString("\n\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)

@@ -124,7 +124,29 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             Spacer(Modifier.height(if (panel == PlayerPanel.LYRICS) 4.dp else 12.dp))
             when (panel) {
                 PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, globalProgress.barStyle == ProgressBarStyle.RADIAL || track?.progressBarStyle == ProgressBarStyle.RADIAL.name, Modifier.weight(1f))
-                PlayerPanel.LYRICS -> LyricsContent(track, playback.positionMs, lyricsLoading, lyricsError, syncedLyrics, lyricsSource, lrcGenerationMethod, whisperModel, whisperModelInstalled, whisperDownload, { syncedLyrics = it }, { showLyricsSources = true }, { showLyricsSearch = true }, { viewModel.selectLrcGenerationMethod(it) }, { viewModel.selectWhisperModel(it) }, viewModel::downloadWhisperModel, viewModel::deleteWhisperModel, onEditTrack, viewModel::seekTo, { if (lrcGenerationMethod == LrcGenerationMethod.GROQ && !groqKeyConfigured) showGroqKeyDialog = true else viewModel.generateLyrics(track, lrcGenerationMethod) }, Modifier.weight(1f))
+                PlayerPanel.LYRICS -> LyricsContent(
+                    track = track,
+                    positionMs = playback.positionMs,
+                    loading = lyricsLoading,
+                    error = lyricsError,
+                    synced = syncedLyrics,
+                    source = lyricsSource,
+                    generationMethod = lrcGenerationMethod,
+                    whisperModel = whisperModel,
+                    whisperModelInstalled = whisperModelInstalled,
+                    whisperDownload = whisperDownload,
+                    onSyncedChange = { syncedLyrics = it },
+                    onSourceChange = {},
+                    onFindOnline = {},
+                    onGenerationMethodChange = {},
+                    onWhisperModelChange = {},
+                    onDownloadWhisperModel = {},
+                    onDeleteWhisperModel = {},
+                    onEdit = onEditTrack,
+                    onSeekToLine = viewModel::seekTo,
+                    onGenerate = {},
+                    modifier = Modifier.weight(1f),
+                )
                 PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, track, onEditTrack, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
