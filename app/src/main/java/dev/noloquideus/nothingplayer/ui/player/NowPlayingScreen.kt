@@ -287,8 +287,10 @@ private fun PlayerDock(track: Track?, state: PlaybackState, selected: PlayerPane
                     durationMs = state.durationMs,
                     enabled = track != null,
                     modifier = Modifier.fillMaxWidth(0.9f),
-                    style = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() }?.takeUnless { globalProgress.useGlobal } ?: globalProgress.barStyle,
-                    segments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() }?.takeUnless { globalProgress.useGlobal } ?: globalProgress.segmentStyle,
+                    // A local track/playlist override wins independently for each setting.
+                    // The global style is used only when that setting is explicitly GLOBAL.
+                    style = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle,
+                    segments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle,
                     onSeekFinished = seek,
                 )
             }
