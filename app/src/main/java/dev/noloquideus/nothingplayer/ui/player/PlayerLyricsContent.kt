@@ -101,32 +101,34 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                 }
             }
             LyricsSection.DISPLAY -> {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // This is a format selector, not an availability indicator:
                     // keep it visible even when a track has no LRC yet, so the
                     // user can always return from generated/search views to the
                     // plain-text view. When LRC is missing, the synced view falls
                     // back to the available plain text below.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(true to "SYNCED", false to "PLAIN").forEach { (isSynced, label) ->
-                            Text(
-                                label,
-                                modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                                    .background(if (synced == isSynced) NothingRed else NothingSurfaceHigh)
-                                    .clickable { onSyncedChange(isSynced) }
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
+                    NothingSegmentedControl(
+                        options = listOf("SYNCED", "PLAIN"),
+                        selectedIndex = if (synced) 0 else 1,
+                        onSelected = { onSyncedChange(it == 0) },
+                    )
+                    if (value.isBlank()) {
+                        OutlinedButton(
+                            onClick = { track?.let(onEdit) },
+                            enabled = track != null,
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("FIND TEXT", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                         }
                     }
-                    if (value.isBlank()) TextButton(onClick = { track?.let(onEdit) }, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
                             Text(if (loading) "Searching lyrics…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { track?.let(onEdit) }, enabled = track != null) { Text("FIND TEXT", color = NothingRed) }
                         }
                         lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
                         !synced -> Text(lrcLines.joinToString("\n\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
