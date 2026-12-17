@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.dna.DnaComparison
 import dev.noloquideus.nothingplayer.dna.compareAudioDna
 import dev.noloquideus.nothingplayer.model.Track
@@ -87,7 +88,10 @@ internal fun AudioDnaCompareView(
     onOpenTrack: (String) -> Unit,
 ) {
     val candidates = remember(tracks, profiles, first.trackUri) {
-        val validUris = profiles.map { it.trackUri }.toSet()
+        val validUris = profiles.asSequence()
+            .filter { profile -> tracks.any { it.uri == profile.trackUri && it.isAvailable && profile.sourceHash == AudioDnaRepository.sourceHash(it) } }
+            .map { it.trackUri }
+            .toSet()
         tracks.filter { it.uri != first.trackUri && it.uri in validUris && it.isAvailable }
     }
     var selectedUri by remember(first.trackUri, candidates) { mutableStateOf(candidates.firstOrNull()?.uri) }
@@ -159,9 +163,10 @@ private fun DnaComparisonCard(comparison: DnaComparison) {
     NothingOutlineCard {
         DnaSectionTitleForViews("COMPARISON")
         DnaViewMetric("SIMILARITY", "${comparison.similarity.toInt()}%")
-        DnaViewMetric("HARMONIC COMPATIBILITY", "${(comparison.harmonicCompatibility * 100).toInt()}%")
-        DnaViewMetric("TEMPO DIFFERENCE", if (comparison.tempoDifference == 0) "Unknown" else "${comparison.tempoDifference} BPM")
-        DnaViewMetric("LOUDNESS DIFFERENCE", String.format(java.util.Locale.US, "%.1f LUFS", comparison.loudnessDifference))
+        DnaViewMetric("HARMONIC COMPATIBILITY", if (comparison.harmonicKnown) "${(comparison.harmonicCompatibility * 100).toInt()}% · conf ${(comparison.harmonicConfidence * 100).toInt()}%" else "Unknown")
+        DnaViewMetric("TEMPO DIFFERENCE", if (comparison.tempoKnown) "${comparison.tempoDifference} BPM · conf ${(comparison.tempoConfidence * 100).toInt()}%" else "Unknown")
+        DnaViewMetric("COVERAGE", "${(comparison.coverage * 100).toInt()}%")
+        DnaViewMetric("LOUDNESS DIFFERENCE", if (comparison.loudnessDifference == 0f) "Unknown" else String.format(java.util.Locale.US, "%.1f LUFS", comparison.loudnessDifference))
     }
 }
 
@@ -179,6 +184,7 @@ private fun DnaComparisonRadar(first: AudioDnaEntity, second: AudioDnaEntity) {
                 Text("Selected track", fontSize = 12.sp)
             }
         }
+        Text("Energy · Bass · Brightness · Warmth · Dynamic · Rhythm · Atmosphere", fontSize = 10.sp, color = Color.Gray)
     }
 }
 
@@ -222,7 +228,7 @@ private fun DnaMetricTable(comparison: DnaComparison) {
     NothingOutlineCard {
         DnaSectionTitleForViews("METRICS")
         comparison.metricDifferences.forEach { metric ->
-            DnaViewMetric(metric.metric, "Δ ${metric.difference.times(100).toInt()}%")
+            DnaViewMetric(metric.metric, "A ${metric.firstValue.toInt()} · B ${metric.secondValue.toInt()} · Δ ${metric.difference.times(100).toInt()}%")
         }
     }
 }

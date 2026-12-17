@@ -70,7 +70,7 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
         value = withContext(Dispatchers.Default) { buildGraph(tracks, profiles, mode, effectiveNodeLimit) }
     }
     val selectedNode = graph.nodes.firstOrNull { it.track.uri == selectedUri }
-    val cluster = selectedNode?.let { node -> graph.nodes.filter { it.group == node.group }.map { it.track } }.orEmpty()
+    val cluster = selectedNode?.let { node -> connectedCluster(node.track.uri, graph) }.orEmpty()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -174,8 +174,10 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
 }
 
 private fun buildGraph(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode: NetworkMode, maxNodes: Int): NetworkGraph {
-    val byUri = profiles.associateBy { it.trackUri }
     val available = tracks.filter(Track::isAvailable).take(maxNodes.coerceIn(1, tracks.count(Track::isAvailable).coerceAtLeast(1)))
+    val byUri = profiles.asSequence()
+        .filter { profile -> available.any { track -> track.uri == profile.trackUri && AudioDnaRepository.sourceHash(track) == profile.sourceHash } }
+        .associateBy { it.trackUri }
     val groups = available.associateWith { track ->
         val profile = byUri[track.uri]
         when (mode) {
@@ -194,7 +196,7 @@ private fun buildGraph(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode
         val a = byUri[available[i].uri]
         val b = byUri[available[j].uri]
         val weight = when (mode) {
-            NetworkMode.DNA -> if (a != null && b != null) compareAudioDna(a, b).similarity / 100f else 0f
+            NetworkMode.DNA -> if (a != null && b != null) compareAudioDna(a, b).let { if (it.coverage >= .55f) it.similarity / 100f else 0f } else 0f
             else -> if (groups[available[i]] == groups[available[j]] && groups[available[i]] != "Unknown") 0.78f else 0f
         }
         if (weight >= .54f) edges += NetworkEdge(available[i].uri, available[j].uri, weight)
@@ -229,4 +231,18 @@ private fun buildGraph(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode
         }
     }
     return NetworkGraph(available.mapIndexed { index, track -> NetworkNode(track, byUri[track.uri], positions[index], groups[track] ?: "Unknown") }, visibleEdges)
+}
+
+private fun connectedCluster(uri: String, graph: NetworkGraph): List<Track> {
+    val adjacency = mutableMapOf<String, MutableSet<String>>()
+    graph.edges.forEach { edge ->
+        adjacency.getOrPut(edge.from) { mutableSetOf() }.add(edge.to)
+        adjacency.getOrPut(edge.to) { mutableSetOf() }.add(edge.from)
+    }
+    val visited = mutableSetOf(uri)
+    val pending = ArrayDeque<String>().apply { add(uri) }
+    while (pending.isNotEmpty()) {
+        adjacency[pending.removeFirst()].orEmpty().forEach { neighbor -> if (visited.add(neighbor)) pending.addLast(neighbor) }
+    }
+    return graph.nodes.filter { it.track.uri in visited }.map { it.track }
 }
