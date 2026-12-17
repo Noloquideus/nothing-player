@@ -42,6 +42,11 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SyncAlt
+import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +79,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -93,6 +99,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.R
@@ -107,10 +118,11 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenNetwork: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenNetwork: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
     val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
     val currentMediaId by viewModel.currentMediaId.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -140,6 +152,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         if (uris.isNotEmpty()) viewModel.import(uris)
     }
     var pendingAttach by remember { mutableStateOf<Track?>(null) }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    var queueMenuOpen by remember { mutableStateOf(false) }
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val track = pendingAttach
         pendingAttach = null
@@ -212,12 +226,34 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                 Spacer(Modifier.width(8.dp))
                 Text("${allTracks.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { }) { Icon(Icons.Default.KeyboardArrowDown, "Filters", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { filterMenuOpen = !filterMenuOpen }) {
+                    Icon(filterIcon(libraryFilter), "Filter: ${libraryFilter.title}", tint = if (filterMenuOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp).rotate(if (filterMenuOpen) 180f else 0f))
+                }
                 IconButton(onClick = { }) { Icon(Icons.Default.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton(onClick = { }) { Icon(Icons.Default.Shuffle, "Shuffle", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { queueMenuOpen = true }) { Icon(Icons.Default.SyncAlt, "Build queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = viewModel::openCreateSong) {
                     Icon(Icons.Default.Add, "Add track", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+              }
+              AnimatedVisibility(
+                  visible = filterMenuOpen,
+                  enter = expandVertically() + fadeIn(),
+                  exit = shrinkVertically() + fadeOut(),
+              ) {
+                  Surface(Modifier.fillMaxWidth().padding(top = 6.dp), color = NothingSurface, shape = RoundedCornerShape(14.dp)) {
+                      Column(Modifier.padding(vertical = 4.dp)) {
+                          LibraryFilter.entries.forEach { option ->
+                              Row(
+                                  Modifier.fillMaxWidth().clickable { viewModel.setLibraryFilter(option); filterMenuOpen = false }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                  verticalAlignment = Alignment.CenterVertically,
+                              ) {
+                                  Icon(filterIcon(option), null, tint = if (libraryFilter == option) NothingRed else NothingWhite, modifier = Modifier.size(19.dp))
+                                  Text(option.title, Modifier.padding(start = 12.dp), color = if (libraryFilter == option) NothingRed else NothingWhite)
+                              }
+                          }
+                      }
+                  }
               }
             }
             if (allTracks.isEmpty()) {
@@ -284,6 +320,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             }
         }
         }
+    }
+    if (queueMenuOpen) {
+        LibraryQueueSheet(
+            onRandom = { queueMenuOpen = false; onRandomQueue() },
+            onDiscovery = { queueMenuOpen = false; onDiscoveryQueue() },
+            onDna = { queueMenuOpen = false; onDnaQueue() },
+            onHarmony = { queueMenuOpen = false; onHarmonyQueue() },
+            onDismiss = { queueMenuOpen = false },
+        )
     }
     editingTrack?.let { track ->
         val latestTrack = allTracks.firstOrNull { it.uri == track.uri } ?: track
@@ -592,6 +637,47 @@ private fun SheetListAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
         Icon(icon, label, modifier = Modifier.size(27.dp), tint = if (destructive) NothingRed else NothingWhite)
         Spacer(Modifier.width(18.dp))
         Text(label, style = MaterialTheme.typography.titleMedium, color = if (destructive) NothingRed else MaterialTheme.colorScheme.onBackground)
+    }
+}
+
+private fun filterIcon(filter: LibraryFilter) = when (filter) {
+    LibraryFilter.DEFAULT -> Icons.Default.Reorder
+    LibraryFilter.TITLE, LibraryFilter.ARTIST -> Icons.Default.SortByAlpha
+    LibraryFilter.MOST_PLAYED, LibraryFilter.LEAST_PLAYED -> Icons.Default.TrendingUp
+    LibraryFilter.RECENT -> Icons.Default.Schedule
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryQueueSheet(
+    onRandom: () -> Unit,
+    onDiscovery: () -> Unit,
+    onDna: () -> Unit,
+    onHarmony: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("QUEUE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            LibraryQueueAction(Icons.Default.Shuffle, "Random", "Случайный порядок всей библиотеки", onRandom)
+            LibraryQueueAction(Icons.Default.Schedule, "Discovery", "Сначала реже всего прослушиваемые", onDiscovery)
+            LibraryQueueAction(Icons.Default.GraphicEq, "DNA queue", "Очередь по акустическому сходству текущего трека", onDna)
+            LibraryQueueAction(Icons.Default.People, "Harmony", "Очередь по совместимым тональностям", onHarmony)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun LibraryQueueAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(NothingSurface), contentAlignment = Alignment.Center) {
+            Icon(icon, title, tint = NothingWhite, modifier = Modifier.size(25.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

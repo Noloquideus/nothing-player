@@ -48,7 +48,7 @@ class TrackRepository(
     private val protection = LibraryProtection(context)
     private val bundles = TrackBundleManager(context)
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
-    fun pagedTracks(query: String, artistId: Long?, artistName: String): Flow<PagingData<Track>> =
+    fun pagedTracks(query: String, artistId: Long?, artistName: String, sortMode: String = "default"): Flow<PagingData<Track>> =
         Pager(
             config = PagingConfig(
                 pageSize = 50,
@@ -56,7 +56,7 @@ class TrackRepository(
                 prefetchDistance = 10,
                 enablePlaceholders = false,
             ),
-            pagingSourceFactory = { dao.pagingSource(query, artistId, artistName) },
+            pagingSourceFactory = { dao.pagingSource(query, artistId, artistName, sortMode) },
         ).flow.map { page -> page.map(TrackEntity::asExternalModel) }
     val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
     val mostPlayed: Flow<List<Track>> = dao.observeMostPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }

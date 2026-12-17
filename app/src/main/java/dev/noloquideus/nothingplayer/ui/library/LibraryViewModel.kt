@@ -49,6 +49,17 @@ data class MusicSourceSearchUiState(
     val searching: Boolean = false,
 )
 
+enum class LibraryFilter(val title: String, val sortKey: String) {
+    DEFAULT("Added order", "default"),
+    TITLE("Title", "title"),
+    ARTIST("Artist", "artist"),
+    MOST_PLAYED("Most played", "most_played"),
+    LEAST_PLAYED("Least played", "least_played"),
+    RECENT("Recently added", "recent"),
+}
+
+private data class LibraryPagingQuery(val search: String, val artistId: Long?, val artistName: String, val sortMode: String)
+
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val repository: TrackRepository,
@@ -63,6 +74,8 @@ class LibraryViewModel(
     val glyphPresets = glyphPresetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val globalEqualizer = equalizerSettingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     private val query = MutableStateFlow("")
+    private val _libraryFilter = MutableStateFlow(LibraryFilter.DEFAULT)
+    val libraryFilter = _libraryFilter.asStateFlow()
     val searchQuery = query.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
@@ -106,11 +119,12 @@ class LibraryViewModel(
         query.debounce(250).distinctUntilChanged(),
         _selectedArtistId,
         artists,
-    ) { search, artistId, artistRows ->
+        _libraryFilter,
+    ) { search, artistId, artistRows, filter ->
         val artistName = artistRows.firstOrNull { it.id == artistId }?.name.orEmpty()
-        Triple(search.trim(), artistId, artistName)
-    }.flatMapLatest { (search, artistId, artistName) ->
-        repository.pagedTracks(search, artistId, artistName)
+        LibraryPagingQuery(search.trim(), artistId, artistName, filter.sortKey)
+    }.flatMapLatest { (search, artistId, artistName, sortMode) ->
+        repository.pagedTracks(search, artistId, artistName, sortMode)
     }.cachedIn(scope)
     val playbackState = playback.state
     /** Media id changes only when the track changes; unlike playbackState this does not
@@ -125,6 +139,7 @@ class LibraryViewModel(
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     fun setSearchQuery(value: String) { query.value = value }
+    fun setLibraryFilter(filter: LibraryFilter) { _libraryFilter.value = filter }
     fun openArtists() { _artistSheetOpen.value = true }
     fun closeArtists() { _artistSheetOpen.value = false }
     fun selectArtist(id: Long?) { _selectedArtistId.value = id }

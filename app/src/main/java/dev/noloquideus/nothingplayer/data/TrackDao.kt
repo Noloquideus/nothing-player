@@ -19,9 +19,15 @@ interface TrackDao {
         SELECT * FROM tracks
         WHERE (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
           AND (:artistId IS NULL OR artistId = :artistId OR artist LIKE '%' || :artistName || '%' COLLATE NOCASE)
-        ORDER BY sortOrder ASC, importedAt ASC
+        ORDER BY
+          CASE WHEN :sortMode = 'title' THEN lower(title) END ASC,
+          CASE WHEN :sortMode = 'artist' THEN lower(artist) END ASC,
+          CASE WHEN :sortMode = 'most_played' THEN playCount END DESC,
+          CASE WHEN :sortMode = 'least_played' THEN playCount END ASC,
+          CASE WHEN :sortMode = 'recent' THEN importedAt END DESC,
+          sortOrder ASC, importedAt ASC
     """)
-    fun pagingSource(query: String, artistId: Long?, artistName: String): PagingSource<Int, TrackEntity>
+    fun pagingSource(query: String, artistId: Long?, artistName: String, sortMode: String): PagingSource<Int, TrackEntity>
 
     @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
     suspend fun getAll(): List<TrackEntity>

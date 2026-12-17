@@ -226,6 +226,10 @@ fun NothingPlayerApp(
                 onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenAlbums = { navController.navigate(Routes.Albums) },
                 onOpenAudioDna = openAudioDna,
+                onRandomQueue = playerViewModel::startRandomQueue,
+                onDiscoveryQueue = playerViewModel::startDiscoveryQueue,
+                onDnaQueue = playerViewModel::startDnaQueue,
+                onHarmonyQueue = playerViewModel::startHarmonyQueue,
             )
         }
         composable(Routes.Player) {
