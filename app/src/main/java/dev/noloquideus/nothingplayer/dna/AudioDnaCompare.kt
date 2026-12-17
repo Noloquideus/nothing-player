@@ -3,91 +3,63 @@ package dev.noloquideus.nothingplayer.dna
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-data class MetricDifference(
-    val metric: String,
-    val firstValue: Float,
-    val secondValue: Float,
-    val difference: Float,
-)
+data class MetricDifference(val metric: String, val firstValue: Float, val secondValue: Float, val difference: Float)
+data class SimilarityWeights(val energy: Float = .20f, val spectrum: Float = .18f, val tempo: Float = .16f, val key: Float = .14f, val timbre: Float = .18f, val loudness: Float = .06f, val truePeak: Float = .04f, val loudnessRange: Float = .04f)
+data class SimilarityResult(val score: Float?, val coverage: Float, val metricDifferences: List<MetricDifference>)
+data class HarmonicCompatibility(val score: Float, val confidence: Float, val known: Boolean, val first: CamelotKey? = null, val second: CamelotKey? = null)
+data class DnaComparison(val similarity: Float, val harmonicCompatibility: Float, val tempoDifference: Int, val loudnessDifference: Float, val metricDifferences: List<MetricDifference>, val coverage: Float = 1f, val truePeakDifference: Float? = null, val loudnessRangeDifference: Float? = null, val harmonicConfidence: Float = 0f, val harmonicKnown: Boolean = false)
+enum class CamelotMode { MAJOR, MINOR }
+data class CamelotKey(val number: Int, val mode: CamelotMode) { init { require(number in 1..12) } }
 
-data class DnaComparison(
-    val similarity: Float,
-    val harmonicCompatibility: Float,
-    val tempoDifference: Int,
-    val loudnessDifference: Float,
-    val metricDifferences: List<MetricDifference>,
-)
+object AudioSimilarityEngine {
+    fun compare(first: AudioDnaEntity, second: AudioDnaEntity, weights: SimilarityWeights = SimilarityWeights()): SimilarityResult {
+        val differences = mutableListOf<WeightedDifference>()
+        fun add(name: String, weight: Float, left: Float?, right: Float?, scale: Float = 1f) { if (left != null && right != null && weight > 0f) differences += WeightedDifference(name, left, right, weight, scale) }
+        add("Energy", weights.energy, first.energy.toFloat(), second.energy.toFloat(), 100f)
+        listOf("Bass" to (first.bass to second.bass), "Brightness" to (first.brightness to second.brightness), "Warmth" to (first.warmth to second.warmth), "Atmosphere" to (first.atmospheric to second.atmospheric)).forEach { (name, v) -> add(name, weights.spectrum / 4f, v.first.toFloat(), v.second.toFloat(), 100f) }
+        listOf("Dynamic" to (first.dynamic to second.dynamic), "Rhythm" to (first.rhythmic to second.rhythmic), "Danceability" to (first.danceability to second.danceability), "Valence" to (first.valence to second.valence)).forEach { (name, v) -> add(name, weights.timbre / 4f, v.first.toFloat(), v.second.toFloat(), 100f) }
+        if (first.bpm > 0 && second.bpm > 0) add("Tempo", weights.tempo, normalizedTempoDistance(first.bpm, second.bpm), 0f)
+        val harmony = evaluateHarmonicCompatibility(first.musicalKey, second.musicalKey, first.keyConfidence, second.keyConfidence)
+        if (harmony.known) add("Key", weights.key, 1f - harmony.score, 0f)
+        add("LUFS", weights.loudness, first.integratedLufsMeasured, second.integratedLufsMeasured, 40f)
+        add("True peak", weights.truePeak, first.truePeakDbtpMeasured, second.truePeakDbtpMeasured, 12f)
+        add("LRA", weights.loudnessRange, first.loudnessRangeLuMeasured, second.loudnessRangeLuMeasured, 20f)
+        val total = listOf(weights.energy, weights.spectrum, weights.tempo, weights.key, weights.timbre, weights.loudness, weights.truePeak, weights.loudnessRange).filter { it > 0f }.sum()
+        val used = differences.sumOf { it.weight.toDouble() }.toFloat()
+        val coverage = if (total > 0f) (used / total).coerceIn(0f, 1f) else 0f
+        val distance = if (used > 0f) sqrt(differences.sumOf { val n = (abs(it.first - it.second) / it.scale).coerceIn(0f, 1f); (it.weight * n * n).toDouble() } / used).toFloat() else null
+        return SimilarityResult(distance?.let { 100f * (1f - it).coerceIn(0f, 1f) }, coverage, differences.map { MetricDifference(it.name, it.first, it.second, (abs(it.first - it.second) / it.scale).coerceIn(0f, 1f)) })
+    }
+    private data class WeightedDifference(val name: String, val first: Float, val second: Float, val weight: Float, val scale: Float)
+}
 
-/** Normalized weighted comparison used by DNA mixes and the Harmony queue. */
 fun compareAudioDna(first: AudioDnaEntity, second: AudioDnaEntity): DnaComparison {
-    val metrics = listOf(
-        "Energy" to (first.energy.toFloat() to second.energy.toFloat()),
-        "Bass" to (first.bass.toFloat() to second.bass.toFloat()),
-        "Brightness" to (first.brightness.toFloat() to second.brightness.toFloat()),
-        "Warmth" to (first.warmth.toFloat() to second.warmth.toFloat()),
-        "Dynamic" to (first.dynamic.toFloat() to second.dynamic.toFloat()),
-        "Rhythm" to (first.rhythmic.toFloat() to second.rhythmic.toFloat()),
-        "Atmosphere" to (first.atmospheric.toFloat() to second.atmospheric.toFloat()),
-        "Danceability" to (first.danceability.toFloat() to second.danceability.toFloat()),
-        "Valence" to (first.valence.toFloat() to second.valence.toFloat()),
-    )
-    val differences = metrics.map { (name, values) ->
-        MetricDifference(name, values.first, values.second, abs(values.first - values.second) / 100f)
-    }
-    val distance = sqrt(differences.sumOf { (it.difference * it.difference).toDouble() } / differences.size)
-    val harmony = harmonicCompatibility(first.musicalKey, second.musicalKey)
-    return DnaComparison(
-        similarity = (1f - distance.toFloat()).coerceIn(0f, 1f) * 100f,
-        harmonicCompatibility = harmony,
-        tempoDifference = if (first.bpm > 0 && second.bpm > 0) abs(first.bpm - second.bpm) else 0,
-        loudnessDifference = abs(first.loudnessLufs - second.loudnessLufs),
-        metricDifferences = differences,
-    )
+    val result = AudioSimilarityEngine.compare(first, second)
+    val harmony = evaluateHarmonicCompatibility(first.musicalKey, second.musicalKey, first.keyConfidence, second.keyConfidence)
+    return DnaComparison(result.score ?: 0f, harmony.score, if (first.bpm > 0 && second.bpm > 0) abs(first.bpm - second.bpm) else 0, first.integratedLufsMeasured?.let { a -> second.integratedLufsMeasured?.let { b -> abs(a - b) } } ?: abs(first.loudnessLufs - second.loudnessLufs), result.metricDifferences, result.coverage, first.truePeakDbtpMeasured?.let { a -> second.truePeakDbtpMeasured?.let { b -> abs(a - b) } }, first.loudnessRangeLuMeasured?.let { a -> second.loudnessRangeLuMeasured?.let { b -> abs(a - b) } }, harmony.confidence, harmony.known)
 }
 
-/** Camelot-style compatibility: same key, adjacent fifth, or relative major/minor. */
-fun harmonicCompatibility(firstKey: String, secondKey: String): Float {
-    val first = parseKey(firstKey) ?: return 0f
-    val second = parseKey(secondKey) ?: return 0f
-    val firstCamelot = first.camelot
-    val secondCamelot = second.camelot
-    val wheelDistance = abs(firstCamelot.first - secondCamelot.first).let { minOf(it, 12 - it) }
-    val modeDistance = abs(firstCamelot.second - secondCamelot.second)
-    return when {
-        firstCamelot == secondCamelot -> 1f
-        modeDistance == 0 && wheelDistance == 1 -> .86f
-        modeDistance == 1 && wheelDistance == 0 -> .80f
-        modeDistance == 1 && wheelDistance == 1 -> .68f
-        modeDistance == 0 && wheelDistance == 2 -> .55f
-        else -> .10f
-    }
+fun evaluateHarmonicCompatibility(firstKey: String?, secondKey: String?, firstConfidence: Float = 1f, secondConfidence: Float = 1f): HarmonicCompatibility {
+    val first = parseCamelotKey(firstKey, firstConfidence); val second = parseCamelotKey(secondKey, secondConfidence)
+    if (first == null || second == null) return HarmonicCompatibility(0f, 0f, false, first, second)
+    val distance = abs(first.number - second.number).let { minOf(it, 12 - it) }
+    val base = when { first == second -> 1f; first.mode == second.mode && distance == 1 -> .86f; first.mode != second.mode && distance == 0 -> .80f; first.mode != second.mode && distance == 1 -> .68f; first.mode == second.mode && distance == 2 -> .55f; else -> .10f }
+    val confidence = minOf(firstConfidence, secondConfidence).coerceIn(0f, 1f)
+    return HarmonicCompatibility(if (first == second) 1f else base * confidence, confidence, true, first, second)
 }
-
-private data class ParsedKey(val root: Int, val minor: Boolean) {
-    /** Camelot wheel position: 0..11 and A/B mode (A=minor, B=major). */
-    val camelot: Pair<Int, Int>
-        get() {
-            val minorRoots = intArrayOf(8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1)
-            val majorRoots = intArrayOf(11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4)
-            val position = (if (minor) minorRoots else majorRoots).indexOf(root).takeIf { it >= 0 } ?: 0
-            return position to if (minor) 0 else 1
-        }
+fun harmonicCompatibility(firstKey: String?, secondKey: String?, firstConfidence: Float = 1f, secondConfidence: Float = 1f): Float = evaluateHarmonicCompatibility(firstKey, secondKey, firstConfidence, secondConfidence).score
+fun parseCamelotKey(value: String?, confidence: Float = 1f): CamelotKey? {
+    if (value.isNullOrBlank() || !confidence.isFinite() || confidence <= 0f) return null
+    val normalized = value.trim().replace('♯', '#').replace('♭', 'b')
+    if (normalized.equals("unknown", true) || normalized == "—" || normalized == "-") return null
+    Regex("(?i)^(1[0-2]|[1-9])\\s*([AB])$").matchEntire(normalized)?.let { return CamelotKey(it.groupValues[1].toInt(), if (it.groupValues[2].equals("A", true)) CamelotMode.MINOR else CamelotMode.MAJOR) }
+    val match = Regex("(?i)^\\s*([A-G])([#b]?)(?:\\s*(major|minor|min|m))?\\s*$").matchEntire(normalized) ?: return null
+    val root = pitchClass(match.groupValues[1].uppercase() + match.groupValues[2]) ?: return null
+    val minor = match.groupValues[3].equals("m", true) || match.groupValues[3].equals("min", true) || match.groupValues[3].equals("minor", true)
+    val roots = if (minor) MINOR_ROOTS else MAJOR_ROOTS
+    return roots.indexOf(root).takeIf { it >= 0 }?.let { CamelotKey(it + 1, if (minor) CamelotMode.MINOR else CamelotMode.MAJOR) }
 }
-
-private fun parseKey(raw: String): ParsedKey? {
-    val value = raw.trim().replace("♯", "#").replace("♭", "b")
-    if (value.isBlank() || value.equals("unknown", true) || value == "—") return null
-    val camelot = Regex("^(1[0-2]|[1-9])\\s*([AB])$", RegexOption.IGNORE_CASE).matchEntire(value)
-    if (camelot != null) {
-        val number = camelot.groupValues[1].toInt() - 1
-        val minor = camelot.groupValues[2].equals("A", true)
-        val roots = if (minor) intArrayOf(8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1) else intArrayOf(11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4)
-        return ParsedKey(roots[number], minor)
-    }
-    val match = Regex("^([A-Ga-g])([#b]?)(m|min|minor)?$").matchEntire(value) ?: return null
-    val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-    val rootName = match.groupValues[1].uppercase() + match.groupValues[2]
-    val flatRoots = mapOf("Db" to "C#", "Eb" to "D#", "Gb" to "F#", "Ab" to "G#", "Bb" to "A#", "Cb" to "B", "Fb" to "E")
-    val normalized = flatRoots[rootName] ?: rootName
-    return names.indexOf(normalized).takeIf { it >= 0 }?.let { ParsedKey(it, match.groupValues[3].isNotEmpty()) }
-}
+private fun pitchClass(root: String): Int? = when (root) { "C" -> 0; "C#", "Db" -> 1; "D" -> 2; "D#", "Eb" -> 3; "E", "Fb" -> 4; "F" -> 5; "F#", "Gb" -> 6; "G" -> 7; "G#", "Ab" -> 8; "A" -> 9; "A#", "Bb" -> 10; "B", "Cb" -> 11; else -> null }
+private val MINOR_ROOTS = intArrayOf(8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1)
+private val MAJOR_ROOTS = intArrayOf(11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4)
+private fun normalizedTempoDistance(first: Int, second: Int): Float = listOf(second, second / 2, second * 2).filter { it > 0 }.minOf { abs(first - it) }.coerceAtMost(80) / 80f

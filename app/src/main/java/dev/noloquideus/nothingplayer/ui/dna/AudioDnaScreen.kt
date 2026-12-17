@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
+import dev.noloquideus.nothingplayer.dna.AudioDnaTaskStatus
 import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -68,6 +69,7 @@ fun AudioDnaScreen(
     val repository = remember { AudioDnaRepository(context) }
     val tracks by trackRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val profiles by repository.allProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
+    val analysisTasks by repository.analysisTasks.collectAsStateWithLifecycle(initialValue = emptyList())
     val profile by remember(trackUri) { repository.observe(trackUri) }.collectAsStateWithLifecycle(initialValue = null)
     val work by remember(trackUri) { repository.work(trackUri) }.collectAsStateWithLifecycle(initialValue = null)
     val playbackState by playback.state.collectAsStateWithLifecycle()
@@ -88,6 +90,7 @@ fun AudioDnaScreen(
     }
     val running = work?.state == WorkInfo.State.RUNNING || work?.state == WorkInfo.State.ENQUEUED
     val error = if (work?.state == WorkInfo.State.FAILED) work?.outputData?.getString("error") else null
+    val analysisTask = analysisTasks.firstOrNull { it.trackUri == trackUri }
     var activeView by remember { mutableStateOf(AudioDnaView.OVERVIEW) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -126,6 +129,27 @@ fun AudioDnaScreen(
                 }
             }
             if (running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = NothingRed) }
+            if (analysisTask != null) {
+                item {
+                    NothingOutlineCard {
+                        Text("ANALYSIS CONTROL", fontSize = 12.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Text("${analysisTask.taskStatus().name} · ${analysisTask.progress}%", fontSize = 13.sp)
+                        analysisTask.error?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { scope.launch { repository.analyze(track ?: return@launch, force = true) } },
+                                enabled = track != null && analysisTask.taskStatus() != AudioDnaTaskStatus.RUNNING,
+                            ) { Text("RETRY") }
+                            OutlinedButton(
+                                onClick = { scope.launch { repository.cancel(trackUri) } },
+                                enabled = analysisTask.taskStatus() == AudioDnaTaskStatus.PENDING || analysisTask.taskStatus() == AudioDnaTaskStatus.RUNNING,
+                            ) { Text("CANCEL") }
+                        }
+                    }
+                }
+            }
             if (validProfile != null && activeView == AudioDnaView.OVERVIEW) {
                 item { DnaOverviewCard(validProfile!!) }
                 item { DnaExtendedTraitsCard(validProfile!!) }
