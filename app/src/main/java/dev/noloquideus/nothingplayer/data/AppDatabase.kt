@@ -11,7 +11,7 @@ import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskDao
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskEntity
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, AudioDnaAnalysisTaskEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 19, exportSchema = true)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, AudioDnaAnalysisTaskEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 20, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
@@ -30,7 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -186,6 +186,11 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS audio_dna_tasks (trackUri TEXT NOT NULL, sourceHash TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, progress INTEGER NOT NULL, attempts INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, error TEXT, PRIMARY KEY(trackUri, sourceHash, mode))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_audio_dna_tasks_status ON audio_dna_tasks(status)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_audio_dna_tasks_updatedAt ON audio_dna_tasks(updatedAt)")
+            }
+        }
+        private val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN dnaCategoryJson TEXT")
             }
         }
     }

@@ -84,20 +84,37 @@ class PlaybackService : MediaLibraryService() {
                         errorMediaId = mediaId
                         errorAttempts = 0
                     }
-                    if (errorAttempts++ == 0) {
+                    errorAttempts++
+                    if (errorAttempts > 3) {
+                        // Persistent failure on this item: skip to the next and reset.
+                        errorMediaId = null
+                        errorAttempts = 0
+                        if (exoPlayer.hasNextMediaItem()) {
+                            exoPlayer.seekToNextMediaItem()
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        } else {
+                            exoPlayer.pause()
+                        }
+                        return
+                    }
+                    // Backed-off retry on the same item.
+                    widgetScope.launch {
+                        delay(1_000L * errorAttempts)
+                        if (!widgetScope.isActive) return@launch
                         exoPlayer.prepare()
                         exoPlayer.play()
-                    } else if (exoPlayer.hasNextMediaItem()) {
-                        exoPlayer.seekToNextMediaItem()
-                        exoPlayer.prepare()
-                        exoPlayer.play()
-                    } else {
-                        exoPlayer.pause()
                     }
                 }
 
                 override fun onEvents(player: Player, events: Player.Events) {
-                    WidgetUpdater.publish(this@PlaybackService, player)
+                    // Only refresh widgets on meaningful state changes, not every ExoPlayer event
+                    // (position ticks are handled by the periodic progress loop).
+                    val meaningful = events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                        events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+                        events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                        events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+                    if (meaningful) WidgetUpdater.publish(this@PlaybackService, player)
                 }
             })
         }
@@ -126,8 +143,20 @@ class PlaybackService : MediaLibraryService() {
                 params: MediaLibraryService.LibraryParams?,
             ) = Futures.immediateFuture(
                 LibraryResult.ofItemList(
-                    if (parentId == ROOT_ID) (0 until player.mediaItemCount).map { player.getMediaItemAt(it) } else emptyList(),
+                    if (parentId == ROOT_ID) {
+
+                        val total = player.mediaItemCount
+
+                        val from = (page.coerceAtLeast(0) * pageSize.coerceAtLeast(1)).coerceIn(0, total)
+
+                        val to = (from + pageSize).coerceAtMost(total)
+
+                        (from until to).map { player.getMediaItemAt(it) }
+
+                    } else emptyList(),
+
                     params,
+
                 ),
             )
         })

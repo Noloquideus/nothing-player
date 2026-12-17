@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -20,6 +21,10 @@ data class ArtworkTransform(
 )
 
 object ArtworkProcessor {
+    // In-memory cache of rendered artwork so repeated edits/imports of the same image
+    // do not re-decode and re-encode the bitmap on every access.
+    private val renderCache = LruCache<String, ByteArray>(20)
+
     suspend fun loadPreview(context: Context, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -36,6 +41,8 @@ object ArtworkProcessor {
         uri: Uri,
         transform: ArtworkTransform,
     ): ByteArray = withContext(Dispatchers.Default) {
+        val key = "$uri|${transform.quarterTurns}|${transform.scale}|${transform.offsetX}|${transform.offsetY}|${transform.viewportSizePx}"
+        renderCache.get(key)?.let { return@withContext it }
         val source = loadPreview(context, uri)
         try {
             val output = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ARGB_8888)
@@ -56,7 +63,9 @@ object ArtworkProcessor {
                 )
             }
             canvas.drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-            encodeBounded(output)
+            val bytes = encodeBounded(output)
+            renderCache.put(key, bytes)
+            bytes
         } finally {
             source.recycle()
         }

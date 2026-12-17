@@ -1,0 +1,1022 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 20,
+    "identityHash": "f91726c1ae33fb68afe052e805d33526",
+    "entities": [
+      {
+        "tableName": "tracks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uri` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `artwork` BLOB, `isAvailable` INTEGER NOT NULL, `importedAt` INTEGER NOT NULL, `lyrics` TEXT NOT NULL DEFAULT '', `lyricsLrc` TEXT NOT NULL DEFAULT '', `lyricsSource` TEXT, `lyricsUpdatedAt` INTEGER, `sourceType` TEXT NOT NULL DEFAULT 'DEVICE', `sourceUrl` TEXT, `localFilePath` TEXT, `activeAudioVariantId` INTEGER, `sortOrder` INTEGER NOT NULL DEFAULT 0, `artistId` INTEGER, `audioHash` TEXT, `glyphMode` TEXT, `glyphIntensity` REAL, `glyphEnabled` INTEGER, `glyphCustomPresetId` TEXT, `eqEnabled` INTEGER, `eqParametric` INTEGER, `eqPreset` TEXT, `eqGains` TEXT, `crossfadeEnabled` INTEGER, `crossfadeDurationMs` INTEGER, `progressSegmentStyle` TEXT, `progressBarStyle` TEXT, `playCount` INTEGER NOT NULL DEFAULT 0, `lastPlayedAt` INTEGER, `totalPlayedMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`uri`))",
+        "fields": [
+          {
+            "fieldPath": "uri",
+            "columnName": "uri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artist",
+            "columnName": "artist",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artwork",
+            "columnName": "artwork",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "isAvailable",
+            "columnName": "isAvailable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "importedAt",
+            "columnName": "importedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lyrics",
+            "columnName": "lyrics",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "lyricsLrc",
+            "columnName": "lyricsLrc",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "lyricsSource",
+            "columnName": "lyricsSource",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lyricsUpdatedAt",
+            "columnName": "lyricsUpdatedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sourceType",
+            "columnName": "sourceType",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'DEVICE'"
+          },
+          {
+            "fieldPath": "sourceUrl",
+            "columnName": "sourceUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "localFilePath",
+            "columnName": "localFilePath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "activeAudioVariantId",
+            "columnName": "activeAudioVariantId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "artistId",
+            "columnName": "artistId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "audioHash",
+            "columnName": "audioHash",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "glyphMode",
+            "columnName": "glyphMode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "glyphIntensity",
+            "columnName": "glyphIntensity",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "glyphEnabled",
+            "columnName": "glyphEnabled",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "glyphCustomPresetId",
+            "columnName": "glyphCustomPresetId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "eqEnabled",
+            "columnName": "eqEnabled",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "eqParametric",
+            "columnName": "eqParametric",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "eqPreset",
+            "columnName": "eqPreset",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "eqGains",
+            "columnName": "eqGains",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "crossfadeEnabled",
+            "columnName": "crossfadeEnabled",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "crossfadeDurationMs",
+            "columnName": "crossfadeDurationMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "progressSegmentStyle",
+            "columnName": "progressSegmentStyle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "progressBarStyle",
+            "columnName": "progressBarStyle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "playCount",
+            "columnName": "playCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastPlayedAt",
+            "columnName": "lastPlayedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "totalPlayedMs",
+            "columnName": "totalPlayedMs",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "favorite",
+            "columnName": "favorite",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "uri"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tracks_audioHash",
+            "unique": false,
+            "columnNames": [
+              "audioHash"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tracks_audioHash` ON `${TABLE_NAME}` (`audioHash`)"
+          },
+          {
+            "name": "index_tracks_sourceUrl",
+            "unique": false,
+            "columnNames": [
+              "sourceUrl"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tracks_sourceUrl` ON `${TABLE_NAME}` (`sourceUrl`)"
+          },
+          {
+            "name": "index_tracks_artistId",
+            "unique": false,
+            "columnNames": [
+              "artistId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tracks_artistId` ON `${TABLE_NAME}` (`artistId`)"
+          },
+          {
+            "name": "index_tracks_sortOrder",
+            "unique": false,
+            "columnNames": [
+              "sortOrder"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tracks_sortOrder` ON `${TABLE_NAME}` (`sortOrder`)"
+          }
+        ]
+      },
+      {
+        "tableName": "artists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `normalizedName` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normalizedName",
+            "columnName": "normalizedName",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_artists_normalizedName",
+            "unique": true,
+            "columnNames": [
+              "normalizedName"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_artists_normalizedName` ON `${TABLE_NAME}` (`normalizedName`)"
+          }
+        ]
+      },
+      {
+        "tableName": "track_artists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`trackUri` TEXT NOT NULL, `artistId` INTEGER NOT NULL, PRIMARY KEY(`trackUri`, `artistId`), FOREIGN KEY(`trackUri`) REFERENCES `tracks`(`uri`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`artistId`) REFERENCES `artists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "trackUri",
+            "columnName": "trackUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistId",
+            "columnName": "artistId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "trackUri",
+            "artistId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_track_artists_artistId",
+            "unique": false,
+            "columnNames": [
+              "artistId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_track_artists_artistId` ON `${TABLE_NAME}` (`artistId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "tracks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "trackUri"
+            ],
+            "referencedColumns": [
+              "uri"
+            ]
+          },
+          {
+            "table": "artists",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "artistId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "audio_dna",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`trackUri` TEXT NOT NULL, `sourceHash` TEXT NOT NULL, `analyzedAt` INTEGER NOT NULL, `bpm` INTEGER NOT NULL, `musicalKey` TEXT NOT NULL, `energy` INTEGER NOT NULL, `bass` INTEGER NOT NULL, `brightness` INTEGER NOT NULL, `warmth` INTEGER NOT NULL, `dynamic` INTEGER NOT NULL, `rhythmic` INTEGER NOT NULL, `atmospheric` INTEGER NOT NULL, `loudnessDbfs` REAL NOT NULL, `mood` TEXT NOT NULL, `waveform` TEXT NOT NULL, `waveformMedium` TEXT NOT NULL, `waveformFine` TEXT NOT NULL, `analysisVersion` INTEGER NOT NULL, `bpmConfidence` REAL NOT NULL, `halfTime` INTEGER NOT NULL, `doubleTime` INTEGER NOT NULL, `keyConfidence` REAL NOT NULL, `loudnessLufs` REAL NOT NULL, `truePeakDbtp` REAL NOT NULL, `crestFactorDb` REAL NOT NULL, `loudnessRangeLu` REAL NOT NULL, `energyNormalized` INTEGER NOT NULL, `bassLow` INTEGER NOT NULL, `bassMid` INTEGER NOT NULL, `bassHigh` INTEGER NOT NULL, `structureJson` TEXT, `samplePeakDbfs` REAL, `spectralBandsJson` TEXT, `beatTimesJson` TEXT, `sampleRateHz` INTEGER, `channelCount` INTEGER, `analyzedDurationMs` INTEGER, `integratedLufsMeasured` REAL, `truePeakDbtpMeasured` REAL, `loudnessRangeLuMeasured` REAL, `acousticness` INTEGER NOT NULL, `danceability` INTEGER NOT NULL, `instrumentalness` INTEGER NOT NULL, `liveness` INTEGER NOT NULL, `speechiness` INTEGER NOT NULL, `valence` INTEGER NOT NULL, `dnaCategoryJson` TEXT, PRIMARY KEY(`trackUri`))",
+        "fields": [
+          {
+            "fieldPath": "trackUri",
+            "columnName": "trackUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceHash",
+            "columnName": "sourceHash",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "analyzedAt",
+            "columnName": "analyzedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bpm",
+            "columnName": "bpm",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "musicalKey",
+            "columnName": "musicalKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "energy",
+            "columnName": "energy",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bass",
+            "columnName": "bass",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "brightness",
+            "columnName": "brightness",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "warmth",
+            "columnName": "warmth",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dynamic",
+            "columnName": "dynamic",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rhythmic",
+            "columnName": "rhythmic",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "atmospheric",
+            "columnName": "atmospheric",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loudnessDbfs",
+            "columnName": "loudnessDbfs",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mood",
+            "columnName": "mood",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waveform",
+            "columnName": "waveform",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waveformMedium",
+            "columnName": "waveformMedium",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waveformFine",
+            "columnName": "waveformFine",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "analysisVersion",
+            "columnName": "analysisVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bpmConfidence",
+            "columnName": "bpmConfidence",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "halfTime",
+            "columnName": "halfTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "doubleTime",
+            "columnName": "doubleTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "keyConfidence",
+            "columnName": "keyConfidence",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loudnessLufs",
+            "columnName": "loudnessLufs",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "truePeakDbtp",
+            "columnName": "truePeakDbtp",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "crestFactorDb",
+            "columnName": "crestFactorDb",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loudnessRangeLu",
+            "columnName": "loudnessRangeLu",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "energyNormalized",
+            "columnName": "energyNormalized",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bassLow",
+            "columnName": "bassLow",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bassMid",
+            "columnName": "bassMid",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bassHigh",
+            "columnName": "bassHigh",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "structureJson",
+            "columnName": "structureJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "samplePeakDbfs",
+            "columnName": "samplePeakDbfs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "spectralBandsJson",
+            "columnName": "spectralBandsJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "beatTimesJson",
+            "columnName": "beatTimesJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sampleRateHz",
+            "columnName": "sampleRateHz",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "channelCount",
+            "columnName": "channelCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "analyzedDurationMs",
+            "columnName": "analyzedDurationMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "integratedLufsMeasured",
+            "columnName": "integratedLufsMeasured",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "truePeakDbtpMeasured",
+            "columnName": "truePeakDbtpMeasured",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "loudnessRangeLuMeasured",
+            "columnName": "loudnessRangeLuMeasured",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "acousticness",
+            "columnName": "acousticness",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "danceability",
+            "columnName": "danceability",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "instrumentalness",
+            "columnName": "instrumentalness",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "liveness",
+            "columnName": "liveness",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "speechiness",
+            "columnName": "speechiness",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "valence",
+            "columnName": "valence",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dnaCategoryJson",
+            "columnName": "dnaCategoryJson",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "trackUri"
+          ]
+        }
+      },
+      {
+        "tableName": "audio_dna_tasks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`trackUri` TEXT NOT NULL, `sourceHash` TEXT NOT NULL, `mode` TEXT NOT NULL, `status` TEXT NOT NULL, `priority` INTEGER NOT NULL, `progress` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `error` TEXT, PRIMARY KEY(`trackUri`, `sourceHash`, `mode`))",
+        "fields": [
+          {
+            "fieldPath": "trackUri",
+            "columnName": "trackUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceHash",
+            "columnName": "sourceHash",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mode",
+            "columnName": "mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priority",
+            "columnName": "priority",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "progress",
+            "columnName": "progress",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attempts",
+            "columnName": "attempts",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "error",
+            "columnName": "error",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "trackUri",
+            "sourceHash",
+            "mode"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_audio_dna_tasks_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_audio_dna_tasks_status` ON `${TABLE_NAME}` (`status`)"
+          },
+          {
+            "name": "index_audio_dna_tasks_updatedAt",
+            "unique": false,
+            "columnNames": [
+              "updatedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_audio_dna_tasks_updatedAt` ON `${TABLE_NAME}` (`updatedAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "track_audio_variants",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `trackUri` TEXT NOT NULL, `label` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `sourceUrl` TEXT, `localFilePath` TEXT, `durationMs` INTEGER NOT NULL, `audioHash` TEXT, `addedAt` INTEGER NOT NULL, FOREIGN KEY(`trackUri`) REFERENCES `tracks`(`uri`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackUri",
+            "columnName": "trackUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceType",
+            "columnName": "sourceType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceUrl",
+            "columnName": "sourceUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "localFilePath",
+            "columnName": "localFilePath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "audioHash",
+            "columnName": "audioHash",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "addedAt",
+            "columnName": "addedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_track_audio_variants_trackUri",
+            "unique": false,
+            "columnNames": [
+              "trackUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_track_audio_variants_trackUri` ON `${TABLE_NAME}` (`trackUri`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "tracks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "trackUri"
+            ],
+            "referencedColumns": [
+              "uri"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "albums",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `artwork` BLOB)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artwork",
+            "columnName": "artwork",
+            "affinity": "BLOB"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "album_tracks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`albumId` INTEGER NOT NULL, `trackUri` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `glyphMode` TEXT, `glyphCustomPresetId` TEXT, `glyphIntensity` REAL, `eqEnabled` INTEGER, `eqParametric` INTEGER, `eqPreset` TEXT, `eqGains` TEXT, `crossfadeEnabled` INTEGER, `crossfadeDurationMs` INTEGER, `progressSegmentStyle` TEXT, `progressBarStyle` TEXT, PRIMARY KEY(`albumId`, `trackUri`), FOREIGN KEY(`albumId`) REFERENCES `albums`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`trackUri`) REFERENCES `tracks`(`uri`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "albumId",
+            "columnName": "albumId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackUri",
+            "columnName": "trackUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "glyphMode",
+            "columnName": "glyphMode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "glyphCustomPresetId",
+            "columnName": "glyphCustomPresetId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "glyphIntensity",
+            "columnName": "glyphIntensity",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "eqEnabled",
+            "columnName": "eqEnabled",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "eqParametric",
+            "columnName": "eqParametric",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "eqPreset",
+            "columnName": "eqPreset",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "eqGains",
+            "columnName": "eqGains",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "crossfadeEnabled",
+            "columnName": "crossfadeEnabled",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "crossfadeDurationMs",
+            "columnName": "crossfadeDurationMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "progressSegmentStyle",
+            "columnName": "progressSegmentStyle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "progressBarStyle",
+            "columnName": "progressBarStyle",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "albumId",
+            "trackUri"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_album_tracks_trackUri",
+            "unique": false,
+            "columnNames": [
+              "trackUri"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_album_tracks_trackUri` ON `${TABLE_NAME}` (`trackUri`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "albums",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "albumId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "tracks",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "trackUri"
+            ],
+            "referencedColumns": [
+              "uri"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "listening_days",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`day` INTEGER NOT NULL, `trackUri` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `playedMs` INTEGER NOT NULL, `playCount` INTEGER NOT NULL, PRIMARY KEY(`day`, `trackUri`))",
+        "fields": [
+          {
+            "fieldPath": "day",
+            "columnName": "day",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackUri",
+            "columnName": "trackUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artist",
+            "columnName": "artist",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playedMs",
+            "columnName": "playedMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playCount",
+            "columnName": "playCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "day",
+            "trackUri"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f91726c1ae33fb68afe052e805d33526')"
+    ]
+  }
+}

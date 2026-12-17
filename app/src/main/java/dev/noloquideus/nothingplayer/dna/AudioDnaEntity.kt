@@ -8,7 +8,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 // Bump whenever extraction or feature math changes so older profiles are not shown as current.
-const val AUDIO_DNA_ALGORITHM_VERSION = 5
+const val AUDIO_DNA_ALGORITHM_VERSION = 6
 
 @Entity(tableName = "audio_dna")
 data class AudioDnaEntity(
@@ -61,6 +61,13 @@ data class AudioDnaEntity(
     val liveness: Int = 0,
     val speechiness: Int = 0,
     val valence: Int = 0,
+    // Category of each trait: "measured" (directly measured from PCM), "estimated"
+    // (heuristic approximation, not ground truth), "ml_predicted" (future model
+    // component — vocals, instruments, genre, embeddings — not produced yet).
+    // Stored as a JSON map of trait name -> category so downstream consumers and any
+    // future recommendation model can weight traits by reliability instead of treating
+    // correlated heuristics as authoritative measurements.
+    val dnaCategoryJson: String? = null,
 ) {
     fun waveformBars(): List<Int> = waveform.split(',').mapNotNull(String::toIntOrNull)
 }

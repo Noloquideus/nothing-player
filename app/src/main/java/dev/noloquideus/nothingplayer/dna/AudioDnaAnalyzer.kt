@@ -303,6 +303,7 @@ class AudioDnaAnalyzer(private val context: Context) {
             val waveform = buildWaveform(envelope, peak, 80)
             val waveformMedium = buildWaveform(envelope, peak, 160)
             val waveformFine = buildWaveform(envelope, peak, 320)
+            val dnaCategory = buildDnaCategoryMap()
             return AudioDnaEntity(
                 trackUri = uri, sourceHash = sourceHash, analyzedAt = System.currentTimeMillis(),
                 bpm = bpm, musicalKey = key.name, energy = energy, bass = bass, brightness = brightness,
@@ -328,6 +329,7 @@ class AudioDnaAnalyzer(private val context: Context) {
                 liveness = liveness,
                 speechiness = speechiness,
                 valence = valence.coerceIn(0, 100),
+                dnaCategoryJson = dnaCategory,
             )
         }
 
@@ -403,6 +405,58 @@ class AudioDnaAnalyzer(private val context: Context) {
         }
 
         private fun percentile(values: List<Float>, fraction: Float): Float = values[((values.size - 1) * fraction).roundToInt().coerceIn(values.indices)]
+
+        /** Labels each trait as measured / estimated / ml_predicted so heuristics are never mistaken for ground truth. */
+        private fun buildDnaCategoryMap(): String {
+            val map = LinkedHashMap<String, String>()
+            // Measured — derived directly from decoded PCM / native loudness meter.
+            map["loudnessDbfs"] = "measured"
+            map["loudnessLufs"] = "measured"
+            map["truePeakDbtp"] = "measured"
+            map["loudnessRangeLu"] = "measured"
+            map["crestFactorDb"] = "measured"
+            map["sampleRateHz"] = "measured"
+            map["channelCount"] = "measured"
+            map["analyzedDurationMs"] = "measured"
+            map["spectralBandsJson"] = "measured"
+            map["samplePeakDbfs"] = "measured"
+            map["integratedLufsMeasured"] = "measured"
+            map["truePeakDbtpMeasured"] = "measured"
+            map["loudnessRangeLuMeasured"] = "measured"
+            // Estimated — heuristic approximations, not authoritative measurements.
+            map["bpm"] = "estimated"
+            map["musicalKey"] = "estimated"
+            map["bpmConfidence"] = "estimated"
+            map["keyConfidence"] = "estimated"
+            map["halfTime"] = "estimated"
+            map["doubleTime"] = "estimated"
+            map["energy"] = "estimated"
+            map["energyNormalized"] = "estimated"
+            map["bass"] = "estimated"
+            map["bassLow"] = "estimated"
+            map["bassMid"] = "estimated"
+            map["bassHigh"] = "estimated"
+            map["brightness"] = "estimated"
+            map["warmth"] = "estimated"
+            map["dynamic"] = "estimated"
+            map["rhythmic"] = "estimated"
+            map["atmospheric"] = "estimated"
+            map["mood"] = "estimated"
+            map["speechiness"] = "estimated"
+            map["instrumentalness"] = "estimated"
+            map["liveness"] = "estimated"
+            map["acousticness"] = "estimated"
+            map["danceability"] = "estimated"
+            map["valence"] = "estimated"
+            map["structureJson"] = "estimated"
+            map["beatTimesJson"] = "estimated"
+            map["waveform"] = "estimated"
+            map["waveformMedium"] = "estimated"
+            map["waveformFine"] = "estimated"
+            // ML Predicted — future component (vocals, instruments, genre, embeddings);
+            // not produced by this analyzer, reserved for a later model provider.
+            return map.entries.joinToString(",") { "\"${it.key}\":\"${it.value}\"" }.let { "{$it}" }
+        }
 
         private fun buildWaveform(envelope: List<Float>, peak: Float, bars: Int): String =
             (0 until bars).joinToString(",") { bar ->

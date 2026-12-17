@@ -4,11 +4,18 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.media3.common.Player
 
 object WidgetUpdater {
+    private var lastPublish = 0L
+    private const val MIN_PUBLISH_INTERVAL_MS = 800L
+
     fun publish(context: Context, player: Player) {
         WidgetStateStore(context).update(player)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPublish < MIN_PUBLISH_INTERVAL_MS) return
+        lastPublish = now
         refresh(context)
     }
 
