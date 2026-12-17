@@ -285,6 +285,14 @@ class AudioDnaAnalyzer(private val context: Context) {
             val bpm = tempo.bpm
             val rhythm = (tempo.confidence * 100).roundToInt().coerceIn(0, 100)
             val atmosphere = ((100 - rhythm) * 0.5 + (100 - energy) * 0.3 + warmth * 0.2).roundToInt().coerceIn(0, 100)
+            val spectrumTotal = totalSpectrum.coerceAtLeast(1e-8)
+            val midRatio = (midsPower / spectrumTotal).toFloat().coerceIn(0f, 1f)
+            val acousticness = ((100 - brightness) * 0.45f + (100 - energy) * 0.35f + warmth * 0.20f).roundToInt().coerceIn(0, 100)
+            val danceability = (rhythm * 0.45f + energy * 0.35f + (100 - dynamic) * 0.20f).roundToInt().coerceIn(0, 100)
+            val speechiness = (midRatio * 135f).roundToInt().coerceIn(0, 100)
+            val instrumentalness = (100 - speechiness).coerceIn(0, 100)
+            val liveness = ((dynamic * 0.45f + (100 - acousticness) * 0.35f + rhythm * 0.20f)).roundToInt().coerceIn(0, 100)
+            val valence = if (key.name.endsWith("m")) (energy * 0.35f + (100 - atmosphere) * 0.25f + rhythm * 0.40f).roundToInt() else (energy * 0.55f + rhythm * 0.25f + (100 - atmosphere) * 0.20f).roundToInt()
             val mood = when {
                 energy >= 66 && key.confidence >= 0.10f && key.name.endsWith("m") -> "Dark / Driving"
                 energy >= 66 -> "Bright / Energetic"
@@ -314,6 +322,12 @@ class AudioDnaAnalyzer(private val context: Context) {
                 integratedLufsMeasured = measuredLoudness?.integratedLufs,
                 truePeakDbtpMeasured = measuredLoudness?.truePeakDbtp,
                 loudnessRangeLuMeasured = measuredLoudness?.loudnessRangeLu,
+                acousticness = acousticness,
+                danceability = danceability,
+                instrumentalness = instrumentalness,
+                liveness = liveness,
+                speechiness = speechiness,
+                valence = valence.coerceIn(0, 100),
             )
         }
 

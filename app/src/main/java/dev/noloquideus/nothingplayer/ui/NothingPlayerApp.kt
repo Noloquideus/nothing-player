@@ -53,6 +53,7 @@ import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicScreen
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
 import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
+import dev.noloquideus.nothingplayer.ui.network.NetworkScreen
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.components.NothingBottomNavigation
@@ -78,6 +79,7 @@ private object Routes {
     const val Identify = "identify"
     const val Wrapped = "wrapped"
     const val AudioDna = "audio_dna/{uri}"
+    const val Network = "network"
     const val Albums = "albums"
     const val Settings = "settings"
 }
@@ -220,6 +222,7 @@ fun NothingPlayerApp(
                 onOpenGlyph = { navController.navigate(Routes.Studio) },
                 onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
                 onOpenRadio = { navController.navigate(Routes.Radio) },
+                onOpenNetwork = { navController.navigate(Routes.Network) },
                 onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenAlbums = { navController.navigate(Routes.Albums) },
                 onOpenAudioDna = openAudioDna,
@@ -292,6 +295,9 @@ fun NothingPlayerApp(
                 onOpenTrack = openAudioDna,
             )
         }
+        composable(Routes.Network) {
+            NetworkScreen(trackRepository = trackRepository, playback = playback, onBack = navController::popBackStack)
+        }
         composable(Routes.Albums) {
             AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) })
         }
@@ -350,7 +356,6 @@ fun NothingPlayerApp(
         NothingBottomNavigation(
             selected = selectedSection,
             onLibrary = { openSection(Routes.Library) },
-            onRadio = { openSection(Routes.Radio) },
             onShazam = { openSection(Routes.Identify) },
             onStudio = { openSection(Routes.Studio) },
             onSettings = { openSection(Routes.Settings) },

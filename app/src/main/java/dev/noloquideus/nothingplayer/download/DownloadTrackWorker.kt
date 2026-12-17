@@ -68,10 +68,9 @@ class DownloadTrackWorker(
             }
             title = embedded.title
             val artwork = repository.normalizeArtwork(downloader.downloadArtwork(embedded.thumbnailUrl))
-            validateMp3(embedded.mp3)
-            publish(DownloadStage.CONVERTING, 100, title, normalizedUrl)
+            validateAudio(embedded.audio)
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
-            importAtomically(embedded.mp3, normalizedUrl, embedded.title, embedded.artist, artwork, shouldDownloadLyrics())
+            importAtomically(embedded.audio, normalizedUrl, embedded.title, embedded.artist, artwork, shouldDownloadLyrics())
             return success(title, normalizedUrl, "Saved to your library")
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -111,10 +110,12 @@ class DownloadTrackWorker(
             title = providerTrack.title
             workingDir.deleteRecursively()
             check(workingDir.mkdirs()) { "Could not create download directory" }
-            val staged = File(workingDir, "source.mp3")
+            val extension = providerTrack.audioUrl.substringBefore('?').substringAfterLast('.', "mp3")
+                .lowercase().takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: "mp3"
+            val staged = File(workingDir, "source.$extension")
             publish(DownloadStage.DOWNLOADING, 0, title, sourceUrl)
             downloader.downloadDirect(providerTrack.audioUrl, staged) { progress -> reportProgress(DownloadStage.DOWNLOADING, progress, title, sourceUrl) }
-            validateMp3(staged)
+            validateAudio(staged)
             val artwork = if (replacementUri == null) repository.normalizeArtwork(downloader.downloadArtwork(providerTrack.thumbnailUrl?.toHttpUrlOrNull())) else null
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = sourceUrl)
             if (replacementUri == null) {
@@ -208,7 +209,7 @@ class DownloadTrackWorker(
         )
     }
 
-    private fun validateMp3(file: File) {
+    private fun validateAudio(file: File) {
         if (!file.isFile || file.length() < 1024) throw DownloadFailure.Conversion()
         val retriever = MediaMetadataRetriever()
         try {
@@ -290,7 +291,7 @@ private val DownloadStage.label: String
         DownloadStage.IDLE -> "Waiting"
         DownloadStage.PREPARING -> "Preparing download"
         DownloadStage.DOWNLOADING -> "Downloading audio"
-        DownloadStage.CONVERTING -> "Converting to MP3"
+        DownloadStage.CONVERTING -> "Processing audio"
         DownloadStage.IMPORTING -> "Adding to library"
         DownloadStage.COMPLETE -> "Download complete"
         DownloadStage.FAILED -> "Download failed"

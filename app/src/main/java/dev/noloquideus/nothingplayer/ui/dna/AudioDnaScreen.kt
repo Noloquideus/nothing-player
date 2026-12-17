@@ -126,6 +126,7 @@ fun AudioDnaScreen(
             if (running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = NothingRed) }
             if (validProfile != null) {
                 item { DnaOverviewCard(validProfile!!) }
+                item { DnaExtendedTraitsCard(validProfile!!) }
                 item { DnaTempoCard(validProfile!!) }
                 item { DnaKeyCard(validProfile!!) }
                 item { DnaLoudnessCard(validProfile!!) }
@@ -191,6 +192,25 @@ fun AudioDnaScreen(
         TraitBar("Dynamic", profile.dynamic)
         TraitBar("Atmospheric", profile.atmospheric)
         DnaMetric("MOOD EST.", profile.mood)
+    }
+}
+
+@Composable private fun DnaExtendedTraitsCard(profile: AudioDnaEntity) {
+    NothingOutlineCard {
+        DnaSectionTitle("EXTENDED DNA · LOCAL ESTIMATE")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                DnaMetric("ACOUSTICNESS", "${profile.acousticness}%")
+                DnaMetric("DANCEABILITY", "${profile.danceability}%")
+                DnaMetric("VALENCE", "${profile.valence}%")
+            }
+            Column(Modifier.weight(1f)) {
+                DnaMetric("INSTRUMENTAL", "${profile.instrumentalness}%")
+                DnaMetric("LIVENESS", "${profile.liveness}%")
+                DnaMetric("SPEECHINESS", "${profile.speechiness}%")
+            }
+        }
+        Text("Calculated offline from decoded PCM; these values are not a cloud classification.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

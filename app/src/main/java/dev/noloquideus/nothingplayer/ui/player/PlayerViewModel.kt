@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.ui.player
 import android.content.Context
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.data.AlbumRepository
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 
 class PlayerViewModel(
     private val trackRepository: TrackRepository,
@@ -39,6 +41,7 @@ class PlayerViewModel(
     context: Context,
     private val lyricsProviders: LyricsLookup,
 ) {
+    private val audioDnaRepository = AudioDnaRepository(context)
     private val lyricDownRepository = LyricDownLyricsRepository()
     private val lyricsSourceSettings = LyricsSourceSettings(context)
     private val apiKeyStore = ApiKeyStore(context)
@@ -211,6 +214,46 @@ class PlayerViewModel(
     fun next() = playback.next()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
     fun toggleShuffle() = playback.toggleShuffle()
+    fun startRandomQueue() {
+        scope.launch {
+            val queue = trackRepository.tracks.first().filter(Track::isAvailable).shuffled()
+            queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+        }
+    }
+    fun startDiscoveryQueue() {
+        scope.launch {
+            val discoveryQueue = trackRepository.tracks.first()
+                .filter(Track::isAvailable)
+                .sortedWith(
+                    compareBy<Track> { it.playCount }
+                        .thenBy { it.lastPlayedAt ?: Long.MIN_VALUE }
+                        .thenBy { it.sortOrder },
+                )
+            discoveryQueue.firstOrNull()?.let { playback.playTrack(it, discoveryQueue) }
+        }
+    }
+    fun startDnaQueue() {
+        scope.launch {
+            val tracks = trackRepository.tracks.first()
+            val seedTrack = currentTrack.value ?: return@launch
+            val profiles = audioDnaRepository.allProfiles.first()
+            val seed = profiles.firstOrNull { it.trackUri == seedTrack.uri && it.sourceHash == AudioDnaRepository.sourceHash(seedTrack) }
+                ?: return@launch
+            val queue = AudioDnaRepository.queueByDna(seed, tracks, profiles)
+            if (queue.size > 1) playback.playTrack(queue.first(), queue)
+        }
+    }
+    fun startHarmonyQueue() {
+        scope.launch {
+            val tracks = trackRepository.tracks.first()
+            val seedTrack = currentTrack.value ?: return@launch
+            val profiles = audioDnaRepository.allProfiles.first()
+            val seed = profiles.firstOrNull { it.trackUri == seedTrack.uri && it.sourceHash == AudioDnaRepository.sourceHash(seedTrack) }
+                ?: return@launch
+            val queue = AudioDnaRepository.queueByHarmony(seed, tracks, profiles)
+            if (queue.size > 1) playback.playTrack(queue.first(), queue)
+        }
+    }
     fun fetchLyricsIfMissing(track: Track?) {
         if (track == null) return
         if (track.lyrics.isNotBlank() && track.lyricsLrc.isNotBlank()) {

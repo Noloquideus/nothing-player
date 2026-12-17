@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer
 
 import android.app.Application
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.glyph.AudioReactiveEngine
 import dev.noloquideus.nothingplayer.glyph.GlyphController
@@ -106,7 +107,7 @@ class NothingPlayerApplication : Application() {
             controller = container.glyphDevice,
         )
         libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope, glyphPresets, equalizerSettings, container.musicSourceSearch)
-        albumViewModel = AlbumViewModel(albumRepository, trackRepository, playback, applicationScope)
+        albumViewModel = AlbumViewModel(albumRepository, trackRepository, playback, applicationScope, AudioDnaRepository(this))
         playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this, container.lyricsLookup)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 

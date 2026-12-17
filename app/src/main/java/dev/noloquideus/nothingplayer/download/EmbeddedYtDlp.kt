@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 data class EmbeddedTrackMetadata(val title: String, val artist: String, val durationMs: Long, val thumbnailUrl: HttpUrl?)
-data class EmbeddedDownloadResult(val title: String, val artist: String, val durationMs: Long, val thumbnailUrl: HttpUrl?, val mp3: File)
+data class EmbeddedDownloadResult(val title: String, val artist: String, val durationMs: Long, val thumbnailUrl: HttpUrl?, val audio: File)
 
 /** App-facing adapter around the GPL yt-dlp/FFmpeg Android runtime. */
 object EmbeddedYtDlp {
@@ -85,8 +85,9 @@ object EmbeddedYtDlp {
         checkCapacity(context, null)
         val request = YoutubeDLRequest(url).apply {
             addOption("--no-playlist"); addOption("--no-mtime"); addOption("--newline")
-            addOption("--format", "bestaudio/best")
-            addOption("--extract-audio"); addOption("--audio-format", "mp3"); addOption("--audio-quality", "0")
+            // Keep the best source stream in its native container/codec.
+            // Converting Opus/AAC to MP3 here would permanently lose quality.
+            addOption("--format", "bestaudio[acodec!=none]/best")
             addOption("--compat-options", "no-youtube-unavailable-videos")
             addOption("--retries", "3"); addOption("--fragment-retries", "3"); addOption("--file-access-retries", "3")
             addYouTubeReliabilityOptions()
@@ -116,9 +117,10 @@ object EmbeddedYtDlp {
         } finally { if (!activeContext.isActive) cancel(processId) }
         if (tooLarge.get()) throw DownloadFailure.Storage()
         if (response.exitCode != 0) throw classify(response.err, null)
-        val mp3 = outputDir.listFiles { file -> file.isFile && file.extension.equals("mp3", true) }?.maxByOrNull(File::lastModified) ?: throw DownloadFailure.Conversion()
-        if (mp3.length() < 1024) throw DownloadFailure.Conversion()
-        EmbeddedDownloadResult(metadata.title, metadata.artist, metadata.durationMs, metadata.thumbnailUrl, mp3)
+        val audio = outputDir.listFiles { file ->
+            file.isFile && file.length() >= 1024 && file.extension.lowercase() in SUPPORTED_AUDIO_EXTENSIONS
+        }?.maxByOrNull(File::lastModified) ?: throw DownloadFailure.Conversion()
+        EmbeddedDownloadResult(metadata.title, metadata.artist, metadata.durationMs, metadata.thumbnailUrl, audio)
     }
 
     fun cancel(processId: String) = YoutubeDL.getInstance().destroyProcessById(processId)
@@ -156,4 +158,5 @@ object EmbeddedYtDlp {
     }
     private const val MAX_INPUT_BYTES = 1_024L * 1_024L * 1_024L
     private const val STORAGE_RESERVE_BYTES = 256L * 1_024L * 1_024L
+    private val SUPPORTED_AUDIO_EXTENSIONS = setOf("aac", "flac", "m4a", "mp3", "mp4", "oga", "ogg", "opus", "wav", "webm")
 }

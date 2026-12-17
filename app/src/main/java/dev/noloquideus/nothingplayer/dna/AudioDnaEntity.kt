@@ -8,7 +8,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 // Bump whenever extraction or feature math changes so older profiles are not shown as current.
-const val AUDIO_DNA_ALGORITHM_VERSION = 4
+const val AUDIO_DNA_ALGORITHM_VERSION = 5
 
 @Entity(tableName = "audio_dna")
 data class AudioDnaEntity(
@@ -52,6 +52,15 @@ data class AudioDnaEntity(
     val integratedLufsMeasured: Float? = null,
     val truePeakDbtpMeasured: Float? = null,
     val loudnessRangeLuMeasured: Float? = null,
+    // Local estimates inspired by the extended Audio DNA proposal. They are
+    // intentionally stored separately from the native traits so a future
+    // cloud/model provider can be added without changing the UI contract.
+    val acousticness: Int = 0,
+    val danceability: Int = 0,
+    val instrumentalness: Int = 0,
+    val liveness: Int = 0,
+    val speechiness: Int = 0,
+    val valence: Int = 0,
 ) {
     fun waveformBars(): List<Int> = waveform.split(',').mapNotNull(String::toIntOrNull)
 }

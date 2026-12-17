@@ -78,6 +78,64 @@ class AudioDnaRepository(context: Context) {
                     track to score
                 }.sortedBy { it.second }.take(12).map { it.first }.toList()
         }
+
+        /**
+         * Builds a playable queue around the current track. Only tracks with a
+         * current local profile are included: a DNA queue must be based on
+         * measured audio, not on title/artist guesses.
+         */
+        fun queueByDna(seed: AudioDnaEntity, tracks: List<Track>, profiles: List<AudioDnaEntity>, limit: Int = 24): List<Track> {
+            val seedTrack = tracks.firstOrNull { it.uri == seed.trackUri } ?: return emptyList()
+            val byUri = profiles.associateBy { it.trackUri }
+            val candidates = tracks.asSequence()
+                .filter { it.isAvailable && it.uri != seed.trackUri }
+                .mapNotNull { track ->
+                    val candidate = byUri[track.uri]?.takeIf { it.sourceHash == sourceHash(track) } ?: return@mapNotNull null
+                    track to dnaDistance(seed, candidate)
+                }
+                .sortedBy { it.second }
+                .take(limit.coerceAtLeast(1))
+                .map { it.first }
+                .toList()
+            return listOf(seedTrack) + candidates
+        }
+
+        fun queueByHarmony(seed: AudioDnaEntity, tracks: List<Track>, profiles: List<AudioDnaEntity>, limit: Int = 24): List<Track> {
+            val seedTrack = tracks.firstOrNull { it.uri == seed.trackUri } ?: return emptyList()
+            val byUri = profiles.associateBy { it.trackUri }
+            val maxPlays = tracks.maxOfOrNull { it.playCount }?.coerceAtLeast(1) ?: 1
+            val candidates = tracks.asSequence()
+                .filter { it.isAvailable && it.uri != seed.trackUri }
+                .mapNotNull { track ->
+                    val candidate = byUri[track.uri]?.takeIf { it.sourceHash == sourceHash(track) } ?: return@mapNotNull null
+                    val comparison = compareAudioDna(seed, candidate)
+                    if (comparison.harmonicCompatibility < 0.5f) return@mapNotNull null
+                    val popularity = (track.playCount.toFloat() / maxPlays).coerceIn(0f, 1f)
+                    track to (comparison.harmonicCompatibility * 0.7f + popularity * 0.3f)
+                }
+                .sortedByDescending { it.second }
+                .take(limit.coerceAtLeast(1))
+                .map { it.first }
+                .toList()
+            return listOf(seedTrack) + candidates
+        }
+
+        private fun dnaDistance(a: AudioDnaEntity, b: AudioDnaEntity): Double {
+            fun d(left: Int, right: Int, weight: Double): Double = kotlin.math.abs(left - right) / 100.0 * weight
+            val bpm = if (a.bpm > 0 && b.bpm > 0) (kotlin.math.abs(a.bpm - b.bpm).coerceAtMost(80) / 80.0) * 2.2 else 0.8
+            val key = when {
+                a.musicalKey == b.musicalKey -> 0.0
+                a.musicalKey.substringAfterLast(' ').takeIf { it.isNotBlank() } == b.musicalKey.substringAfterLast(' ').takeIf { it.isNotBlank() } -> 0.35
+                else -> 1.0
+            }
+            return bpm + key +
+                d(a.energy, b.energy, 1.6) + d(a.danceability, b.danceability, 1.2) +
+                d(a.acousticness, b.acousticness, 0.8) + d(a.instrumentalness, b.instrumentalness, 0.55) +
+                d(a.valence, b.valence, 1.0) + d(a.bass, b.bass, 0.9) +
+                d(a.brightness, b.brightness, 0.9) + d(a.warmth, b.warmth, 0.65) +
+                d(a.dynamic, b.dynamic, 0.55) + d(a.rhythmic, b.rhythmic, 0.9) +
+                d(a.atmospheric, b.atmospheric, 0.75) + d(a.speechiness, b.speechiness, 0.35)
+        }
     }
 }
 

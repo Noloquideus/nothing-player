@@ -39,7 +39,6 @@ private data class BottomNavItem(
 fun NothingBottomNavigation(
     selected: String,
     onLibrary: () -> Unit,
-    onRadio: () -> Unit,
     onShazam: () -> Unit,
     onStudio: () -> Unit,
     onSettings: () -> Unit,
@@ -47,7 +46,7 @@ fun NothingBottomNavigation(
 ) {
     val items = listOf(
         BottomNavItem("library", Icons.Default.MusicNote, "Library", onLibrary),
-        BottomNavItem("radio", null, "Radio", onRadio),
+        BottomNavItem("radio", null, "Radio", {}),
         BottomNavItem("identify", null, "Shazam", onShazam),
         BottomNavItem("studio", Icons.Default.Tune, "Studio", onStudio),
         BottomNavItem("settings", Icons.Default.Settings, "Settings", onSettings),
@@ -67,7 +66,7 @@ fun NothingBottomNavigation(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(onClick = item.action),
+                    .clickable(enabled = item.route != "radio", onClick = item.action),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

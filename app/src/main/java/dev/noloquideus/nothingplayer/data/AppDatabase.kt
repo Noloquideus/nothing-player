@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.noloquideus.nothingplayer.dna.AudioDnaDao
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 17, exportSchema = true)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 18, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
@@ -27,7 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -166,6 +166,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN progressBarStyle TEXT")
                 db.execSQL("ALTER TABLE album_tracks ADD COLUMN progressSegmentStyle TEXT")
                 db.execSQL("ALTER TABLE album_tracks ADD COLUMN progressBarStyle TEXT")
+            }
+        }
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN acousticness INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN danceability INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN instrumentalness INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN liveness INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN speechiness INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE audio_dna ADD COLUMN valence INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

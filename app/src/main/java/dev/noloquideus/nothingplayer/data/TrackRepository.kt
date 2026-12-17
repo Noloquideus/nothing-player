@@ -538,7 +538,7 @@ class TrackRepository(
         // providers before creating the on-device bundle.
         val resolvedArtwork = artwork ?: metadata.artwork ?: artworkRepository.find(cleanArtist, cleanTitle)
         val current = existing ?: dao.findByAudioHash(audioHash)
-        // Search both formats in one pass. Providers receive the decoded MP3
+        // Search both formats in one pass. Providers receive the downloaded
         // duration and rank/reject mismatched versions where the source exposes
         // a duration (plain-text sources without duration still remain usable).
         val embeddedLyrics = metadata.embeddedLyrics to metadata.embeddedLyricsLrc
@@ -548,7 +548,10 @@ class TrackRepository(
         ) lookupLyrics(cleanArtist, cleanTitle, metadata.durationMs) else "" to ""
         val foundLyrics = embeddedLyrics.first.ifBlank { onlineLyrics.first } to
             embeddedLyrics.second.ifBlank { onlineLyrics.second }
-        val managedAudio = bundles.create(Uri.fromFile(file), "mp3", resolvedArtwork, foundLyrics.first, foundLyrics.second)
+        // Preserve the source container: Opus/WebM, AAC/M4A, FLAC, WAV and MP3
+        // must not be flattened into a lossy MP3 copy.
+        val extension = file.extension.lowercase().ifBlank { "audio" }
+        val managedAudio = bundles.create(Uri.fromFile(file), extension, resolvedArtwork, foundLyrics.first, foundLyrics.second)
         val row = database.withTransaction {
             val latest = dao.getBySourceUrl(sourceUrl) ?: dao.findByAudioHash(audioHash)
             if (latest != null) {

@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class AlbumViewModel(
@@ -17,6 +19,7 @@ class AlbumViewModel(
     trackRepository: TrackRepository,
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
+    private val audioDnaRepository: AudioDnaRepository,
 ) {
     val albums = repository.albums.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val memberships = repository.memberships.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -61,4 +64,47 @@ class AlbumViewModel(
     }
 
     fun togglePlayPause() = playback.togglePlayPause()
+
+    fun activateRandom(albumId: Long) {
+        val queue = playlistQueue(albumId)
+        if (queue.isEmpty()) return
+        val randomized = queue.shuffled()
+        playback.playAlbumTrack(albumId, randomized.first(), randomized)
+    }
+
+    fun activateDiscovery(albumId: Long) {
+        val queue = playlistQueue(albumId)
+            .sortedWith(compareBy<Track> { it.playCount }.thenBy { it.lastPlayedAt ?: Long.MIN_VALUE }.thenBy { it.sortOrder })
+        queue.firstOrNull()?.let { playback.playAlbumTrack(albumId, it, queue) }
+    }
+
+    fun activateDna(albumId: Long) {
+        scope.launch {
+            val queue = playlistQueue(albumId)
+            val seedUri = playback.state.value.currentMediaId ?: return@launch
+            val seedTrack = queue.firstOrNull { it.uri == seedUri } ?: return@launch
+            val profiles = audioDnaRepository.allProfiles.first()
+            val seed = profiles.firstOrNull { it.trackUri == seedTrack.uri && it.sourceHash == AudioDnaRepository.sourceHash(seedTrack) } ?: return@launch
+            val dnaQueue = AudioDnaRepository.queueByDna(seed, queue, profiles)
+            if (dnaQueue.size > 1) playback.playAlbumTrack(albumId, dnaQueue.first(), dnaQueue)
+        }
+    }
+
+    fun activateHarmony(albumId: Long) {
+        scope.launch {
+            val queue = playlistQueue(albumId)
+            val seedUri = playback.state.value.currentMediaId ?: return@launch
+            val seedTrack = queue.firstOrNull { it.uri == seedUri } ?: return@launch
+            val profiles = audioDnaRepository.allProfiles.first()
+            val seed = profiles.firstOrNull { it.trackUri == seedTrack.uri && it.sourceHash == AudioDnaRepository.sourceHash(seedTrack) } ?: return@launch
+            val harmonyQueue = AudioDnaRepository.queueByHarmony(seed, queue, profiles)
+            if (harmonyQueue.size > 1) playback.playAlbumTrack(albumId, harmonyQueue.first(), harmonyQueue)
+        }
+    }
+
+    private fun playlistQueue(albumId: Long): List<Track> {
+        val libraryByUri = libraryTracks.value.associateBy(Track::uri)
+        return memberships.value.asSequence().filter { it.albumId == albumId }.sortedBy { it.sortOrder }
+            .mapNotNull { membership -> libraryByUri[membership.trackUri]?.let(membership::applyTo) }.toList()
+    }
 }

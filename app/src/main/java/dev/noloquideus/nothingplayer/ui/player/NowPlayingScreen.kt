@@ -1,5 +1,10 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphFrame
@@ -67,6 +73,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import kotlin.math.pow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 @Composable
@@ -95,13 +103,20 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     var showLyricsSources by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
     var showGroqKeyDialog by remember { mutableStateOf(false) }
+    var showHiResInfo by remember { mutableStateOf(false) }
+    var showQueueMenu by remember { mutableStateOf(false) }
     var groqKeyDraft by remember { mutableStateOf("") }
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(track?.uri, track?.lyrics, track?.lyricsLrc, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { if (openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = if (panel == PlayerPanel.MAIN) 14.dp else 22.dp, vertical = if (panel == PlayerPanel.LYRICS) 8.dp else 18.dp)) {
-            PlayerHeader(if (panel == PlayerPanel.MAIN) "NOW PLAYING" else panelTitle(panel), { if (panel == PlayerPanel.MAIN || openAudioOnStart) onBack() else panel = PlayerPanel.MAIN })
+            PlayerHeader(
+                if (panel == PlayerPanel.MAIN) "NOW PLAYING" else panelTitle(panel),
+                { if (panel == PlayerPanel.MAIN || openAudioOnStart) onBack() else panel = PlayerPanel.MAIN },
+                showInfo = panel == PlayerPanel.MAIN,
+                onInfo = { showHiResInfo = true },
+            )
             playback.playbackError?.let { error ->
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -151,7 +166,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }
-            PlayerDock(track, playback, frame, spectrum, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { track?.let(onEditTrack) }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+            PlayerDock(track, playback, frame, spectrum, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
         }
     }
     if (showLyricsSources) {
@@ -190,15 +205,85 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             dismissButton = { TextButton(onClick = { showGroqKeyDialog = false }) { Text("CANCEL") } },
         )
     }
+    if (showHiResInfo) {
+        AlertDialog(
+            onDismissRequest = { showHiResInfo = false },
+            title = { Text("HI-RES AUDIO") },
+            text = { HiResAudioCard(track, track?.eqEnabled ?: eqSettings.enabled) },
+            confirmButton = {
+                TextButton(onClick = { showHiResInfo = false }) { Text("CLOSE", color = NothingRed) }
+            },
+        )
+    }
+    if (showQueueMenu) {
+        QueueAndSettingsSheet(
+            randomEnabled = playback.shuffleEnabled,
+            onRandom = { showQueueMenu = false; viewModel.startRandomQueue() },
+            onDiscovery = { showQueueMenu = false; viewModel.startDiscoveryQueue() },
+            onDna = { showQueueMenu = false; viewModel.startDnaQueue() },
+            onHarmony = { showQueueMenu = false; viewModel.startHarmonyQueue() },
+            onEditTrack = { showQueueMenu = false; track?.let(onEditTrack) },
+            onDismiss = { showQueueMenu = false },
+        )
+    }
 }
 
-@Composable private fun PlayerHeader(title: String, onBack: () -> Unit) {
+@Composable private fun PlayerHeader(title: String, onBack: () -> Unit, showInfo: Boolean = false, onInfo: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        if (showInfo) IconButton(onClick = onInfo) { Icon(Icons.Default.Info, "Audio information") }
     }
 }
 private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> "LYRICS"; PlayerPanel.AUDIO -> "SPEED / PITCH"; PlayerPanel.EQUALIZER -> "EQUALIZER"; PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> "NOW PLAYING" }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueAndSettingsSheet(
+    randomEnabled: Boolean,
+    onRandom: () -> Unit,
+    onDiscovery: () -> Unit,
+    onDna: () -> Unit,
+    onHarmony: () -> Unit,
+    onEditTrack: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("QUEUE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            QueueMenuAction(Icons.Default.Shuffle, if (randomEnabled) "Random · ON" else "Random", "Случайный порядок", onRandom, randomEnabled)
+            QueueMenuAction(Icons.Default.Explore, "Discovery", "Треки с наименьшим числом прослушиваний", onDiscovery, false)
+            QueueMenuAction(Icons.Default.GraphicEq, "DNA queue", "Очередь по акустическому сходству", onDna, false)
+            QueueMenuAction(Icons.Default.MusicNote, "Harmony", "Популярные треки в совместимых тональностях", onHarmony, false)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .7f))
+            QueueMenuAction(Icons.Default.Edit, "Edit track", "Настройки текущего трека", onEditTrack, false)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun QueueMenuAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit, selected: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) NothingRed else NothingSurface), contentAlignment = Alignment.Center) {
+            Icon(icon, title, tint = if (selected) Color.Black else NothingWhite, modifier = Modifier.size(25.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (selected) Icon(Icons.Default.Check, "Selected", tint = NothingRed)
+    }
+}
 
 @Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, radialProgress: Boolean, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -225,6 +310,125 @@ private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -
         }
         Spacer(Modifier.weight(1f))
     }
+}
+
+private data class AudioTechnicalInfo(
+    val format: String = "—",
+    val bitrate: String = "—",
+    val sampleRate: String = "—",
+    val bitDepth: String = "—",
+)
+
+@Composable
+private fun HiResAudioCard(track: Track?, dspEnabled: Boolean) {
+    val context = LocalContext.current
+    var info by remember(track?.uri) { mutableStateOf(AudioTechnicalInfo()) }
+    var output by remember { mutableStateOf("System output") }
+
+    LaunchedEffect(track?.uri, track?.localFilePath) {
+        info = if (track == null) AudioTechnicalInfo() else withContext(Dispatchers.IO) {
+            inspectAudio(context, track)
+        }
+    }
+    LaunchedEffect(Unit) {
+        output = withContext(Dispatchers.Default) {
+            val audioManager = context.getSystemService(AudioManager::class.java)
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                ?.firstOrNull { it.isSink }
+                ?.let(::audioOutputName)
+                ?: "System output"
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = NothingSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("HI-RES AUDIO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Original format preserved", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(if (dspEnabled) "DSP ACTIVE" else "DSP BYPASS", style = MaterialTheme.typography.labelSmall, color = if (dspEnabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AudioInfoCell("FORMAT", info.format, Modifier.weight(1f))
+                AudioInfoCell("BITRATE", info.bitrate, Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AudioInfoCell("SAMPLE RATE", info.sampleRate, Modifier.weight(1f))
+                AudioInfoCell("BIT DEPTH", info.bitDepth, Modifier.weight(1f))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.VolumeUp, null, modifier = Modifier.size(18.dp), tint = NothingWhite)
+                Spacer(Modifier.width(8.dp))
+                Text("OUTPUT  $output", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioInfoCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun inspectAudio(context: android.content.Context, track: Track): AudioTechnicalInfo {
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(context, dev.noloquideus.nothingplayer.data.audioLocationUri(track.uri, track.localFilePath), null)
+        val format = (0 until extractor.trackCount).asSequence()
+            .map(extractor::getTrackFormat)
+            .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+            ?: return AudioTechnicalInfo(format = fileExtension(track))
+        val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+        val sampleRate = format.getIntegerOrNull(MediaFormat.KEY_SAMPLE_RATE)
+        val bitrate = format.getIntegerOrNull(MediaFormat.KEY_BIT_RATE)
+        val depth = format.getIntegerOrNull(MediaFormat.KEY_PCM_ENCODING)?.let(::pcmBitDepth)
+        AudioTechnicalInfo(
+            format = audioFormatName(mime, track),
+            bitrate = bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" } ?: "—",
+            sampleRate = sampleRate?.takeIf { it > 0 }?.let { "${(it / 1000f).removeTrailingZero()} kHz" } ?: "—",
+            bitDepth = depth?.let { "$it-bit" } ?: "—",
+        )
+    } catch (_: Exception) {
+        AudioTechnicalInfo(format = fileExtension(track))
+    } finally {
+        extractor.release()
+    }
+}
+
+private fun MediaFormat.getIntegerOrNull(key: String): Int? = if (containsKey(key)) getInteger(key) else null
+private fun pcmBitDepth(encoding: Int): Int? = when (encoding) {
+    android.media.AudioFormat.ENCODING_PCM_8BIT -> 8
+    android.media.AudioFormat.ENCODING_PCM_16BIT -> 16
+    android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+    android.media.AudioFormat.ENCODING_PCM_32BIT, android.media.AudioFormat.ENCODING_PCM_FLOAT -> 32
+    else -> null
+}
+private fun audioFormatName(mime: String, track: Track): String = when {
+    mime.contains("flac", true) -> "FLAC"
+    mime.contains("wav", true) || mime.contains("wave", true) -> "WAV"
+    mime.contains("alac", true) -> "ALAC"
+    mime.contains("opus", true) -> "OPUS"
+    mime.contains("aac", true) -> "AAC"
+    else -> fileExtension(track)
+}
+private fun fileExtension(track: Track): String = (track.localFilePath ?: track.uri).substringAfterLast('.', "AUDIO").uppercase()
+private fun Float.removeTrailingZero(): String = if (this % 1f == 0f) toInt().toString() else "%.1f".format(this)
+private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type) {
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth"
+    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB audio"
+    else -> device.productName?.toString()?.takeIf(String::isNotBlank) ?: "System output"
 }
 
 @Composable private fun AudioContent(speed: Float, pitch: Float, playback: PlaybackState, viewModel: PlayerViewModel, track: Track?, onEditTrack: (Track) -> Unit, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {

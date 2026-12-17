@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -52,8 +54,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -70,6 +74,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.aspectRatio
@@ -94,11 +101,13 @@ import dev.noloquideus.nothingplayer.ui.components.NothingLabel
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenNetwork: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit) {
     val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -122,6 +131,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
+    val dragSwapThreshold = with(LocalDensity.current) { 42.dp.toPx() }
     val folderProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
     val mp3Folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.importMp3Folder(uri)
@@ -160,6 +170,20 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     onClick = onOpenAlbums,
                     modifier = Modifier.weight(1f),
                 )
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LibraryTile(
+                        imageRes = R.drawable.tile_network,
+                        onClick = onOpenNetwork,
+                        modifier = Modifier.weight(1f),
+                    )
+                    LibraryTile(
+                        imageRes = R.drawable.tile_radio,
+                        onClick = onOpenRadio,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             folderProgress?.let { (completed, total) -> item {
@@ -222,8 +246,17 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                         onDrag = { delta ->
                             if (draggingUri == track.uri) {
                                 dragOffset += delta
-                                if (dragOffset <= -96f) { viewModel.moveUp(track); dragOffset += 96f }
-                                if (dragOffset >= 96f) { viewModel.moveDown(track); dragOffset -= 96f }
+                                // Swap when the lifted row crosses the centre of
+                                // the neighbouring row. The threshold is dp-based
+                                // so it behaves identically on different phones.
+                                if (dragOffset <= -dragSwapThreshold) {
+                                    viewModel.moveUp(track)
+                                    dragOffset += dragSwapThreshold
+                                }
+                                if (dragOffset >= dragSwapThreshold) {
+                                    viewModel.moveDown(track)
+                                    dragOffset -= dragSwapThreshold
+                                }
                             }
                         },
                         onDragEnd = { draggingUri = null; dragOffset = 0f },
@@ -417,28 +450,37 @@ private fun TrackRow(
     onDragEnd: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val animatedOffset by animateFloatAsState(
         targetValue = if (isDragging) dragOffset else 0f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 520f),
+        // VKX keeps the lifted row attached to the finger with a soft spring.
+        // A lower stiffness avoids the visible snapping we had on every swap.
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f),
         label = "track-drag-offset",
     )
     val lift by animateFloatAsState(
         targetValue = if (isDragging) 1.012f else 1f,
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
         label = "track-drag-lift",
     )
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .background(if (selected || isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer {
-                translationY = if (isDragging) dragOffset else animatedOffset
+                // Always use the animated value. Applying dragOffset directly
+                // made the item jump when persistence reordered the paging list.
+                translationY = animatedOffset
                 scaleX = lift
                 scaleY = lift
                 shadowElevation = if (isDragging) 6.dp.toPx() else 0f
             }
             .pointerInput(track.uri) {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { onDragStart() },
+                    onDragStart = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDragStart()
+                    },
                     onDragEnd = { onDragEnd() },
                     onDragCancel = { onDragEnd() },
                     onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
@@ -461,26 +503,95 @@ private fun TrackRow(
         if (track.isAvailable) {
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Track actions") }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Edit track", style = MaterialTheme.typography.bodyMedium) },
-                        leadingIcon = { Icon(Icons.Default.Edit, null) },
-                        onClick = { menuOpen = false; onEdit() },
-                    )
-                    DropdownMenuItem(text = { Text("Audio DNA", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onAudioDna() })
-                    DropdownMenuItem(text = { Text("Play next", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onPlayNext() })
-                    DropdownMenuItem(text = { Text("Add to queue", style = MaterialTheme.typography.bodyMedium) }, onClick = { menuOpen = false; onAddToQueue() })
-                    DropdownMenuItem(
-                        text = { Text("Remove from library (keep file)", style = MaterialTheme.typography.bodyMedium) },
-                        leadingIcon = { Icon(Icons.Default.Delete, null) },
-                        onClick = { menuOpen = false; onRemove() },
-                    )
-                }
+            }
+            if (menuOpen) {
+                TrackActionsSheet(
+                    track = track,
+                    onDismiss = { menuOpen = false },
+                    onEdit = { menuOpen = false; onEdit() },
+                    onAudioDna = { menuOpen = false; onAudioDna() },
+                    onPlayNext = { menuOpen = false; onPlayNext() },
+                    onAddToQueue = { menuOpen = false; onAddToQueue() },
+                    onRemove = { menuOpen = false; onRemove() },
+                )
             }
         } else {
             IconButton(onClick = onAttach) { Icon(Icons.Default.Link, "Attach MP3") }
             IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Remove unavailable track") }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackActionsSheet(
+    track: Track,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onAudioDna: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+        dragHandle = {
+            Box(
+                Modifier.padding(vertical = 10.dp).size(width = 42.dp, height = 4.dp)
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f)),
+            )
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = NothingSurface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TrackArtwork(track, selected = false, playing = false)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artist, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Default.MoreVert, "Track actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                SheetAction(Icons.Default.Edit, "Edit track", onEdit)
+                SheetAction(Icons.Default.GraphicEq, "Audio DNA", onAudioDna)
+                SheetAction(Icons.Default.SkipNext, "Play next", onPlayNext)
+                SheetAction(Icons.Default.QueueMusic, "Add to queue", onAddToQueue)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .7f))
+            SheetListAction(Icons.Default.Delete, "Remove from library (keep file)", onRemove, destructive = true)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(78.dp).clickable(onClick = onClick)) {
+        Box(Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).background(NothingSurfaceHigh), contentAlignment = Alignment.Center) {
+            Icon(icon, label, modifier = Modifier.size(27.dp), tint = NothingWhite)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SheetListAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, destructive: Boolean = false) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, label, modifier = Modifier.size(27.dp), tint = if (destructive) NothingRed else NothingWhite)
+        Spacer(Modifier.width(18.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium, color = if (destructive) NothingRed else MaterialTheme.colorScheme.onBackground)
     }
 }
 
