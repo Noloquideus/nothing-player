@@ -296,7 +296,7 @@ fun NothingPlayerApp(
             )
         }
         composable(Routes.Network) {
-            NetworkScreen(trackRepository = trackRepository, playback = playback, onBack = navController::popBackStack)
+            NetworkScreen(trackRepository = trackRepository, albumRepository = albumViewModel.repositoryForNetwork, playback = playback, onBack = navController::popBackStack)
         }
         composable(Routes.Albums) {
             AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) })

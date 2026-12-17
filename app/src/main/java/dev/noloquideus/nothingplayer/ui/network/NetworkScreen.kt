@@ -1,8 +1,8 @@
 package dev.noloquideus.nothingplayer.ui.network
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,47 +25,62 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
+import dev.noloquideus.nothingplayer.dna.compareAudioDna
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class NetworkMode(val title: String) { DNA("Audio DNA"), ARTIST("Artist"), BPM("BPM"), KEY("Key") }
 private data class NetworkNode(val track: Track, val profile: AudioDnaEntity?, val position: Offset, val group: String)
+private data class NetworkEdge(val from: String, val to: String, val weight: Float)
+private data class NetworkGraph(val nodes: List<NetworkNode>, val edges: List<NetworkEdge>)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NetworkScreen(trackRepository: TrackRepository, playback: PlaybackConnection, onBack: () -> Unit) {
+fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumRepository, playback: PlaybackConnection, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val tracks by trackRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val profiles by remember { AudioDnaRepository(context).allProfiles }.collectAsStateWithLifecycle(initialValue = emptyList())
     var mode by remember { mutableStateOf(NetworkMode.DNA) }
+    var nodeLimit by remember { mutableIntStateOf(24) }
     var selectedUri by remember { mutableStateOf<String?>(null) }
+    var showFilters by remember { mutableStateOf(false) }
+    var showNodeLimit by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var rotation by remember { mutableFloatStateOf(0f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     val playbackState by playback.state.collectAsStateWithLifecycle()
-    val currentUri = playbackState.currentMediaId
-    val nodes = remember(tracks, profiles, mode) { buildNodes(tracks, profiles, mode) }
-    val groups = remember(nodes) { nodes.groupBy { it.group }.values.toList() }
+    val maxSelectableNodes = tracks.count(Track::isAvailable).coerceAtLeast(1)
+    val effectiveNodeLimit = nodeLimit.coerceIn(1, maxSelectableNodes)
+    val graph by produceState(NetworkGraph(emptyList(), emptyList()), tracks, profiles, mode, effectiveNodeLimit) {
+        value = withContext(Dispatchers.Default) { buildGraph(tracks, profiles, mode, effectiveNodeLimit) }
+    }
+    val selectedNode = graph.nodes.firstOrNull { it.track.uri == selectedUri }
+    val cluster = selectedNode?.let { node -> graph.nodes.filter { it.group == node.group }.map { it.track } }.orEmpty()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 24.dp, vertical = 14.dp)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 18.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 NothingDotTitle("NETWORK", compact = false)
                 Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF050505)).padding(8.dp),
-            ) {
+            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF050505)).padding(8.dp)) {
                 Canvas(
                     Modifier.fillMaxSize()
                         .transformable(rememberTransformableState { zoomChange, panChange, rotationChange ->
@@ -70,56 +88,95 @@ fun NetworkScreen(trackRepository: TrackRepository, playback: PlaybackConnection
                             pan += panChange
                             rotation += rotationChange
                         })
-                        .pointerInput(nodes, zoom, rotation, pan) {
+                        .pointerInput(graph, zoom, rotation, pan) {
                             detectTapGestures { tap ->
                                 val center = Offset(size.width / 2f, size.height / 2f)
                                 val local = (tap - center - pan) / zoom
                                 val radians = -rotation * Math.PI.toFloat() / 180f
-                                val transformed = Offset(
-                                    local.x * cos(radians) - local.y * sin(radians),
-                                    local.x * sin(radians) + local.y * cos(radians),
-                                )
-                                nodes.minByOrNull { (it.position - transformed).getDistance() }
-                                    ?.takeIf { (it.position - transformed).getDistance() < 54.dp.toPx() }
-                                    ?.let { selectedUri = it.track.uri; playback.playTrack(it.track, listOf(it.track)) }
+                                val point = Offset(local.x * cos(radians) - local.y * sin(radians), local.x * sin(radians) + local.y * cos(radians))
+                                graph.nodes.minByOrNull { (it.position - point).getDistance() }
+                                    ?.takeIf { (it.position - point).getDistance() < 58.dp.toPx() }
+                                    ?.let { selectedUri = it.track.uri }
                             }
                         },
                 ) {
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    withTransform({
-                        translate(center.x + pan.x, center.y + pan.y)
-                        rotate(rotation)
-                        scale(zoom, zoom)
-                    }) {
-                        groups.forEach { group ->
-                            group.zipWithNext().forEach { (a, b) ->
-                                drawLine(NothingSurfaceHigh.copy(alpha = .38f), a.position, b.position, 1.dp.toPx())
-                            }
+                    val byUri = graph.nodes.associateBy { it.track.uri }
+                    withTransform({ translate(center.x + pan.x, center.y + pan.y); rotate(rotation); scale(zoom, zoom) }) {
+                        graph.edges.forEach { edge ->
+                            val a = byUri[edge.from]?.position ?: return@forEach
+                            val b = byUri[edge.to]?.position ?: return@forEach
+                            drawLine(NothingSurfaceHigh.copy(alpha = (.12f + edge.weight * .42f).coerceIn(.12f, .55f)), a, b, (0.7f + edge.weight * 1.4f).dp.toPx())
                         }
-                        nodes.forEach { node ->
-                            val radius = (5f + (node.track.playCount.coerceAtMost(30) / 30f) * 9f)
-                            val active = node.track.uri == (currentUri ?: selectedUri)
-                            drawCircle(if (active) NothingRed else NothingWhite.copy(alpha = .78f), radius, node.position)
-                            if (active) drawCircle(NothingRed.copy(alpha = .25f), radius * 2.3f, node.position)
+                        graph.nodes.forEach { node ->
+                            val radius = (5f + node.track.playCount.coerceAtMost(30) / 30f * 9f)
+                            val active = node.track.uri == (playbackState.currentMediaId ?: selectedUri)
+                            drawCircle(if (active) NothingRed else NothingWhite.copy(alpha = .82f), radius, node.position)
+                            if (active) drawCircle(NothingRed.copy(alpha = .25f), radius * 2.4f, node.position)
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Text("SELECT A NODE", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NetworkMode.values().forEach { item ->
-                    FilterChip(selected = mode == item, onClick = { mode = item }, label = { Text(item.title) })
+            selectedNode?.let { node ->
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(node.track.title, maxLines = 1)
+                        Text("${node.track.artist} · ${node.group} · ${node.profile?.musicalKey ?: "DNA unavailable"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    IconButton(onClick = { playback.playTrack(node.track, listOf(node.track)) }) { Icon(Icons.Default.PlayArrow, "Play") }
+                    TextButton(enabled = cluster.size > 1, onClick = {
+                        scope.launch {
+                            val id = albumRepository.create("Network · ${node.group}", null)
+                            cluster.forEach { albumRepository.addTrack(id, it) }
+                            Toast.makeText(context, "Playlist created: ${cluster.size} tracks", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Icon(Icons.Default.QueueMusic, null); Spacer(Modifier.width(4.dp)); Text("CREATE") }
                 }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showFilters = true }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.FilterList, null); Spacer(Modifier.width(6.dp)); Text("FILTERS · ${mode.title}")
+                }
+                OutlinedButton(onClick = { showNodeLimit = true }, modifier = Modifier.weight(1f)) { Text("NODES · ${effectiveNodeLimit}") }
+            }
+        }
+    }
+    if (showFilters) {
+        ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("GROUP NETWORK BY", style = MaterialTheme.typography.titleMedium)
+                NetworkMode.values().forEach { item ->
+                    FilterChip(selected = mode == item, onClick = { mode = item; showFilters = false }, label = { Text(item.title) }, modifier = Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+    if (showNodeLimit) {
+        ModalBottomSheet(onDismissRequest = { showNodeLimit = false }, containerColor = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("NUMBER OF TRACKS", style = MaterialTheme.typography.titleMedium)
+                Text("${effectiveNodeLimit} tracks will participate in the network", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Slider(
+                    value = effectiveNodeLimit.toFloat(),
+                    onValueChange = { nodeLimit = it.roundToInt().coerceIn(1, maxSelectableNodes) },
+                    valueRange = 1f..maxSelectableNodes.toFloat(),
+                    steps = (maxSelectableNodes - 1).coerceAtLeast(0),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("1")
+                    Text("$maxSelectableNodes")
+                }
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
 }
 
-private fun buildNodes(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode: NetworkMode): List<NetworkNode> {
+private fun buildGraph(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode: NetworkMode, maxNodes: Int): NetworkGraph {
     val byUri = profiles.associateBy { it.trackUri }
-    val available = tracks.filter(Track::isAvailable).take(48)
-    val grouped = available.groupBy { track ->
+    val available = tracks.filter(Track::isAvailable).take(maxNodes.coerceIn(1, tracks.count(Track::isAvailable).coerceAtLeast(1)))
+    val groups = available.associateWith { track ->
         val profile = byUri[track.uri]
         when (mode) {
             NetworkMode.DNA -> profile?.mood ?: "Unanalyzed"
@@ -127,17 +184,49 @@ private fun buildNodes(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode
             NetworkMode.BPM -> profile?.bpm?.let { "${it / 20 * 20}" } ?: "Unknown"
             NetworkMode.KEY -> profile?.musicalKey ?: "Unknown"
         }
-    }.entries.toList()
-    val result = mutableListOf<NetworkNode>()
-    grouped.forEachIndexed { groupIndex, entry ->
-        val groupAngle = groupIndex.toFloat() / grouped.size.coerceAtLeast(1) * (2f * Math.PI.toFloat())
-        val groupCenter = Offset(cos(groupAngle) * 220f, sin(groupAngle) * 150f)
-        entry.value.forEachIndexed { index, track ->
-            val angle = index.toFloat() / entry.value.size.coerceAtLeast(1) * (2f * Math.PI.toFloat())
-            val radius = 30f + (index % 3) * 24f
-            result += NetworkNode(track, byUri[track.uri], groupCenter + Offset(cos(angle) * radius, sin(angle) * radius), entry.key)
+    }
+    val positions = available.mapIndexed { index, _ ->
+        val angle = index.toFloat() / available.size.coerceAtLeast(1) * (2f * Math.PI.toFloat())
+        Offset(cos(angle) * 230f, sin(angle) * 170f)
+    }.toMutableList()
+    val edges = mutableListOf<NetworkEdge>()
+    for (i in available.indices) for (j in i + 1 until available.size) {
+        val a = byUri[available[i].uri]
+        val b = byUri[available[j].uri]
+        val weight = when (mode) {
+            NetworkMode.DNA -> if (a != null && b != null) compareAudioDna(a, b).similarity / 100f else 0f
+            else -> if (groups[available[i]] == groups[available[j]] && groups[available[i]] != "Unknown") 0.78f else 0f
+        }
+        if (weight >= .54f) edges += NetworkEdge(available[i].uri, available[j].uri, weight)
+    }
+    // Keep the graph readable for large libraries: retain only the strongest
+    // local connections per node instead of drawing an O(N²) hairball.
+    val retained = edges.groupBy { it.from }.flatMap { (_, values) -> values.sortedByDescending(NetworkEdge::weight).take(8) } +
+        edges.groupBy { it.to }.flatMap { (_, values) -> values.sortedByDescending(NetworkEdge::weight).take(8) }
+    val visibleEdges = retained.distinctBy { setOf(it.from, it.to) }
+    val indexByUri = available.mapIndexed { index, track -> track.uri to index }.toMap()
+    repeat(80) {
+        val forces = MutableList(available.size) { Offset.Zero }
+        for (i in available.indices) for (j in i + 1 until available.size) {
+            val delta = positions[i] - positions[j]
+            val distance = delta.getDistance().coerceAtLeast(12f)
+            val force = delta / distance * (2600f / (distance * distance))
+            forces[i] += force; forces[j] -= force
+        }
+        visibleEdges.forEach { edge ->
+            val i = indexByUri[edge.from] ?: return@forEach
+            val j = indexByUri[edge.to] ?: return@forEach
+            if (i < 0 || j < 0) return@forEach
+            val delta = positions[j] - positions[i]
+            val distance = delta.getDistance().coerceAtLeast(1f)
+            val target = 78f + (1f - edge.weight) * 90f
+            val force = delta / distance * ((distance - target) * .012f * edge.weight)
+            forces[i] += force; forces[j] -= force
+        }
+        positions.indices.forEach { index ->
+            val force = forces[index]
+            positions[index] = positions[index] + Offset(force.x.coerceIn(-7f, 7f), force.y.coerceIn(-7f, 7f))
         }
     }
-    val center = Offset(0f, 0f)
-    return result.map { it.copy(position = it.position + center) }
+    return NetworkGraph(available.mapIndexed { index, track -> NetworkNode(track, byUri[track.uri], positions[index], groups[track] ?: "Unknown") }, visibleEdges)
 }

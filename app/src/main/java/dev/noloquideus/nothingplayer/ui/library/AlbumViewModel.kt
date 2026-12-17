@@ -21,6 +21,7 @@ class AlbumViewModel(
     private val scope: CoroutineScope,
     private val audioDnaRepository: AudioDnaRepository,
 ) {
+    val repositoryForNetwork: AlbumRepository get() = repository
     val albums = repository.albums.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val memberships = repository.memberships.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val libraryTracks = trackRepository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())

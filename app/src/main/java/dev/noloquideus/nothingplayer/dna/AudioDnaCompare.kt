@@ -47,23 +47,47 @@ fun compareAudioDna(first: AudioDnaEntity, second: AudioDnaEntity): DnaCompariso
 
 /** Camelot-style compatibility: same key, adjacent fifth, or relative major/minor. */
 fun harmonicCompatibility(firstKey: String, secondKey: String): Float {
-    if (firstKey == "Unknown" || secondKey == "Unknown" || firstKey == "—" || secondKey == "—") return 0f
     val first = parseKey(firstKey) ?: return 0f
     val second = parseKey(secondKey) ?: return 0f
-    val rootDistance = ((first.first - second.first + 18) % 12) - 6
-    val sameMode = first.second == second.second
+    val firstCamelot = first.camelot
+    val secondCamelot = second.camelot
+    val wheelDistance = abs(firstCamelot.first - secondCamelot.first).let { minOf(it, 12 - it) }
+    val modeDistance = abs(firstCamelot.second - secondCamelot.second)
     return when {
-        first == second -> 1f
-        sameMode && abs(rootDistance) == 1 -> .82f
-        !sameMode && (rootDistance == 0 || (first.first == 9 && second.first == 0) || (first.first == 0 && second.first == 9)) -> .76f
-        sameMode && abs(rootDistance) == 2 -> .52f
-        else -> .16f
+        firstCamelot == secondCamelot -> 1f
+        modeDistance == 0 && wheelDistance == 1 -> .86f
+        modeDistance == 1 && wheelDistance == 0 -> .80f
+        modeDistance == 1 && wheelDistance == 1 -> .68f
+        modeDistance == 0 && wheelDistance == 2 -> .55f
+        else -> .10f
     }
 }
 
-private fun parseKey(value: String): Pair<Int, Boolean>? {
-    val name = value.trim().removeSuffix("m")
-    val minor = value.trim().endsWith("m")
-    val root = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B").indexOf(name)
-    return root.takeIf { it >= 0 }?.let { it to minor }
+private data class ParsedKey(val root: Int, val minor: Boolean) {
+    /** Camelot wheel position: 0..11 and A/B mode (A=minor, B=major). */
+    val camelot: Pair<Int, Int>
+        get() {
+            val minorRoots = intArrayOf(8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1)
+            val majorRoots = intArrayOf(11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4)
+            val position = (if (minor) minorRoots else majorRoots).indexOf(root).takeIf { it >= 0 } ?: 0
+            return position to if (minor) 0 else 1
+        }
+}
+
+private fun parseKey(raw: String): ParsedKey? {
+    val value = raw.trim().replace("♯", "#").replace("♭", "b")
+    if (value.isBlank() || value.equals("unknown", true) || value == "—") return null
+    val camelot = Regex("^(1[0-2]|[1-9])\\s*([AB])$", RegexOption.IGNORE_CASE).matchEntire(value)
+    if (camelot != null) {
+        val number = camelot.groupValues[1].toInt() - 1
+        val minor = camelot.groupValues[2].equals("A", true)
+        val roots = if (minor) intArrayOf(8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1) else intArrayOf(11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4)
+        return ParsedKey(roots[number], minor)
+    }
+    val match = Regex("^([A-Ga-g])([#b]?)(m|min|minor)?$").matchEntire(value) ?: return null
+    val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    val rootName = match.groupValues[1].uppercase() + match.groupValues[2]
+    val flatRoots = mapOf("Db" to "C#", "Eb" to "D#", "Gb" to "F#", "Ab" to "G#", "Bb" to "A#", "Cb" to "B", "Fb" to "E")
+    val normalized = flatRoots[rootName] ?: rootName
+    return names.indexOf(normalized).takeIf { it >= 0 }?.let { ParsedKey(it, match.groupValues[3].isNotEmpty()) }
 }
