@@ -88,6 +88,7 @@ fun AudioDnaScreen(
     }
     val running = work?.state == WorkInfo.State.RUNNING || work?.state == WorkInfo.State.ENQUEUED
     val error = if (work?.state == WorkInfo.State.FAILED) work?.outputData?.getString("error") else null
+    var activeView by remember { mutableStateOf(AudioDnaView.OVERVIEW) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
@@ -102,6 +103,7 @@ fun AudioDnaScreen(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            item { AudioDnaModeTabs(activeView) { activeView = it } }
             item {
                 NothingOutlineCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -124,7 +126,7 @@ fun AudioDnaScreen(
                 }
             }
             if (running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = NothingRed) }
-            if (validProfile != null) {
+            if (validProfile != null && activeView == AudioDnaView.OVERVIEW) {
                 item { DnaOverviewCard(validProfile!!) }
                 item { DnaExtendedTraitsCard(validProfile!!) }
                 item { DnaTempoCard(validProfile!!) }
@@ -159,6 +161,23 @@ fun AudioDnaScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
                     ) { NothingDotTitle("CREATE SMART MIX", compact = true) }
                 }
+            }
+            if (validProfile != null && activeView == AudioDnaView.COMPARE) {
+                item {
+                    AudioDnaCompareView(
+                        firstTrack = track,
+                        first = validProfile!!,
+                        tracks = tracks,
+                        profiles = profiles,
+                        onOpenTrack = onOpenTrack,
+                    )
+                }
+            }
+            if (validProfile != null && activeView == AudioDnaView.SPECTROGRAM) {
+                item { AudioDnaSpectrogramView(validProfile!!) }
+            }
+            if (validProfile != null && activeView == AudioDnaView.STRUCTURE) {
+                item { AudioDnaStructureView(validProfile!!) }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
