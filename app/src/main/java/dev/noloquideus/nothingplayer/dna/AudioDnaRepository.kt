@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -184,12 +185,16 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 },
                 onFailure = {
                     if (it is CancellationException) {
-                        val state = tasks.get(uri, expectedHash, mode)?.taskStatus()
-                        if (state != AudioDnaTaskStatus.CANCELLED) tasks.updateState(uri, expectedHash, mode, AudioDnaTaskStatus.PENDING.name, 0, runAttemptCount, System.currentTimeMillis(), "Interrupted; pending retry")
+                        withContext(NonCancellable) {
+                            val state = tasks.get(uri, expectedHash, mode)?.taskStatus()
+                            if (state != AudioDnaTaskStatus.CANCELLED) tasks.updateState(uri, expectedHash, mode, AudioDnaTaskStatus.PENDING.name, 0, runAttemptCount, System.currentTimeMillis(), "Interrupted; pending retry")
+                        }
                         throw it
                     }
                     val retryable = it is IOException && runAttemptCount < MAX_RETRIES
-                    tasks.updateState(uri, expectedHash, mode, if (retryable) AudioDnaTaskStatus.PENDING.name else AudioDnaTaskStatus.FAILED.name, 0, runAttemptCount, System.currentTimeMillis(), it.message ?: "Audio analysis failed")
+                    withContext(NonCancellable) {
+                        tasks.updateState(uri, expectedHash, mode, if (retryable) AudioDnaTaskStatus.PENDING.name else AudioDnaTaskStatus.FAILED.name, 0, runAttemptCount, System.currentTimeMillis(), it.message ?: "Audio analysis failed")
+                    }
                     if (retryable) Result.retry() else Result.failure(workDataOf(KEY_ERROR to (it.message ?: "Audio analysis failed")))
                 },
             )

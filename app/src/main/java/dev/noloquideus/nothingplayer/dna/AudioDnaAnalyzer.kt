@@ -313,7 +313,7 @@ class AudioDnaAnalyzer(private val context: Context) {
                 keyConfidence = key.confidence, loudnessLufs = lufs, truePeakDbtp = truePeak,
                 crestFactorDb = crestFactor, loudnessRangeLu = loudnessRange, energyNormalized = energyNormalized,
                 bassLow = bassLow, bassMid = bassMid, bassHigh = bassHigh,
-                structureJson = null,
+                structureJson = buildStructure(envelope),
                 samplePeakDbfs = truePeak,
                 spectralBandsJson = if (spectrum.sum() > 0.0) spectrum.joinToString(",") { (it / spectrum.sum() * 100).toString() } else null,
                 beatTimesJson = buildBeatTimes(envelope, bpm, tempo.confidence, totalCount / measuredChannels, measuredSampleRate),
@@ -411,6 +411,25 @@ class AudioDnaAnalyzer(private val context: Context) {
                 val level = (start until end).maxOfOrNull { envelope[it] } ?: 0f
                 ((level / peak.coerceAtLeast(0.01f)) * 100).roundToInt().coerceIn(4, 100).toString()
             }
+
+        /** Conservative segmentation; labels are intentionally generic, not ML semantics. */
+        private fun buildStructure(envelope: List<Float>): String? {
+            if (envelope.size < 100) return null
+            val chunk = 200 // four seconds at the 50 Hz envelope rate
+            val sections = buildList {
+                var start = 0
+                while (start < envelope.size) {
+                    val end = minOf(envelope.size, start + chunk)
+                    val power = (start until end).map { envelope[it].toDouble() * envelope[it] }.average()
+                    if (power.isFinite() && power > 0.0) {
+                        val n = size + 1
+                        add("{\"id\":$n,\"groupId\":$n,\"label\":\"Segment $n\",\"type\":\"estimated\",\"startMs\":${start * 20},\"endMs\":${end * 20},\"confidence\":0.25,\"source\":\"local-envelope\"}")
+                    }
+                    start = end
+                }
+            }
+            return sections.takeIf { it.isNotEmpty() }?.joinToString(prefix = "[", postfix = "]")
+        }
 
     }
 }
