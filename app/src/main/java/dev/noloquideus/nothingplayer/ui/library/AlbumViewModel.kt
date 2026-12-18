@@ -72,6 +72,10 @@ class AlbumViewModel(
         val randomized = queue.shuffled()
         playback.playAlbumTrack(albumId, randomized.first(), randomized)
     }
+    fun activateOriginal(albumId: Long) {
+        val queue = playlistQueue(albumId)
+        queue.firstOrNull()?.let { playback.playAlbumTrack(albumId, it, queue) }
+    }
 
     fun activateDiscovery(albumId: Long) {
         val queue = playlistQueue(albumId)

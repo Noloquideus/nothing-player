@@ -20,10 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +43,11 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -110,6 +119,18 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
     var deleteOpen by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var queueMenuOpen by remember { mutableStateOf(false) }
+    var playlistQuery by remember { mutableStateOf("") }
+    var playlistGrid by remember { mutableStateOf(true) }
+    var playlistSortMenu by remember { mutableStateOf(false) }
+    var playlistSort by remember { mutableStateOf("Recently added") }
+    val visibleAlbums = remember(albums, memberships, library, playlistQuery, playlistSort) {
+        val filtered = albums.filter { playlistQuery.isBlank() || it.title.contains(playlistQuery, ignoreCase = true) }
+        when (playlistSort) {
+            "Most tracks" -> filtered.sortedByDescending { album -> memberships.count { it.albumId == album.id } }
+            "Name A–Z" -> filtered.sortedBy { it.title.lowercase() }
+            else -> filtered.sortedByDescending { it.createdAt }
+        }
+    }
     val editing = albumTracks.firstOrNull { it.first.trackUri == editingUri }
     BackHandler(selectedId != null) { viewModel.selectAlbum(null) }
 
@@ -141,18 +162,85 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                     Text("Your playlists start with songs in Library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { createOpen = true }) { Text("CREATE PLAYLIST") }
                 }
-            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(albums, key = { it.id }) { album ->
-                    val members = memberships.filter { it.albumId == album.id }
-                    val cover = album.artwork ?: members.firstNotNullOfOrNull { libraryByUri[it.trackUri]?.artwork }
-                    Row(Modifier.fillMaxWidth().background(NothingSurfaceHigh, RoundedCornerShape(14.dp))
-                        .clickable { viewModel.selectAlbum(album.id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkImage(cover, "Playlist cover", Modifier.size(58.dp), 58.dp)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${members.size} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                OutlinedTextField(
+                    value = playlistQuery,
+                    onValueChange = { playlistQuery = it },
+                    placeholder = { Text("Search playlists") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        Surface(onClick = { playlistSortMenu = true }, shape = RoundedCornerShape(18.dp), color = NothingSurfaceHigh) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(playlistSort, style = MaterialTheme.typography.bodySmall)
+                                Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(18.dp))
+                            }
                         }
-                        Text("›", style = MaterialTheme.typography.titleLarge, color = NothingRed)
+                        androidx.compose.material3.DropdownMenu(expanded = playlistSortMenu, onDismissRequest = { playlistSortMenu = false }) {
+                            listOf("Recently added", "Name A–Z", "Most tracks").forEach { option ->
+                                androidx.compose.material3.DropdownMenuItem(text = { Text(option) }, onClick = { playlistSort = option; playlistSortMenu = false })
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { playlistGrid = true }) { Icon(Icons.Default.GridView, "Grid", tint = if (playlistGrid) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { playlistGrid = false }) { Icon(Icons.Default.ViewList, "List", tint = if (!playlistGrid) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                if (playlistGrid) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        gridItems(visibleAlbums, key = { it.id }, contentType = { "playlist-card" }) { album ->
+                            val members = memberships.filter { it.albumId == album.id }
+                            val cover = album.artwork ?: members.firstNotNullOfOrNull { libraryByUri[it.trackUri]?.artwork }
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NothingSurfaceHigh)
+                                    .clickable { viewModel.selectAlbum(album.id) },
+                            ) {
+                                ArtworkImage(cover, "Playlist cover", Modifier.fillMaxWidth().aspectRatio(1f))
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(album.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                                    Text("${members.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        if (playlistQuery.isBlank()) {
+                            item(key = "new-playlist", contentType = "new-playlist-card") {
+                                Column(
+                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))
+                                        .background(NothingSurface).clickable { createOpen = true },
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).background(NothingSurfaceHigh), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Add, "New playlist", tint = NothingRed)
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("New playlist", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(visibleAlbums, key = { it.id }, contentType = { "playlist-row" }) { album ->
+                            val members = memberships.filter { it.albumId == album.id }
+                            val cover = album.artwork ?: members.firstNotNullOfOrNull { libraryByUri[it.trackUri]?.artwork }
+                            Row(Modifier.fillMaxWidth().background(NothingSurfaceHigh, RoundedCornerShape(14.dp)).clickable { viewModel.selectAlbum(album.id) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ArtworkImage(cover, "Playlist cover", Modifier.size(64.dp), 64.dp)
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${members.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("›", style = MaterialTheme.typography.titleLarge, color = NothingRed)
+                            }
+                        }
                     }
                 }
             }
@@ -218,6 +306,7 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
         PlaylistQueueSheet(
             title = selected.title,
             onDismiss = { queueMenuOpen = false },
+            onOriginal = { queueMenuOpen = false; viewModel.activateOriginal(selected.id) },
             onRandom = { queueMenuOpen = false; viewModel.activateRandom(selected.id) },
             onDiscovery = { queueMenuOpen = false; viewModel.activateDiscovery(selected.id) },
             onDna = { queueMenuOpen = false; viewModel.activateDna(selected.id) },
@@ -238,10 +327,11 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaylistQueueSheet(title: String, onDismiss: () -> Unit, onRandom: () -> Unit, onDiscovery: () -> Unit, onDna: () -> Unit, onHarmony: () -> Unit) {
+private fun PlaylistQueueSheet(title: String, onDismiss: () -> Unit, onOriginal: () -> Unit, onRandom: () -> Unit, onDiscovery: () -> Unit, onDna: () -> Unit, onHarmony: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("QUEUE · $title", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PlaylistQueueAction(Icons.Default.Reorder, "Original", "Original playlist order", onOriginal)
             PlaylistQueueAction(Icons.Default.Shuffle, "Random", "Случайный порядок треков плейлиста", onRandom)
             PlaylistQueueAction(Icons.Default.Explore, "Discovery", "Сначала треки с наименьшим playCount", onDiscovery)
             PlaylistQueueAction(Icons.Default.Tune, "DNA queue", "Очередь по акустическому сходству треков", onDna)

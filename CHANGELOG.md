@@ -4,6 +4,21 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.26] - 2026-12-18
+
+### Added
+
+- Added a Nothing-style Artists catalog with grid/list layouts, search and sorting.
+- Added artist detail screens with artwork fallback, playback statistics, album-style artwork row and track list.
+- Added Play all and Shuffle actions for an artist.
+- Added a Nothing-style Playlists catalog with grid/list layouts, search, sorting and a New playlist card.
+- Added an explicit Original playlist playback mode alongside Random, Discovery, DNA Queue and Harmony.
+
+### Changed
+
+- Reworked playlist cards to use large artwork, track counts and a compact Nothing-style layout.
+- Kept playlist and artist playback actions connected to the existing playback queue and preserved library data during debug installation.
+
 ## [0.10.25] - 2026-12-18
 
 ### Added

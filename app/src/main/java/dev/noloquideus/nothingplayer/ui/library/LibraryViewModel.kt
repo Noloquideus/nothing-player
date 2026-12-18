@@ -296,6 +296,10 @@ class LibraryViewModel(
     }
 
     fun play(track: Track) = playback.playTrack(track, allTracks.value)
+    fun playArtist(tracks: List<Track>, shuffle: Boolean = false) {
+        val queue = tracks.filter(Track::isAvailable).let { if (shuffle) it.shuffled() else it }
+        queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+    }
     fun toggleFavorite(track: Track) { scope.launch { repository.toggleFavorite(track.uri) } }
     fun playNext(track: Track) { playback.playNext(track); _message.value = "Added to play next" }
     fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = "Added to queue" }

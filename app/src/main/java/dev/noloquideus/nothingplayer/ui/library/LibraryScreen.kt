@@ -405,6 +405,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onCreate = viewModel::createArtist,
             onDelete = viewModel::deleteArtist,
             onAttachSong = viewModel::attachTrackToArtist,
+            onPlayAll = { viewModel.playArtist(it) },
+            onShuffle = { viewModel.playArtist(it, shuffle = true) },
             onDismiss = viewModel::closeArtists,
         )
     }
