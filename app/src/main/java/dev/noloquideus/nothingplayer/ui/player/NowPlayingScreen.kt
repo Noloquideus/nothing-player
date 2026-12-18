@@ -7,6 +7,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +73,10 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -162,7 +167,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                     onGenerate = {},
                     modifier = Modifier.weight(1f),
                 )
-                PlayerPanel.AUDIO -> AudioContent(speed, pitch, playback, viewModel, track, onEditTrack, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
+                PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }
@@ -436,33 +441,115 @@ private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type
     else -> device.productName?.toString()?.takeIf(String::isNotBlank) ?: "System output"
 }
 
-@Composable private fun AudioContent(speed: Float, pitch: Float, playback: PlaybackState, viewModel: PlayerViewModel, track: Track?, onEditTrack: (Track) -> Unit, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
+@Composable private fun AudioContent(speed: Float, pitch: Float, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Playback controls", style = MaterialTheme.typography.titleMedium)
-        Text("Speed ${(speed * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(speed, onSpeed, valueRange = .5f..2f, steps = 5)
-        Text("Pitch ${if (pitch >= 0) "+" else ""}${pitch.toInt()} semitones", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(pitch, onPitch, valueRange = -6f..6f, steps = 11)
-        Text("A-B repeat", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = viewModel::setLoopStart, modifier = Modifier.weight(1f)) { Text("SET A") }
-            Button(onClick = viewModel::setLoopEnd, enabled = playback.loopStartMs != null, modifier = Modifier.weight(1f)) { Text("SET B") }
-            OutlinedButton(onClick = viewModel::clearLoop, modifier = Modifier.weight(1f)) { Text("CLEAR") }
-        }
-        Text(if (playback.loopStartMs != null && playback.loopEndMs != null) "Loop ${formatDuration(playback.loopStartMs)} → ${formatDuration(playback.loopEndMs)}" else "Select points A and B while the song is playing", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Track transition", style = MaterialTheme.typography.titleMedium)
-                Text("Two-player overlap crossfade", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SpeedControlCard(speed, onSpeed)
+        PitchControlCard(pitch, onPitch)
+    }
+}
+
+@Composable
+private fun SpeedControlCard(speed: Float, onSpeed: (Float) -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        color = NothingSurface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f)),
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column {
+                    Text("Speed", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Playback rate", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+                Text("${"%.2f".format(speed)}x", color = NothingRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
-            Switch(playback.crossfadeEnabled, viewModel::setCrossfadeEnabled, enabled = !playback.crossfadeOverridden)
+            SpeedGauge(speed, Modifier.fillMaxWidth().height(132.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundAdjustButton("−", enabled = speed > .5f) { onSpeed((speed - .05f).coerceAtLeast(.5f)) }
+                Slider(
+                    value = speed,
+                    onValueChange = onSpeed,
+                    valueRange = .5f..2f,
+                    modifier = Modifier.weight(1f),
+                )
+                RoundAdjustButton("+", enabled = speed < 2f) { onSpeed((speed + .05f).coerceAtMost(2f)) }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("0.5x", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text("2.0x", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
         }
-        Text("Duration ${(playback.crossfadeDurationMs / 1000L).coerceAtLeast(1L)} sec", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider((playback.crossfadeDurationMs / 1000f).coerceIn(1f, 12f), { viewModel.setCrossfadeDuration(it.toInt()) }, valueRange = 1f..12f, steps = 10, enabled = !playback.crossfadeOverridden)
-        if (playback.crossfadeOverridden && track != null) {
-            Text("This song uses its own crossfade setting.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { onEditTrack(track) }) { Text("EDIT TRACK SETTINGS") }
+    }
+}
+
+@Composable
+private fun PitchControlCard(pitch: Float, onPitch: (Float) -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        color = NothingSurface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f)),
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column {
+                    Text("Pitch", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Semitones", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+                Text("${if (pitch > 0) "+" else ""}${"%.1f".format(pitch)} st", color = NothingRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            }
+            Slider(value = pitch, onValueChange = onPitch, valueRange = -6f..6f, steps = 11)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("−6 st", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text("Original", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text("+6 st", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
         }
+    }
+}
+
+@Composable
+private fun RoundAdjustButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(32.dp),
+        shape = CircleShape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) .75f else .3f)),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, color = if (enabled) Color.White else Color.Gray, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun SpeedGauge(speed: Float, modifier: Modifier) {
+    Canvas(modifier) {
+        val center = Offset(size.width / 2f, size.height * .83f)
+        val radius = minOf(size.width * .42f, size.height * .76f)
+        val startAngle = 200f
+        val sweep = 140f
+        val progress = ((speed - .5f) / 1.5f).coerceIn(0f, 1f)
+        val tickCount = 21
+        repeat(tickCount) { index ->
+            val angle = (startAngle + sweep * index / (tickCount - 1)) * PI.toFloat() / 180f
+            val outer = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
+            val innerRadius = if (index % 5 == 0) radius - 12.dp.toPx() else radius - 7.dp.toPx()
+            val inner = Offset(center.x + cos(angle) * innerRadius, center.y + sin(angle) * innerRadius)
+            drawLine(
+                color = if (index.toFloat() / (tickCount - 1) <= progress) NothingRed else Color(0xFF444444),
+                start = inner,
+                end = outer,
+                strokeWidth = if (index % 5 == 0) 2.dp.toPx() else 1.dp.toPx(),
+            )
+        }
+        val needleAngle = (startAngle + sweep * progress) * PI.toFloat() / 180f
+        val needleEnd = Offset(center.x + cos(needleAngle) * (radius - 20.dp.toPx()), center.y + sin(needleAngle) * (radius - 20.dp.toPx()))
+        drawLine(NothingRed, center, needleEnd, strokeWidth = 2.dp.toPx())
+        drawCircle(NothingRed, 5.dp.toPx(), center)
     }
 }
 

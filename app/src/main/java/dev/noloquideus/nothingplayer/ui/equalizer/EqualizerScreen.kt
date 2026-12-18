@@ -59,7 +59,6 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 @Composable
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val metrics by viewModel.signalMetrics.collectAsStateWithLifecycle()
     var effectsTab by remember { mutableStateOf(false) }
     var presetMenu by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -80,7 +79,6 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                SignalMonitor(metrics = metrics, active = settings.enabled)
                 Surface(onClick = {}, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(24.dp)) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Headphones, null, tint = Color.White)
@@ -183,72 +181,6 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SignalMonitor(metrics: dev.noloquideus.nothingplayer.playback.AudioSignalMetrics, active: Boolean) {
-    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Signal monitor", color = Color.White, fontWeight = FontWeight.Bold)
-                Text(if (!active) "BYPASS" else if (metrics.available) "LIVE" else "WAITING", color = if (active && metrics.available) Color(0xFF3FC98A) else Color.Gray, style = MaterialTheme.typography.labelSmall)
-            }
-            SignalMeter("L", metrics.leftPeakDbfs, metrics.available && active)
-            SignalMeter("R", metrics.rightPeakDbfs, metrics.available && active)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("−60 dBFS", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-                Text("−12", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-                Text("0", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MonitorMetric("Momentary", metrics.momentaryLufs.formatLufs(metrics.available && active), "LUFS")
-                    MonitorMetric("Short-term", metrics.shortTermLufs.formatLufs(metrics.available && active), "LUFS")
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MonitorMetric("True peak", metrics.truePeakDbtp.formatDb(metrics.available && active), "dBTP")
-                    MonitorMetric("Gain reduction", if (metrics.available && active) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
-                }
-            }
-            Text(
-                if (!active) "○ Processing bypassed" else if (metrics.clipping) "● Clipping detected" else "○ Limiter active · No clipping",
-                color = if (metrics.clipping) NothingRed else Color(0xFF3FC98A),
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SignalMeter(label: String, levelDb: Float, active: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            val filled = if (active) (((levelDb + 60f) / 60f) * 24f).toInt().coerceIn(0, 24) else 0
-            repeat(24) { index ->
-                val color = when {
-                    index >= filled -> Color(0xFF2A2A2A)
-                    index < 16 -> Color(0xFF3FC98A)
-                    index < 20 -> Color(0xFFE9B63F)
-                    else -> Color(0xFF303030)
-                }
-                Box(Modifier.weight(1f).height(10.dp).background(color, RoundedCornerShape(2.dp)))
-            }
-        }
-        Text(if (active) levelDb.formatDb(true) else "--", color = Color.White, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-private fun Float.formatDb(available: Boolean): String = if (available) "${"%.1f".format(this)}" else "--"
-private fun Float?.formatLufs(available: Boolean): String = if (available && this != null) "${"%.1f".format(this)}" else "--"
-
-@Composable
-private fun RowScope.MonitorMetric(label: String, value: String, unit: String) {
-    Column(Modifier.weight(1f)) {
-        Text(label, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-        Text(unit, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
     }
 }
 

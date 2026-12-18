@@ -8,6 +8,7 @@ import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -20,6 +21,8 @@ class GlyphViewModel(
     val settings = settingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, GlyphSettings())
     val frame = coordinator.engine.frames
     val spectrum = coordinator.engine.spectrum
+    val waveform = coordinator.engine.waveform
+    val selectedVisualizer = MutableStateFlow("SPECTRUM")
     val analysisStatus = coordinator.engine.status
     val glyphStatus = coordinator.controller.status
     val presets = presetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -52,4 +55,5 @@ class GlyphViewModel(
     fun setNightMode(value: Boolean) { scope.launch { settingsRepository.setNightMode(value) } }
     fun setNightIntensity(value: Float) { scope.launch { settingsRepository.setNightIntensity(value) } }
     fun setAudioPermissionGranted(value: Boolean) { coordinator.setAudioPermissionGranted(value) }
+    fun selectVisualizer(style: String) { selectedVisualizer.value = style }
 }

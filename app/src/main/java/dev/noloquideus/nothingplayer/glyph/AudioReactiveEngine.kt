@@ -18,6 +18,8 @@ class AudioReactiveEngine : AutoCloseable {
     val frames: StateFlow<GlyphFrame> = _frames.asStateFlow()
     private val _spectrum = MutableStateFlow<List<Float>>(emptyList())
     val spectrum: StateFlow<List<Float>> = _spectrum.asStateFlow()
+    private val _waveform = MutableStateFlow<List<Float>>(emptyList())
+    val waveform: StateFlow<List<Float>> = _waveform.asStateFlow()
     private val _status = MutableStateFlow<AudioAnalysisStatus>(AudioAnalysisStatus.Idle)
     val status: StateFlow<AudioAnalysisStatus> = _status.asStateFlow()
 
@@ -26,7 +28,7 @@ class AudioReactiveEngine : AutoCloseable {
     private var visualizer: Visualizer? = null
     private var activeSessionId = 0
     @Volatile private var generation = 0
-    private var waveform: ByteArray? = null
+    private var rawWaveform: ByteArray? = null
     private var fft: ByteArray? = null
     private var smoothedFrame: GlyphFrame? = null
     private var lastEmittedFrame: GlyphFrame? = null
@@ -46,7 +48,7 @@ class AudioReactiveEngine : AutoCloseable {
             return
         }
         releaseVisualizer()
-        waveform = null
+        rawWaveform = null
         fft = null
         lastFrameAtMs = 0L
         val callbackGeneration = generation
@@ -100,20 +102,22 @@ class AudioReactiveEngine : AutoCloseable {
     @Synchronized
     fun stop() {
         releaseVisualizer()
-        waveform = null
+        rawWaveform = null
         fft = null
         smoothedFrame = null
         lastEmittedFrame = null
         lastFrameAtMs = 0L
         _frames.value = GlyphFrame.blank()
         _spectrum.value = emptyList()
+        _waveform.value = emptyList()
         _status.value = AudioAnalysisStatus.Idle
     }
 
     @Synchronized
     private fun captureWaveform(callbackGeneration: Int, data: ByteArray?) {
         if (callbackGeneration != generation) return
-        waveform = copyInto(waveform, data)
+        rawWaveform = copyInto(rawWaveform, data)
+        _waveform.value = waveformFrom(data)
         emitFrame()
     }
 
@@ -141,6 +145,15 @@ class AudioReactiveEngine : AutoCloseable {
         }
     }
 
+    private fun waveformFrom(data: ByteArray?): List<Float> {
+        if (data == null || data.isEmpty()) return emptyList()
+        val samples = 96
+        return List(samples) { index ->
+            val source = ((index.toFloat() / (samples - 1).coerceAtLeast(1)) * (data.size - 1)).toInt()
+            ((data[source].toInt() and 0xFF) - 128) / 128f
+        }
+    }
+
     private fun copyInto(previous: ByteArray?, data: ByteArray?): ByteArray? {
         if (data == null) return null
         val target = if (previous?.size == data.size) previous else ByteArray(data.size)
@@ -153,8 +166,8 @@ class AudioReactiveEngine : AutoCloseable {
         val now = SystemClock.elapsedRealtime()
         if (now - lastFrameAtMs < frameIntervalMs) return
         lastFrameAtMs = now
-        val rendered = customPreset?.let { GlyphFrameRenderer.custom(it, waveform, fft) }
-            ?: GlyphFrameRenderer.render(mode, waveform, fft)
+        val rendered = customPreset?.let { GlyphFrameRenderer.custom(it, rawWaveform, fft) }
+            ?: GlyphFrameRenderer.render(mode, rawWaveform, fft)
         val smoothed = smooth(rendered)
         if (smoothed == lastEmittedFrame) return
         lastEmittedFrame = smoothed
@@ -186,12 +199,13 @@ class AudioReactiveEngine : AutoCloseable {
         }
         visualizer = null
         activeSessionId = 0
-        waveform = null
+        rawWaveform = null
         fft = null
         lastFrameAtMs = 0L
         smoothedFrame = null
         lastEmittedFrame = null
         _spectrum.value = emptyList()
+        _waveform.value = emptyList()
     }
 
     override fun close() = stop()
