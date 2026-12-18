@@ -43,6 +43,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerMiniPreview
 import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerStyle
+import dev.noloquideus.nothingplayer.ui.mixer.CrossfadeGraph
 import kotlin.math.log2
 
 @Composable
@@ -148,33 +149,6 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, onClick: () -> U
         Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
             CrossfadeGraph(durationMs, enabled, Modifier.fillMaxSize())
         }
-    }
-}
-
-@Composable
-private fun CrossfadeGraph(durationMs: Long, enabled: Boolean, modifier: Modifier) {
-    Canvas(modifier) {
-        val duration = (durationMs / 12_000f).coerceIn(.08f, 1f)
-        val red = if (enabled) NothingRed else Color(0xFF686868)
-        val white = if (enabled) Color.White else Color(0xFF686868)
-        val points = 32
-        val redPath = androidx.compose.ui.graphics.Path()
-        val whitePath = androidx.compose.ui.graphics.Path()
-        repeat(points) { index ->
-            val x = index.toFloat() / (points - 1) * size.width
-            val progress = index.toFloat() / (points - 1)
-            val curve = progress * progress * (.72f + duration * .28f)
-            val redY = size.height * (.12f + curve * .76f)
-            val whiteY = size.height * (.88f - curve * .76f)
-            if (index == 0) { redPath.moveTo(x, redY); whitePath.moveTo(x, whiteY) }
-            else { redPath.lineTo(x, redY); whitePath.lineTo(x, whiteY) }
-        }
-        repeat(3) { row ->
-            val y = size.height * (.2f + row * .3f)
-            drawLine(Color(0xFF343434), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-        }
-        drawPath(redPath, red, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
-        drawPath(whitePath, white, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
     }
 }
 

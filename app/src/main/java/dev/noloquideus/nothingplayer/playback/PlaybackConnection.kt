@@ -478,6 +478,9 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         secondary.stop()
         secondary.clearMediaItems()
         secondary.setMediaItem(nextItem)
+        // The overlap player is a second ExoPlayer instance, so it does not
+        // inherit the primary player's current speed/pitch automatically.
+        secondary.setPlaybackParameters(player.playbackParameters)
         secondary.volume = 0f
         secondary.prepare()
         secondary.play()
@@ -493,12 +496,18 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
                 if (!isActive || secondary.playbackState != Player.STATE_READY) return@launch
                 val fadeStart = (player.duration - config.durationMs).coerceAtLeast(0L)
                 while (isActive && player.currentMediaItem?.mediaId == mediaId && player.currentPosition < player.duration) {
+                    if (secondary.playbackParameters != player.playbackParameters) {
+                        secondary.setPlaybackParameters(player.playbackParameters)
+                    }
                     val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
                     // Equal-power curves preserve perceived loudness for
                     // uncorrelated tracks: cos fades out, sin fades in.
                     val angle = progress * (Math.PI.toFloat() / 2f)
-                    player.volume = baseVolume(mediaId) * kotlin.math.cos(angle)
-                    secondary.volume = baseVolume(nextItem.mediaId) * kotlin.math.sin(angle)
+                    // Equal-power curves peak at sqrt(2) when summed. Apply a
+                    // -3 dB safety gain so two independently limited streams
+                    // cannot overload the output during the overlap.
+                    player.volume = baseVolume(mediaId) * kotlin.math.cos(angle) * EQUAL_POWER_GAIN
+                    secondary.volume = baseVolume(nextItem.mediaId) * kotlin.math.sin(angle) * EQUAL_POWER_GAIN
                     delay(20L)
                 }
                 if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
@@ -622,6 +631,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         const val KEY_CROSSFADE_DURATION = "crossfade_duration_ms"
         const val KEY_ALBUM_ID = "active_album_id"
         const val MAX_RADIO_RETRIES = 4
+        const val EQUAL_POWER_GAIN = 0.70710677f
     }
 
     private data class CrossfadeConfig(val enabled: Boolean?, val durationMs: Long?)

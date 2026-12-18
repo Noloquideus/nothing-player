@@ -32,6 +32,8 @@ import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
@@ -102,28 +104,29 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun CrossfadeGraph(durationMs: Long, enabled: Boolean, modifier: Modifier) {
+fun CrossfadeGraph(durationMs: Long, enabled: Boolean, modifier: Modifier) {
     Canvas(modifier) {
-        val duration = (durationMs / 12_000f).coerceIn(.08f, 1f)
         val red = if (enabled) NothingRed else Color(0xFF686868)
-        val white = if (enabled) Color.White else Color(0xFF686868)
+        val green = if (enabled) Color(0xFF2BB47D) else Color(0xFF686868)
         val points = 40
         val redPath = Path()
         val whitePath = Path()
         repeat(points) { index ->
             val x = index.toFloat() / (points - 1) * size.width
             val progress = index.toFloat() / (points - 1)
-            val curve = progress * progress * (.72f + duration * .28f)
-            val redY = size.height * (.12f + curve * .76f)
-            val whiteY = size.height * (.88f - curve * .76f)
-            if (index == 0) { redPath.moveTo(x, redY); whitePath.moveTo(x, whiteY) }
-            else { redPath.lineTo(x, redY); whitePath.lineTo(x, whiteY) }
+            val angle = progress * (Math.PI.toFloat() / 2f)
+            val fadeOut = cos(angle)
+            val fadeIn = sin(angle)
+            val redY = size.height * (.12f + (1f - fadeOut) * .76f)
+            val greenY = size.height * (.88f - fadeIn * .76f)
+            if (index == 0) { redPath.moveTo(x, redY); whitePath.moveTo(x, greenY) }
+            else { redPath.lineTo(x, redY); whitePath.lineTo(x, greenY) }
         }
         repeat(3) { row ->
             val y = size.height * (.2f + row * .3f)
             drawLine(Color(0xFF343434), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         drawPath(redPath, red, style = Stroke(3.dp.toPx()))
-        drawPath(whitePath, white, style = Stroke(3.dp.toPx()))
+        drawPath(whitePath, green, style = Stroke(3.dp.toPx()))
     }
 }

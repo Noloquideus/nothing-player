@@ -75,6 +75,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.flow.first
@@ -103,8 +104,10 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
     val globalProgress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     var panel by remember { mutableStateOf(if (openAudioOnStart) PlayerPanel.AUDIO else PlayerPanel.MAIN) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    var pitch by remember { mutableFloatStateOf(0f) }
+    // PlaybackState is the source of truth. Do not keep a second local copy:
+    // the screen can be recreated while the Media3 player keeps running.
+    val speed = playback.speed
+    val pitch = (12f * log2(playback.pitch.coerceAtLeast(.0001f))).coerceIn(-6f, 6f)
     var showLyricsSources by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
     var showGroqKeyDialog by remember { mutableStateOf(false) }
@@ -167,7 +170,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                     onGenerate = {},
                     modifier = Modifier.weight(1f),
                 )
-                PlayerPanel.AUDIO -> AudioContent(speed, pitch, { speed = it; viewModel.setPlaybackSpeed(it) }, { pitch = it; viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
+                PlayerPanel.AUDIO -> AudioContent(speed, pitch, viewModel::setPlaybackSpeed, { viewModel.setPlaybackPitch(2f.pow(it / 12f)) }, Modifier.weight(1f))
                 PlayerPanel.EQUALIZER -> EqualizerContent(track?.personalSettings()?.equalizer ?: eqSettings, equalizerViewModel, track, onEditTrack, Modifier.weight(1f))
                 PlayerPanel.GLYPH -> GlyphContent(frame, glyphSettings, glyphStatus, glyphViewModel, track, onEditTrack, Modifier.weight(1f))
             }

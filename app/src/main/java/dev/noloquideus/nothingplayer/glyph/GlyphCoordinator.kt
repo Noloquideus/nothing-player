@@ -47,7 +47,10 @@ class GlyphCoordinator(
     private var recognitionStageAt = 0L
     private var lastRecognitionFrame: Pair<GlyphFrame, Float>? = null
     private var settings = GlyphSettings()
-    private var active = false
+    // Audio analysis is useful for the screen visualizer even when the phone
+    // has no usable Glyph Matrix. Keep it separate from hardware rendering.
+    private var analysisActive = false
+    private var glyphActive = false
     private var appliedVisibility: Boolean? = null
     private val jobs = mutableListOf<Job>()
 
@@ -79,7 +82,8 @@ class GlyphCoordinator(
             if (trackOverride.value == null && state.settings.customPresetId != null && state.customPreset == null) {
                 scope.launch { settingsRepository.setCustomPresetId(null) }
             }
-            active = state.recognition == null && state.playing && state.sessionId > 0 && state.visible && state.permissionGranted && state.glyphStatus.canRenderFrames()
+            analysisActive = state.recognition == null && state.playing && state.sessionId > 0 && state.permissionGranted
+            glyphActive = analysisActive && state.visible && state.glyphStatus.canRenderFrames()
             engine.setPowerSaving(state.settings.batterySaver && isPowerSavingOrThermal())
             if (appliedVisibility != state.visible) {
                 appliedVisibility = state.visible
@@ -91,7 +95,7 @@ class GlyphCoordinator(
                 controller.initializeIfSupported()
             }
             when {
-                active -> engine.start(state.sessionId, state.settings.mode, state.customPreset)
+                analysisActive -> engine.start(state.sessionId, state.settings.mode, state.customPreset)
                 state.recognition != null -> {
                     if (engine.status.value != AudioAnalysisStatus.Idle) engine.stop()
                     if (state.visible && state.glyphStatus.canRenderFrames()) {
@@ -117,7 +121,7 @@ class GlyphCoordinator(
         }.launchIn(scope)
 
         jobs += combine(engine.frames, settingsRepository.settings, trackOverride) { frame, config, override -> frame to resolve(config, override) }.onEach { (frame, config) ->
-            if (active) controller.send(frame, config.intensity * policyMultiplier(config))
+            if (glyphActive) controller.send(frame, config.intensity * policyMultiplier(config))
         }.launchIn(scope)
     }
 
@@ -149,7 +153,7 @@ class GlyphCoordinator(
     }
 
     fun triggerTrackEvent() {
-        if (!active || recognition.value != null || !visible.value || !controller.status.value.canRenderFrames()) return
+        if (!glyphActive || recognition.value != null || !visible.value || !controller.status.value.canRenderFrames()) return
         val config = resolve(settings, trackOverride.value)
         controller.send(GlyphFrame.eventPulse(), config.intensity * policyMultiplier(config))
     }
