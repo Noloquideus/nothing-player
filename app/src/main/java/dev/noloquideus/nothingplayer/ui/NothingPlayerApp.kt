@@ -260,6 +260,8 @@ fun NothingPlayerApp(
         composable(Routes.Studio) {
             StudioScreen(
                 playerViewModel = playerViewModel,
+                glyphViewModel = glyphViewModel,
+                equalizerViewModel = equalizerViewModel,
                 onBack = navController::popBackStack,
                 onOpenPlayer = { navController.navigate(Routes.Player) },
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
