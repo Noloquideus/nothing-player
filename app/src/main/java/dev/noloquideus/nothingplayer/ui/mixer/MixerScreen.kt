@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.mixer
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
+import dev.noloquideus.nothingplayer.playback.CrossfadePreset
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlin.math.cos
@@ -52,7 +56,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                             Text("Crossfade", color = Color.White, fontWeight = FontWeight.Bold)
                             Text("${durationSeconds.toInt()} sec", color = NothingRed, fontWeight = FontWeight.SemiBold)
                         }
-                        CrossfadeGraph(playback.crossfadeDurationMs, playback.crossfadeEnabled, Modifier.fillMaxWidth().height(170.dp))
+                        CrossfadeGraph(playback.crossfadeDurationMs, playback.crossfadeEnabled, playback.crossfadePreset, Modifier.fillMaxWidth().height(170.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("0 sec", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                             Text("${durationSeconds.toInt()} sec", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
@@ -81,13 +85,19 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                         ) {
                             Text(if (playback.crossfadeEnabled) "Crossfade ON" else "Crossfade OFF", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White)
                         }
-                        Surface(
-                            onClick = { /* Presets are intentionally inactive for now. */ },
-                            enabled = false,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(18.dp),
-                        ) {
-                            Text("Choose preset", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = Color.White)
+                        var presetMenu by remember { mutableStateOf(false) }
+                        Box {
+                            Surface(onClick = { presetMenu = true }, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(18.dp)) {
+                                Text(playback.crossfadePreset.title, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = Color.White)
+                            }
+                            DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
+                                CrossfadePreset.entries.forEach { preset ->
+                                    DropdownMenuItem(
+                                        text = { Text(preset.title) },
+                                        onClick = { viewModel.setCrossfadePreset(preset); presetMenu = false },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -104,7 +114,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun CrossfadeGraph(durationMs: Long, enabled: Boolean, modifier: Modifier) {
+fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset = CrossfadePreset.EQUAL_POWER, modifier: Modifier) {
     Canvas(modifier) {
         val red = if (enabled) NothingRed else Color(0xFF686868)
         val green = if (enabled) Color(0xFF2BB47D) else Color(0xFF686868)
@@ -114,9 +124,15 @@ fun CrossfadeGraph(durationMs: Long, enabled: Boolean, modifier: Modifier) {
         repeat(points) { index ->
             val x = index.toFloat() / (points - 1) * size.width
             val progress = index.toFloat() / (points - 1)
-            val angle = progress * (Math.PI.toFloat() / 2f)
-            val fadeOut = cos(angle)
-            val fadeIn = sin(angle)
+            val smooth = when (preset) {
+                CrossfadePreset.EQUAL_POWER -> progress
+                CrossfadePreset.LINEAR -> progress
+                CrossfadePreset.SMOOTH -> progress * progress * (3f - 2f * progress)
+                CrossfadePreset.LONG_BLEND -> progress * progress * progress * (progress * (progress * 6f - 15f) + 10f)
+                CrossfadePreset.QUICK_CUT -> ((progress - .65f) / .35f).coerceIn(0f, 1f)
+            }
+            val fadeOut = if (preset == CrossfadePreset.EQUAL_POWER) cos(progress * (Math.PI.toFloat() / 2f)) else 1f - smooth
+            val fadeIn = if (preset == CrossfadePreset.EQUAL_POWER) sin(progress * (Math.PI.toFloat() / 2f)) else smooth
             val redY = size.height * (.12f + (1f - fadeOut) * .76f)
             val greenY = size.height * (.88f - fadeIn * .76f)
             if (index == 0) { redPath.moveTo(x, redY); whitePath.moveTo(x, greenY) }

@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.audiolab
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,9 +18,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +41,15 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 @Composable
 fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val metrics by viewModel.signalMetrics.collectAsStateWithLifecycle()
+    val peakHistory = remember { mutableStateListOf<Float>() }
+    var clippingCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(metrics.available, metrics.leftPeakDbfs, metrics.rightPeakDbfs, metrics.clipping) {
+        if (metrics.available) {
+            peakHistory.add(maxOf(metrics.leftPeakDbfs, metrics.rightPeakDbfs))
+            while (peakHistory.size > 60) peakHistory.removeAt(0)
+            if (metrics.clipping) clippingCount++
+        }
+    }
 
     Surface(color = MaterialTheme.colorScheme.background) {
         ScreenChrome("AUDIO LAB", "SIGNAL MONITOR", onBack) {
@@ -38,7 +57,10 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                SignalMonitorCard(metrics)
+                SignalMonitorCard(metrics, peakHistory, clippingCount) {
+                    peakHistory.clear()
+                    clippingCount = 0
+                }
                 Spacer(Modifier.padding(bottom = 8.dp))
             }
         }
@@ -46,7 +68,7 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SignalMonitorCard(metrics: AudioSignalMetrics) {
+private fun SignalMonitorCard(metrics: AudioSignalMetrics, peakHistory: List<Float>, clippingCount: Int, onReset: () -> Unit) {
     val active = metrics.available
     Surface(
         Modifier.fillMaxWidth(),
@@ -81,11 +103,39 @@ private fun SignalMonitorCard(metrics: AudioSignalMetrics) {
                 MonitorMetric("True peak", if (active) metrics.truePeakDbtp.formatDb() else "--", "dBTP")
                 MonitorMetric("Gain reduction", if (active) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MonitorMetric("Integrated", metrics.integratedLufs.formatLufs(active), "LUFS")
+                MonitorMetric("Clip count", if (active) clippingCount.toString() else "--", "events")
+            }
+            Text("Peak history · last 60 samples", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            PeakHistoryGraph(peakHistory, Modifier.fillMaxWidth().height(64.dp))
+            Surface(onClick = onReset, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp)) {
+                Text("Reset statistics", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+            }
             Text(
                 if (!active) "○ Waiting for an active audio stream" else if (metrics.clipping) "● Clipping detected" else "○ No clipping",
                 color = if (metrics.clipping) NothingRed else Color(0xFF3FC98A),
                 style = MaterialTheme.typography.labelSmall,
             )
+        }
+    }
+}
+
+@Composable
+private fun PeakHistoryGraph(values: List<Float>, modifier: Modifier) {
+    Canvas(modifier) {
+        repeat(3) { row ->
+            val y = size.height * row / 2f
+            drawLine(Color(0xFF303030), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        }
+        if (values.size > 1) {
+            val path = Path()
+            values.forEachIndexed { index, value ->
+                val x = index.toFloat() / values.lastIndex.coerceAtLeast(1) * size.width
+                val y = (-value.coerceIn(-60f, 0f) / 60f) * size.height
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, NothingRed, style = Stroke(2.dp.toPx()))
         }
     }
 }

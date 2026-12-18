@@ -2,13 +2,19 @@ package dev.noloquideus.nothingplayer.equalizer
 
 enum class EqualizerPreset { FLAT, BASS, VOCAL, ROCK, ELECTRONIC, NOTHING_EARBUDS, SPEAKER, WIRED_HEADPHONES, BLUETOOTH, USB_DAC, CUSTOM }
 
+enum class ParametricFilterType { BELL, LOW_SHELF, HIGH_SHELF, LOW_PASS, HIGH_PASS, NOTCH }
+
 data class EqualizerSettings(
     val enabled: Boolean = false,
+    /** Selects the platform AudioFX effect instead of the in-process DSP. */
+    val androidAudioFx: Boolean = false,
     val parametric: Boolean = false,
     val preset: EqualizerPreset = EqualizerPreset.FLAT,
     val gains: List<Float> = List(10) { 0f },
     val frequenciesHz: List<Float> = DEFAULT_FREQUENCIES_HZ,
     val q: List<Float> = List(10) { 1f },
+    val filterTypes: List<ParametricFilterType> = List(10) { ParametricFilterType.BELL },
+    val bandEnabled: List<Boolean> = List(10) { true },
     val preampDb: Float = 0f,
     val bassBoostDb: Float = 0f,
     val loudnessEnabled: Boolean = false,

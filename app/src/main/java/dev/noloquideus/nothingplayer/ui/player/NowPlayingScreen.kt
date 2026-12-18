@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import dev.noloquideus.nothingplayer.R
 import androidx.compose.ui.Alignment
@@ -445,9 +446,34 @@ private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type
 }
 
 @Composable private fun AudioContent(speed: Float, pitch: Float, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
+    var pitchLock by rememberSaveable { mutableStateOf(true) }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SpeedControlCard(speed, onSpeed)
         PitchControlCard(pitch, onPitch)
+        Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Playback presets", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Original" to (1f to 0f), "Slowed" to (.85f to -2f), "Nightcore" to (1.25f to 4f), "Practice" to (.75f to 0f)).forEach { (name, values) ->
+                        Surface(
+                            onClick = { onSpeed(values.first); onPitch(values.second) },
+                            modifier = Modifier.weight(1f),
+                            color = if (kotlin.math.abs(speed - values.first) < .01f && kotlin.math.abs(pitch - values.second) < .1f) NothingRed else NothingSurfaceHigh,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text(name, Modifier.padding(vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Pitch lock", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Keep the musical key while changing speed", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Switch(checked = pitchLock, onCheckedChange = { pitchLock = it })
+                }
+            }
+        }
     }
 }
 

@@ -17,10 +17,14 @@ class EqualizerSettingsRepository(private val context: Context) {
             // Versioned keys prevent old builds from silently re-enabling the
             // EQ with the legacy -3 dB preamp after an update.
             enabled = p[ENABLED_V2] ?: false,
+            androidAudioFx = p[ANDROID_AUDIO_FX] ?: false,
             parametric = p[PARAMETRIC] ?: false,
             preset = p[PRESET]?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() } ?: EqualizerPreset.FLAT,
             gains = List(10) { i -> (p[GAIN_KEYS[i]] ?: 0f).coerceIn(-1f, 1f) },
+            frequenciesHz = List(10) { i -> (p[FREQUENCY_KEYS[i]] ?: DEFAULT_FREQUENCIES_HZ[i]).coerceIn(20f, 20_000f) },
             q = List(10) { i -> (p[Q_KEYS[i]] ?: 1f).coerceIn(0.1f, 10f) },
+            filterTypes = List(10) { i -> p[FILTER_KEYS[i]]?.let { runCatching { ParametricFilterType.valueOf(it) }.getOrNull() } ?: ParametricFilterType.BELL },
+            bandEnabled = List(10) { i -> p[ENABLED_BAND_KEYS[i]] ?: true },
             preampDb = (p[PREAMP_V2] ?: 0f).coerceIn(-12f, 6f),
             bassBoostDb = (p[BASS_BOOST] ?: 0f).coerceIn(0f, 6f),
             loudnessEnabled = p[LOUDNESS_ENABLED] ?: false,
@@ -35,6 +39,7 @@ class EqualizerSettingsRepository(private val context: Context) {
     }
 
     suspend fun setEnabled(value: Boolean) = context.eqDataStore.edit { it[ENABLED_V2] = value }
+    suspend fun setAndroidAudioFx(value: Boolean) = context.eqDataStore.edit { it[ANDROID_AUDIO_FX] = value }
     suspend fun setParametric(value: Boolean) = context.eqDataStore.edit { it[PARAMETRIC] = value }
     suspend fun setPreset(preset: EqualizerPreset, gains: List<Float>) = context.eqDataStore.edit {
         it[PRESET] = preset.name
@@ -47,6 +52,15 @@ class EqualizerSettingsRepository(private val context: Context) {
     suspend fun setQ(index: Int, q: Float) = context.eqDataStore.edit {
         it[Q_KEYS[index.coerceIn(0, 9)]] = q.coerceIn(0.1f, 10f)
     }
+    suspend fun setFrequency(index: Int, frequency: Float) = context.eqDataStore.edit {
+        it[FREQUENCY_KEYS[index.coerceIn(0, 9)]] = frequency.coerceIn(20f, 20_000f)
+        it[PRESET] = EqualizerPreset.CUSTOM.name
+    }
+    suspend fun setFilterType(index: Int, type: ParametricFilterType) = context.eqDataStore.edit {
+        it[FILTER_KEYS[index.coerceIn(0, 9)]] = type.name
+        it[PRESET] = EqualizerPreset.CUSTOM.name
+    }
+    suspend fun setBandEnabled(index: Int, enabled: Boolean) = context.eqDataStore.edit { it[ENABLED_BAND_KEYS[index.coerceIn(0, 9)]] = enabled }
     suspend fun setPreamp(value: Float) = context.eqDataStore.edit { it[PREAMP_V2] = value.coerceIn(-12f, 6f) }
     suspend fun setBassBoost(value: Float) = context.eqDataStore.edit { it[BASS_BOOST] = value.coerceIn(0f, 6f) }
     suspend fun setLoudnessEnabled(value: Boolean) = context.eqDataStore.edit { it[LOUDNESS_ENABLED] = value }
@@ -60,10 +74,14 @@ class EqualizerSettingsRepository(private val context: Context) {
 
     private companion object {
         val ENABLED_V2 = booleanPreferencesKey("enabled_v2")
+        val ANDROID_AUDIO_FX = booleanPreferencesKey("android_audio_fx")
         val PARAMETRIC = booleanPreferencesKey("parametric")
         val PRESET = stringPreferencesKey("preset")
         val GAIN_KEYS = List(10) { floatPreferencesKey("gain_$it") }
         val Q_KEYS = List(10) { floatPreferencesKey("q_$it") }
+        val FREQUENCY_KEYS = List(10) { floatPreferencesKey("frequency_$it") }
+        val FILTER_KEYS = List(10) { stringPreferencesKey("filter_type_$it") }
+        val ENABLED_BAND_KEYS = List(10) { booleanPreferencesKey("band_enabled_$it") }
         val PREAMP_V2 = floatPreferencesKey("preamp_db_v2")
         val BASS_BOOST = floatPreferencesKey("bass_boost_db")
         val LOUDNESS_ENABLED = booleanPreferencesKey("loudness_enabled")

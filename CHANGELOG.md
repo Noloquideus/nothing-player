@@ -2,13 +2,19 @@
 
 All notable changes to Nothing Player are documented here.
 
-## [Unreleased] - 2026-12-18
+## [Unreleased]
+
+## [0.10.25] - 2026-12-18
 
 ### Added
 
 - Added a real-time Signal Monitor fed from the Media3 PCM processor.
 - Added libebur128 streaming measurements for momentary, short-term and integrated loudness plus true peak.
 - Added a Nothing-style monitor layout with L/R meters, LUFS cards, true peak, gain reduction and clipping status.
+- Added Android AudioFX as a real system equalizer engine alongside Nothing DSP.
+- Added Audio Lab peak history, integrated LUFS, clipping count and statistics reset.
+- Added Speed & Pitch presets: Original, Slowed, Nightcore and Practice.
+- Added functional crossfade presets: Equal power, Linear, Smooth, Long blend and Quick cut.
 
 ### Changed
 
@@ -17,11 +23,14 @@ All notable changes to Nothing Player are documented here.
 - Improved True Peak estimation with 4× inter-sample interpolation when native measurement is unavailable.
 - Reset limiter, compressor, filter, loudness and dynamic-bass state when bypass, engine mode or limiter settings change.
 - Kept bypass transparent while allowing the processor chain to observe PCM for monitoring.
+- Reworked the AudioFX engine selector into a compact Nothing-style dropdown with future engine placeholders.
+- Made crossfade curves apply to the real dual-player transition instead of only the preview graph.
 
 ### Fixed
 
 - Prevented stale delayed samples from leaking into playback after switching bypass or DSP modes.
 - Prevented old loudness windows from carrying over when seeking or changing tracks.
+- Preserved application data while installing the debug build used to validate the Studio updates.
 
 ## [0.10.17] - 2026-12-16
 

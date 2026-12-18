@@ -171,6 +171,7 @@ class PlayerViewModel(
     fun clearLoop() = playback.clearLoop()
     fun setCrossfadeEnabled(enabled: Boolean) = playback.setCrossfadeEnabled(enabled)
     fun setCrossfadeDuration(seconds: Int) = playback.setCrossfadeDuration(seconds)
+    fun setCrossfadePreset(preset: dev.noloquideus.nothingplayer.playback.CrossfadePreset) = playback.setCrossfadePreset(preset)
     fun selectLyricsSource(source: LyricsSource) {
         lyricsSourceSettings.select(source)
         _lyricsSource.value = source

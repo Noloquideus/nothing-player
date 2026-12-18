@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -48,10 +50,19 @@ data class PlaybackState(
     val loopEndMs: Long? = null,
     val crossfadeEnabled: Boolean = false,
     val crossfadeDurationMs: Long = 0L,
+    val crossfadePreset: CrossfadePreset = CrossfadePreset.EQUAL_POWER,
     val crossfadeOverridden: Boolean = false,
     val radioReconnecting: Boolean = false,
     val playbackError: PlaybackFailure? = null,
 )
+
+enum class CrossfadePreset(val title: String) {
+    EQUAL_POWER("Equal power"),
+    LINEAR("Linear"),
+    SMOOTH("Smooth"),
+    LONG_BLEND("Long blend"),
+    QUICK_CUT("Quick cut"),
+}
 
 class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime) : AutoCloseable {
     private val appContext = context.applicationContext
@@ -75,6 +86,8 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     private var loopEndMs: Long? = null
     private var crossfadeEnabled = resumePrefs.getBoolean(KEY_CROSSFADE_ENABLED, false)
     private var crossfadeDurationMs = resumePrefs.getLong(KEY_CROSSFADE_DURATION, 4_000L).coerceIn(1_000L, 12_000L)
+    private var crossfadePreset = resumePrefs.getString(KEY_CROSSFADE_PRESET, CrossfadePreset.EQUAL_POWER.name)
+        ?.let { runCatching { CrossfadePreset.valueOf(it) }.getOrNull() } ?: CrossfadePreset.EQUAL_POWER
     private var trackCrossfades: Map<String, CrossfadeConfig> = emptyMap()
     private var previousMediaId: String? = null
     private var radioRetryJob: Job? = null
@@ -327,6 +340,11 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         resumePrefs.edit().putLong(KEY_CROSSFADE_DURATION, crossfadeDurationMs).apply()
         _controller.value?.let(::publish)
     }
+    fun setCrossfadePreset(preset: CrossfadePreset) {
+        crossfadePreset = preset
+        resumePrefs.edit().putString(KEY_CROSSFADE_PRESET, preset.name).apply()
+        _controller.value?.let(::publish)
+    }
     fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(speed = speed)
     fun setPlaybackPitch(pitch: Float) = setPlaybackParameters(pitch = pitch)
     fun resetPlaybackParameters() = setPlaybackParameters(speed = 1f, pitch = 1f)
@@ -419,6 +437,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
             loopEndMs = loopEndMs,
             crossfadeEnabled = resolvedCrossfade.enabled,
             crossfadeDurationMs = resolvedCrossfade.durationMs,
+            crossfadePreset = crossfadePreset,
             crossfadeOverridden = resolvedCrossfade.overridden,
             radioReconnecting = radioRetryJob?.isActive == true,
             playbackError = playbackError,
@@ -500,14 +519,9 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
                         secondary.setPlaybackParameters(player.playbackParameters)
                     }
                     val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
-                    // Equal-power curves preserve perceived loudness for
-                    // uncorrelated tracks: cos fades out, sin fades in.
-                    val angle = progress * (Math.PI.toFloat() / 2f)
-                    // Equal-power curves peak at sqrt(2) when summed. Apply a
-                    // -3 dB safety gain so two independently limited streams
-                    // cannot overload the output during the overlap.
-                    player.volume = baseVolume(mediaId) * kotlin.math.cos(angle) * EQUAL_POWER_GAIN
-                    secondary.volume = baseVolume(nextItem.mediaId) * kotlin.math.sin(angle) * EQUAL_POWER_GAIN
+                    val (outgoing, incoming, safetyGain) = crossfadeGains(crossfadePreset, progress)
+                    player.volume = baseVolume(mediaId) * outgoing * safetyGain
+                    secondary.volume = baseVolume(nextItem.mediaId) * incoming * safetyGain
                     delay(20L)
                 }
                 if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
@@ -530,6 +544,29 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
                     overlapMediaId = null
                 }
                 overlapJob = null
+            }
+        }
+    }
+
+    private fun crossfadeGains(preset: CrossfadePreset, progress: Float): Triple<Float, Float, Float> {
+        val p = progress.coerceIn(0f, 1f)
+        return when (preset) {
+            CrossfadePreset.EQUAL_POWER -> {
+                val angle = p * (Math.PI.toFloat() / 2f)
+                Triple(cos(angle), sin(angle), EQUAL_POWER_GAIN)
+            }
+            CrossfadePreset.LINEAR -> Triple(1f - p, p, 1f)
+            CrossfadePreset.SMOOTH -> {
+                val smooth = p * p * (3f - 2f * p)
+                Triple(1f - smooth, smooth, 1f)
+            }
+            CrossfadePreset.LONG_BLEND -> {
+                val smooth = p * p * p * (p * (p * 6f - 15f) + 10f)
+                Triple(1f - smooth, smooth, .92f)
+            }
+            CrossfadePreset.QUICK_CUT -> {
+                val cut = ((p - .65f) / .35f).coerceIn(0f, 1f)
+                Triple(1f - cut, if (p < .65f) 0f else (p - .65f) / .35f, 1f)
             }
         }
     }
@@ -629,6 +666,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         const val KEY_PITCH = "playback_pitch"
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
         const val KEY_CROSSFADE_DURATION = "crossfade_duration_ms"
+        const val KEY_CROSSFADE_PRESET = "crossfade_preset"
         const val KEY_ALBUM_ID = "active_album_id"
         const val MAX_RADIO_RETRIES = 4
         const val EQUAL_POWER_GAIN = 0.70710677f

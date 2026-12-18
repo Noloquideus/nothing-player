@@ -36,6 +36,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
+import dev.noloquideus.nothingplayer.playback.CrossfadePreset
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
@@ -100,7 +101,7 @@ fun StudioScreen(
                     StudioAudioLabTile(signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioMixerTile(playback.crossfadeEnabled, playback.crossfadeDurationMs, onOpenMixer, Modifier.weight(1f).aspectRatio(1f))
+                    StudioMixerTile(playback.crossfadeEnabled, playback.crossfadeDurationMs, playback.crossfadePreset, onOpenMixer, Modifier.weight(1f).aspectRatio(1f))
                     StudioVisualizerTile(selectedVisualizer, analysis, playback.isPlaying, onOpenVisualizer, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Spacer(Modifier.height(20.dp))
@@ -146,10 +147,10 @@ private fun StudioAudioLabTile(metrics: AudioSignalMetrics, onClick: () -> Unit,
 }
 
 @Composable
-private fun StudioMixerTile(enabled: Boolean, durationMs: Long, onClick: () -> Unit, modifier: Modifier) {
+private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: CrossfadePreset, onClick: () -> Unit, modifier: Modifier) {
     Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
         Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            CrossfadeGraph(durationMs, enabled, Modifier.fillMaxSize())
+            CrossfadeGraph(durationMs, enabled, preset, Modifier.fillMaxSize())
         }
     }
 }
