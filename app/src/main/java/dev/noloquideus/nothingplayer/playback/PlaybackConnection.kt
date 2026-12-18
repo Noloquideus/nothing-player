@@ -444,6 +444,14 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
      * secondary player's current position, and resumed, preserving the queue.
      */
     private fun maybeStartTrueCrossfade(player: Player) {
+        // A paused track must never prepare or start the secondary player.
+        // publish() is also called from pause events, so checking only the
+        // remaining duration would incorrectly start a crossfade in the
+        // background when the user pauses near the end of the track.
+        if (!player.isPlaying) {
+            if (overlapJob != null || overlapMediaId != null) cancelOverlap()
+            return
+        }
         val mediaId = player.currentMediaItem?.mediaId ?: return
         val config = effectiveCrossfade(mediaId)
         val nextIndex = player.nextMediaItemIndex
