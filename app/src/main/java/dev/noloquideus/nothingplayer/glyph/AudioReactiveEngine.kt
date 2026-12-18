@@ -5,6 +5,8 @@ import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 sealed interface AudioAnalysisStatus {
     data object Idle : AudioAnalysisStatus
@@ -13,6 +15,22 @@ sealed interface AudioAnalysisStatus {
     data class Error(val message: String) : AudioAnalysisStatus
 }
 
+/** Shared real-time data for all screen and Glyph visualizations. */
+data class AudioAnalysisFrame(
+    val spectrum: List<Float> = emptyList(),
+    val waveform: List<Float> = emptyList(),
+    val bass: Float = 0f,
+    val mid: Float = 0f,
+    val treble: Float = 0f,
+    val rms: Float = 0f,
+    val peak: Float = 0f,
+    val beatDetected: Boolean = false,
+    val bpm: Float? = null,
+    val beatPhase: Float? = null,
+    val positionMs: Long = 0L,
+    val timestampNs: Long = 0L,
+)
+
 class AudioReactiveEngine : AutoCloseable {
     private val _frames = MutableStateFlow(GlyphFrame.blank())
     val frames: StateFlow<GlyphFrame> = _frames.asStateFlow()
@@ -20,6 +38,8 @@ class AudioReactiveEngine : AutoCloseable {
     val spectrum: StateFlow<List<Float>> = _spectrum.asStateFlow()
     private val _waveform = MutableStateFlow<List<Float>>(emptyList())
     val waveform: StateFlow<List<Float>> = _waveform.asStateFlow()
+    private val _analysis = MutableStateFlow(AudioAnalysisFrame())
+    val analysis: StateFlow<AudioAnalysisFrame> = _analysis.asStateFlow()
     private val _status = MutableStateFlow<AudioAnalysisStatus>(AudioAnalysisStatus.Idle)
     val status: StateFlow<AudioAnalysisStatus> = _status.asStateFlow()
 
@@ -34,6 +54,9 @@ class AudioReactiveEngine : AutoCloseable {
     private var lastEmittedFrame: GlyphFrame? = null
     @Volatile private var frameIntervalMs = FRAME_INTERVAL_MS
     @Volatile private var lastFrameAtMs = 0L
+    private var lastBeatAtMs = 0L
+    private var previousBass = 0f
+    private val beatIntervals = ArrayDeque<Long>()
 
     @Synchronized
     fun start(audioSessionId: Int, mode: GlyphMode, customPreset: CustomGlyphPreset? = null) {
@@ -51,6 +74,9 @@ class AudioReactiveEngine : AutoCloseable {
         rawWaveform = null
         fft = null
         lastFrameAtMs = 0L
+        lastBeatAtMs = 0L
+        previousBass = 0f
+        beatIntervals.clear()
         val callbackGeneration = generation
         try {
             val created = Visualizer(audioSessionId)
@@ -110,6 +136,7 @@ class AudioReactiveEngine : AutoCloseable {
         _frames.value = GlyphFrame.blank()
         _spectrum.value = emptyList()
         _waveform.value = emptyList()
+        _analysis.value = AudioAnalysisFrame()
         _status.value = AudioAnalysisStatus.Idle
     }
 
@@ -118,6 +145,7 @@ class AudioReactiveEngine : AutoCloseable {
         if (callbackGeneration != generation) return
         rawWaveform = copyInto(rawWaveform, data)
         _waveform.value = waveformFrom(data)
+        publishAnalysis()
         emitFrame()
     }
 
@@ -126,7 +154,52 @@ class AudioReactiveEngine : AutoCloseable {
         if (callbackGeneration != generation) return
         fft = copyInto(fft, data)
         _spectrum.value = spectrumFrom(data)
+        publishAnalysis()
         emitFrame()
+    }
+
+    @Synchronized
+    private fun publishAnalysis() {
+        val spectrum = _spectrum.value
+        val waveform = _waveform.value
+        if (spectrum.isEmpty() && waveform.isEmpty()) return
+        fun band(from: Float, to: Float): Float {
+            if (spectrum.isEmpty()) return 0f
+            val start = (spectrum.size * from).toInt().coerceIn(0, spectrum.size)
+            val end = (spectrum.size * to).toInt().coerceIn(start + 1, spectrum.size)
+            return spectrum.subList(start, end).average().toFloat().coerceIn(0f, 1f)
+        }
+        val bass = band(0f, .16f)
+        val mid = band(.16f, .58f)
+        val treble = band(.58f, 1f)
+        val rms = if (waveform.isEmpty()) 0f else sqrt(waveform.map { it * it }.average().toFloat()).coerceIn(0f, 1f)
+        val peak = waveform.maxOfOrNull { abs(it) }?.coerceIn(0f, 1f) ?: 0f
+        val now = SystemClock.elapsedRealtime()
+        val threshold = maxOf(.18f, previousBass * 1.28f)
+        val beat = bass > threshold && bass > previousBass + .035f && now - lastBeatAtMs > 180L
+        if (beat) {
+            if (lastBeatAtMs > 0L) {
+                beatIntervals.addLast(now - lastBeatAtMs)
+                while (beatIntervals.size > 8) beatIntervals.removeFirst()
+            }
+            lastBeatAtMs = now
+        }
+        previousBass = previousBass * .72f + bass * .28f
+        val bpm = beatIntervals.takeIf { it.isNotEmpty() }?.average()?.let { (60_000.0 / it).toFloat().coerceIn(50f, 220f) }
+        val phase = bpm?.let { ((now - lastBeatAtMs) / (60_000f / it)).coerceIn(0f, 1f) }
+        _analysis.value = AudioAnalysisFrame(
+            spectrum = spectrum,
+            waveform = waveform,
+            bass = bass,
+            mid = mid,
+            treble = treble,
+            rms = rms,
+            peak = peak,
+            beatDetected = beat,
+            bpm = bpm,
+            beatPhase = phase,
+            timestampNs = System.nanoTime(),
+        )
     }
 
     private fun spectrumFrom(data: ByteArray?): List<Float> {
@@ -206,6 +279,10 @@ class AudioReactiveEngine : AutoCloseable {
         lastEmittedFrame = null
         _spectrum.value = emptyList()
         _waveform.value = emptyList()
+        _analysis.value = AudioAnalysisFrame()
+        lastBeatAtMs = 0L
+        previousBass = 0f
+        beatIntervals.clear()
     }
 
     override fun close() = stop()

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.glyph.GlyphFrame
+import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
@@ -68,6 +69,7 @@ fun StudioScreen(
     val signalMetrics by equalizerViewModel.signalMetrics.collectAsStateWithLifecycle()
     val spectrum by glyphViewModel.spectrum.collectAsStateWithLifecycle()
     val waveform by glyphViewModel.waveform.collectAsStateWithLifecycle()
+    val analysis by glyphViewModel.analysis.collectAsStateWithLifecycle()
     val selectedVisualizer by glyphViewModel.selectedVisualizer.collectAsStateWithLifecycle()
     val playback by playerViewModel.playbackState.collectAsStateWithLifecycle()
     val pitchSemitones = (12f * log2(playback.pitch.coerceAtLeast(.0001f))).toInt()
@@ -99,7 +101,7 @@ fun StudioScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioMixerTile(playback.crossfadeEnabled, playback.crossfadeDurationMs, onOpenMixer, Modifier.weight(1f).aspectRatio(1f))
-                    StudioVisualizerTile(selectedVisualizer, spectrum, waveform, staticFrame, playback.isPlaying, onOpenVisualizer, Modifier.weight(1f).aspectRatio(1f))
+                    StudioVisualizerTile(selectedVisualizer, analysis, playback.isPlaying, onOpenVisualizer, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -153,17 +155,10 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, onClick: () -> U
 }
 
 @Composable
-private fun StudioVisualizerTile(styleName: String, spectrum: List<Float>, waveform: List<Float>, frame: GlyphFrame, isPlaying: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun StudioVisualizerTile(styleName: String, analysis: AudioAnalysisFrame, isPlaying: Boolean, onClick: () -> Unit, modifier: Modifier) {
     Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
         Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            VisualizerMiniPreview(
-                VisualizerStyle.entries.firstOrNull { it.name == styleName } ?: VisualizerStyle.SPECTRUM,
-                spectrum,
-                waveform,
-                frame,
-                isPlaying,
-                Modifier.fillMaxSize(),
-            )
+            VisualizerMiniPreview(analysis, styleName, isPlaying, Modifier.fillMaxSize())
         }
     }
 }
