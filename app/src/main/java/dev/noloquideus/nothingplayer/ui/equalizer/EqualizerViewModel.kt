@@ -26,5 +26,13 @@ class EqualizerViewModel(
     }
     fun setQ(index: Int, q: Float) = scope.launch { repository.setQ(index, q) }
     fun setPreamp(value: Float) = scope.launch { repository.setPreamp(value) }
+    fun setBassBoost(value: Float) = scope.launch { repository.setBassBoost(value) }
+    fun setLoudnessEnabled(value: Boolean) = scope.launch { repository.setLoudnessEnabled(value) }
+    fun setDynamicBassEnabled(value: Boolean) = scope.launch { repository.setDynamicBassEnabled(value) }
+    fun setClarityEnabled(value: Boolean) = scope.launch { repository.setClarityEnabled(value) }
+    fun setCompressorEnabled(value: Boolean) = scope.launch { repository.setCompressorEnabled(value) }
+    fun setCompressorThreshold(value: Float) = scope.launch { repository.setCompressorThreshold(value) }
+    fun setCompressorRatio(value: Float) = scope.launch { repository.setCompressorRatio(value) }
+    fun setStereoWidth(value: Float) = scope.launch { repository.setStereoWidth(value) }
     fun setLimiterEnabled(value: Boolean) = scope.launch { repository.setLimiterEnabled(value) }
 }

@@ -5,20 +5,33 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,38 +59,88 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 @Composable
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var effectsTab by remember { mutableStateOf(false) }
+    var presetMenu by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("EQUALIZER", "10-band · Player audio", onBack) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (settings.enabled) "Enabled" else "Disabled", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = settings.enabled, onCheckedChange = viewModel::setEnabled)
-                }
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text("Parametric mode", style = MaterialTheme.typography.titleMedium)
-                        Text("10 peaking bands via DynamicsProcessing", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("AudioFX", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.padding(end = 6.dp).height(7.dp).fillMaxWidth(.02f).background(if (settings.enabled) NothingRed else Color.Gray, RoundedCornerShape(8.dp)))
+                            Text(if (settings.enabled) "Processing active" else "Processing bypassed", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
-                    Switch(checked = settings.parametric, onCheckedChange = viewModel::setParametric)
-                }
-                EqualizerPreset.entries.chunked(3).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { preset ->
-                            val selected = settings.preset == preset
-                            Surface(
-                                onClick = { viewModel.setPreset(preset) },
-                                modifier = Modifier.weight(1f).height(38.dp),
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (selected) NothingRed else NothingSurfaceHigh,
-                            ) {
-                                androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                    Text(preset.name.lowercase().replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                                }
-                            }
+                    Surface(onClick = { viewModel.setEnabled(!settings.enabled) }, color = if (settings.enabled) NothingRed else NothingSurfaceHigh, shape = RoundedCornerShape(24.dp)) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PowerSettingsNew, null, tint = Color.White)
+                            Text(if (settings.enabled) "ON" else "OFF", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(20.dp)) {
+                SignalMonitor(active = settings.enabled)
+                Surface(onClick = {}, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(24.dp)) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Headphones, null, tint = Color.White)
+                        Text("Phone speaker", Modifier.weight(1f).padding(start = 10.dp), color = Color.White)
+                        Icon(Icons.Default.ArrowDropDown, null, tint = Color.LightGray)
+                    }
+                }
+                Text("ENGINE", color = Color.Gray, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Media3 EQ" to !settings.parametric, "Nothing AudioFX" to settings.parametric).forEach { (label, selected) ->
+                        Surface(onClick = { viewModel.setParametric(label == "Nothing AudioFX") }, modifier = Modifier.weight(1f), color = if (selected) NothingRed else NothingSurfaceHigh, shape = RoundedCornerShape(20.dp)) {
+                            Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) { Text(label, color = Color.White, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Equalizer" to !effectsTab, "Effects" to effectsTab).forEach { (label, selected) ->
+                        Surface(onClick = { effectsTab = label == "Effects" }, color = if (selected) NothingSurfaceHigh else Color.Transparent, shape = RoundedCornerShape(18.dp)) {
+                            Text(label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = if (selected) Color.White else Color.Gray, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                if (!effectsTab) {
+                    Text("Preset", color = Color.White, fontWeight = FontWeight.Bold)
+                    Box {
+                        Surface(onClick = { presetMenu = true }, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(22.dp)) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(settings.preset.name.lowercase().replaceFirstChar(Char::uppercase), Modifier.weight(1f), color = Color.White)
+                                Icon(Icons.Default.ArrowDropDown, null, tint = Color.LightGray)
+                            }
+                        }
+                        DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
+                            EqualizerPreset.entries.forEach { preset ->
+                                DropdownMenuItem(text = { Text(preset.name.lowercase().replaceFirstChar(Char::uppercase)) }, onClick = { viewModel.setPreset(preset); presetMenu = false })
+                            }
+                        }
+                    }
+                } else if (!settings.parametric) {
+                    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
+                        Text("Effects are bypassed in Media3 EQ mode. Select Nothing AudioFX to enable the full DSP chain.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    AudioFxSlider("Bass boost", "${settings.bassBoostDb.toInt()} dB", settings.bassBoostDb, 0f..6f, viewModel::setBassBoost)
+                    EffectSwitch("Loudness", "Gentle low/high contour at low volume", settings.loudnessEnabled, viewModel::setLoudnessEnabled)
+                    EffectSwitch("Dynamic bass", "Adaptive low-frequency reinforcement", settings.dynamicBassEnabled, viewModel::setDynamicBassEnabled)
+                    EffectSwitch("Clarity", "Presence lift for vocals and instruments", settings.clarityEnabled, viewModel::setClarityEnabled)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) { Text("Compressor", style = MaterialTheme.typography.titleMedium); Text("2:1 · 20 ms attack · 150 ms release", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Switch(checked = settings.compressorEnabled, onCheckedChange = viewModel::setCompressorEnabled)
+                    }
+                    if (settings.compressorEnabled) {
+                        AudioFxSlider("Threshold", "${settings.compressorThresholdDb.toInt()} dB", settings.compressorThresholdDb, -36f..0f, viewModel::setCompressorThreshold)
+                        AudioFxSlider("Ratio", "${"%.1f".format(settings.compressorRatio)}:1", settings.compressorRatio, 1f..6f, viewModel::setCompressorRatio)
+                    }
+                    AudioFxSlider("Stereo width", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, .8f..1.2f, viewModel::setStereoWidth)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) { Text("Limiter", style = MaterialTheme.typography.titleMedium); Text("Dynamic peak protection · -1 dB ceiling", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Switch(checked = settings.limiterEnabled, onCheckedChange = viewModel::setLimiterEnabled)
+                    }
+                }
+                if (!effectsTab) Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(20.dp)) {
                     Canvas(Modifier.fillMaxWidth().height(160.dp).padding(20.dp)) {
                         val values = settings.gains
                         repeat(4) { row ->
@@ -98,7 +161,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (!effectsTab) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     settings.gains.forEachIndexed { index, gain ->
                         VerticalBand(
                             value = gain,
@@ -108,11 +171,91 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                         )
                     }
                 }
-                Button(onClick = { viewModel.setPreset(EqualizerPreset.FLAT) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("RESET TO FLAT")
+                if (!effectsTab) {
+                    AudioFxSlider("Preamp", "${settings.preampDb.toInt()} dB", settings.preampDb, -12f..6f, viewModel::setPreamp)
+                    Surface(onClick = { viewModel.setPreset(EqualizerPreset.FLAT) }, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(22.dp)) {
+                        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Refresh, null, tint = Color.White)
+                            Text("RESET EQ", Modifier.padding(start = 8.dp), color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SignalMonitor(active: Boolean) {
+    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Signal monitor", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(if (active) "READY" else "BYPASS", color = if (active) Color(0xFF3FC98A) else Color.Gray, style = MaterialTheme.typography.labelSmall)
+            }
+            SignalMeter("L", active)
+            SignalMeter("R", active)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("−60 dBFS", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                Text("−12", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                Text("0", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                MonitorMetric("Loudness", "--", "LUFS")
+                MonitorMetric("True peak", "--", "dBTP")
+                MonitorMetric("Gain reduction", "--", "dB")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignalMeter(label: String, active: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(24) { index ->
+                val color = when {
+                    !active -> Color(0xFF2A2A2A)
+                    index < 16 -> Color(0xFF3FC98A)
+                    index < 20 -> Color(0xFFE9B63F)
+                    else -> Color(0xFF303030)
+                }
+                Box(Modifier.weight(1f).height(10.dp).background(color, RoundedCornerShape(2.dp)))
+            }
+        }
+        Text(if (active) "--" else "--", color = Color.White, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun RowScope.MonitorMetric(label: String, value: String, unit: String) {
+    Column(Modifier.weight(1f)) {
+        Text(label, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+        Text(value, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        Text(unit, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun EffectSwitch(label: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun AudioFxSlider(label: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Text(valueLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
 

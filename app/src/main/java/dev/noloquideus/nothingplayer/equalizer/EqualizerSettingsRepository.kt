@@ -14,17 +14,27 @@ private val Context.eqDataStore by preferencesDataStore("equalizer_settings")
 class EqualizerSettingsRepository(private val context: Context) {
     val settings: Flow<EqualizerSettings> = context.eqDataStore.data.map { p ->
         EqualizerSettings(
-            enabled = p[ENABLED] ?: true,
+            // Versioned keys prevent old builds from silently re-enabling the
+            // EQ with the legacy -3 dB preamp after an update.
+            enabled = p[ENABLED_V2] ?: false,
             parametric = p[PARAMETRIC] ?: false,
             preset = p[PRESET]?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() } ?: EqualizerPreset.FLAT,
             gains = List(10) { i -> (p[GAIN_KEYS[i]] ?: 0f).coerceIn(-1f, 1f) },
             q = List(10) { i -> (p[Q_KEYS[i]] ?: 1f).coerceIn(0.1f, 10f) },
-            preampDb = (p[PREAMP] ?: -3f).coerceIn(-12f, 0f),
+            preampDb = (p[PREAMP_V2] ?: 0f).coerceIn(-12f, 6f),
+            bassBoostDb = (p[BASS_BOOST] ?: 0f).coerceIn(0f, 6f),
+            loudnessEnabled = p[LOUDNESS_ENABLED] ?: false,
+            dynamicBassEnabled = p[DYNAMIC_BASS_ENABLED] ?: false,
+            clarityEnabled = p[CLARITY_ENABLED] ?: false,
+            compressorEnabled = p[COMPRESSOR_ENABLED] ?: false,
+            compressorThresholdDb = (p[COMPRESSOR_THRESHOLD] ?: -18f).coerceIn(-36f, 0f),
+            compressorRatio = (p[COMPRESSOR_RATIO] ?: 2f).coerceIn(1f, 6f),
+            stereoWidth = (p[STEREO_WIDTH] ?: 1f).coerceIn(0.8f, 1.2f),
             limiterEnabled = p[LIMITER] ?: true,
         )
     }
 
-    suspend fun setEnabled(value: Boolean) = context.eqDataStore.edit { it[ENABLED] = value }
+    suspend fun setEnabled(value: Boolean) = context.eqDataStore.edit { it[ENABLED_V2] = value }
     suspend fun setParametric(value: Boolean) = context.eqDataStore.edit { it[PARAMETRIC] = value }
     suspend fun setPreset(preset: EqualizerPreset, gains: List<Float>) = context.eqDataStore.edit {
         it[PRESET] = preset.name
@@ -37,16 +47,32 @@ class EqualizerSettingsRepository(private val context: Context) {
     suspend fun setQ(index: Int, q: Float) = context.eqDataStore.edit {
         it[Q_KEYS[index.coerceIn(0, 9)]] = q.coerceIn(0.1f, 10f)
     }
-    suspend fun setPreamp(value: Float) = context.eqDataStore.edit { it[PREAMP] = value.coerceIn(-12f, 0f) }
+    suspend fun setPreamp(value: Float) = context.eqDataStore.edit { it[PREAMP_V2] = value.coerceIn(-12f, 6f) }
+    suspend fun setBassBoost(value: Float) = context.eqDataStore.edit { it[BASS_BOOST] = value.coerceIn(0f, 6f) }
+    suspend fun setLoudnessEnabled(value: Boolean) = context.eqDataStore.edit { it[LOUDNESS_ENABLED] = value }
+    suspend fun setDynamicBassEnabled(value: Boolean) = context.eqDataStore.edit { it[DYNAMIC_BASS_ENABLED] = value }
+    suspend fun setClarityEnabled(value: Boolean) = context.eqDataStore.edit { it[CLARITY_ENABLED] = value }
+    suspend fun setCompressorEnabled(value: Boolean) = context.eqDataStore.edit { it[COMPRESSOR_ENABLED] = value }
+    suspend fun setCompressorThreshold(value: Float) = context.eqDataStore.edit { it[COMPRESSOR_THRESHOLD] = value.coerceIn(-36f, 0f) }
+    suspend fun setCompressorRatio(value: Float) = context.eqDataStore.edit { it[COMPRESSOR_RATIO] = value.coerceIn(1f, 6f) }
+    suspend fun setStereoWidth(value: Float) = context.eqDataStore.edit { it[STEREO_WIDTH] = value.coerceIn(0.8f, 1.2f) }
     suspend fun setLimiterEnabled(value: Boolean) = context.eqDataStore.edit { it[LIMITER] = value }
 
     private companion object {
-        val ENABLED = booleanPreferencesKey("enabled")
+        val ENABLED_V2 = booleanPreferencesKey("enabled_v2")
         val PARAMETRIC = booleanPreferencesKey("parametric")
         val PRESET = stringPreferencesKey("preset")
         val GAIN_KEYS = List(10) { floatPreferencesKey("gain_$it") }
         val Q_KEYS = List(10) { floatPreferencesKey("q_$it") }
-        val PREAMP = floatPreferencesKey("preamp_db")
+        val PREAMP_V2 = floatPreferencesKey("preamp_db_v2")
+        val BASS_BOOST = floatPreferencesKey("bass_boost_db")
+        val LOUDNESS_ENABLED = booleanPreferencesKey("loudness_enabled")
+        val DYNAMIC_BASS_ENABLED = booleanPreferencesKey("dynamic_bass_enabled")
+        val CLARITY_ENABLED = booleanPreferencesKey("clarity_enabled")
+        val COMPRESSOR_ENABLED = booleanPreferencesKey("compressor_enabled")
+        val COMPRESSOR_THRESHOLD = floatPreferencesKey("compressor_threshold_db")
+        val COMPRESSOR_RATIO = floatPreferencesKey("compressor_ratio")
+        val STEREO_WIDTH = floatPreferencesKey("stereo_width")
         val LIMITER = booleanPreferencesKey("limiter_enabled")
     }
 }

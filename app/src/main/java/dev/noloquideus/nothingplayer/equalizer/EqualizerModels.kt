@@ -3,13 +3,21 @@ package dev.noloquideus.nothingplayer.equalizer
 enum class EqualizerPreset { FLAT, BASS, VOCAL, ROCK, ELECTRONIC, NOTHING_EARBUDS, SPEAKER, WIRED_HEADPHONES, BLUETOOTH, USB_DAC, CUSTOM }
 
 data class EqualizerSettings(
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     val parametric: Boolean = false,
     val preset: EqualizerPreset = EqualizerPreset.FLAT,
     val gains: List<Float> = List(10) { 0f },
     val frequenciesHz: List<Float> = DEFAULT_FREQUENCIES_HZ,
     val q: List<Float> = List(10) { 1f },
-    val preampDb: Float = -3f,
+    val preampDb: Float = 0f,
+    val bassBoostDb: Float = 0f,
+    val loudnessEnabled: Boolean = false,
+    val dynamicBassEnabled: Boolean = false,
+    val clarityEnabled: Boolean = false,
+    val compressorEnabled: Boolean = false,
+    val compressorThresholdDb: Float = -18f,
+    val compressorRatio: Float = 2f,
+    val stereoWidth: Float = 1f,
     val limiterEnabled: Boolean = true,
 )
 

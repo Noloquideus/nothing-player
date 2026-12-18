@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 data class PlaybackState(
@@ -77,9 +76,6 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     private var crossfadeEnabled = resumePrefs.getBoolean(KEY_CROSSFADE_ENABLED, false)
     private var crossfadeDurationMs = resumePrefs.getLong(KEY_CROSSFADE_DURATION, 4_000L).coerceIn(1_000L, 12_000L)
     private var trackCrossfades: Map<String, CrossfadeConfig> = emptyMap()
-    private var trackGain: Map<String, Float> = emptyMap()
-    private var gainLocations: Map<String, Uri> = emptyMap()
-    private var gainJob: Job? = null
     private var previousMediaId: String? = null
     private var radioRetryJob: Job? = null
     private var radioRetryAttempt = 0
@@ -151,9 +147,6 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         trackCrossfades = tracks.associate { track ->
             track.uri to CrossfadeConfig(track.crossfadeEnabled, track.crossfadeDurationMs)
         }
-        val locations = tracks.filter(Track::isAvailable).associate { it.uri to audioLocationUri(it.uri, it.localFilePath) }
-        trackGain = trackGain.filterKeys { id -> gainLocations[id] == locations[id] && id in locations }
-        gainLocations = locations
         val player = _controller.value ?: return
         runtime.setPauseAtEnd(false)
         val currentUri = player.currentMediaItem?.mediaId
@@ -391,7 +384,6 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
             radioRetryJob = null
             radioRetryAttempt = 0
         }
-        loadPlaybackGain(player)
         maybeStartTrueCrossfade(player)
         val loopEnd = loopEndMs
         if (loopStartMs != null && loopEnd != null && player.currentPosition >= loopEnd) {
@@ -547,37 +539,11 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         )
     }
 
-    // Do not open every MP3 on the UI thread when a large folder is imported.
-    private fun loadPlaybackGain(player: Player) {
-        if (gainJob?.isActive == true) return
-        val ids = listOfNotNull(player.currentMediaItem?.mediaId,
-            player.nextMediaItemIndex.takeIf { it in 0 until player.mediaItemCount }
-                ?.let { player.getMediaItemAt(it).mediaId }).distinct()
-        val pending = ids.mapNotNull { id ->
-            gainLocations[id]?.takeIf { id !in trackGain }?.let { id to it }
-        }
-        if (pending.isEmpty()) return
-        gainJob = scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                pending.map { (id, uri) -> Triple(id, uri, ReplayGain.multiplier(appContext, uri)) }
-            }
-            val valid = result.filter { (id, uri, _) -> gainLocations[id] == uri }
-            trackGain = trackGain + valid.associate { (id, _, gain) -> id to gain }
-            if (overlapJob == null) {
-                _controller.value?.let { current ->
-                    if (valid.any { it.first == current.currentMediaItem?.mediaId }) {
-                        current.volume = baseVolume(current.currentMediaItem?.mediaId)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun baseVolume(mediaId: String?): Float = when {
-        mediaId.isNullOrBlank() -> 1f
-        mediaId.startsWith(RADIO_MEDIA_PREFIX) || mediaId.startsWith(REMOTE_MEDIA_PREFIX) -> 1f
-        else -> trackGain[mediaId] ?: 1f
-    }
+    /** Keep the decoded signal at the player's original level.
+     * ReplayGain is deliberately not applied implicitly: it can reduce a loud
+     * local track by several dB before the user has chosen a normalization mode.
+     */
+    private fun baseVolume(mediaId: String?): Float = 1f
 
     private fun setActiveAlbum(albumId: Long?) {
         if (_activeAlbumId.value == albumId) return
@@ -614,8 +580,6 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         radioRetryAttempt = 0
         positionJob?.cancel()
         positionJob = null
-        gainJob?.cancel()
-        gainJob = null
         _controller.value?.let { controller ->
             controller.removeListener(listener)
             controller.release()
