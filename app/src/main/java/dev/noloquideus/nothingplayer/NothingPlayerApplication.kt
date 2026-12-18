@@ -112,6 +112,20 @@ class NothingPlayerApplication : Application() {
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
         applicationScope.launch { trackRepository.reconcileStorage() }
+        applicationScope.launch {
+            val audioDna = AudioDnaRepository(this@NothingPlayerApplication)
+            val scheduledHashes = mutableMapOf<String, String>()
+            trackRepository.tracks.collect { tracks ->
+                val available = tracks.filter { it.isAvailable }
+                val currentHashes = available.associate { it.uri to AudioDnaRepository.sourceHash(it) }
+                scheduledHashes.keys.retainAll(currentHashes.keys)
+                val pending = available.filter { track -> scheduledHashes[track.uri] != currentHashes[track.uri] }
+                if (pending.isNotEmpty()) {
+                    runCatching { audioDna.analyzeBatch(pending) }
+                        .onSuccess { pending.forEach { track -> scheduledHashes[track.uri] = currentHashes.getValue(track.uri) } }
+                }
+            }
+        }
         applicationScope.launch { GitHubUpdateChecker.check(this@NothingPlayerApplication) }
         applicationScope.launch { trackRepository.refreshArtistLinks() }
         applicationScope.launch {

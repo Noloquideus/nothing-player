@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import java.io.IOException
@@ -54,12 +55,17 @@ class AudioDnaRepository(context: Context) {
         manager.enqueueUniqueWork(workName(track.uri), policy, request)
     }
 
-    /** Enqueues a cancellable batch without decoding audio on the UI thread. */
-    suspend fun analyzeBatch(tracks: Iterable<Track>, force: Boolean = false) {
+    /**
+     * Enqueues analysis in small pages. WorkManager still owns the durable queue,
+     * while paging prevents a large library from monopolising the caller coroutine
+     * and gives newly imported tracks a chance to enter the queue promptly.
+     */
+    suspend fun analyzeBatch(tracks: Iterable<Track>, force: Boolean = false, pageSize: Int = DEFAULT_PAGE_SIZE) {
         recoverStaleTasks()
-        for (track in tracks) {
+        tracks.filter(Track::isAvailable).chunked(pageSize.coerceAtLeast(1)).forEach { page ->
             currentCoroutineContext().ensureActive()
-            analyze(track, force)
+            page.forEach { analyze(it, force) }
+            yield()
         }
     }
 
@@ -87,6 +93,7 @@ class AudioDnaRepository(context: Context) {
 
         const val WORK_TAG = "audio-dna-analysis"
         const val STALE_TASK_TIMEOUT_MS = 15 * 60 * 1000L
+        const val DEFAULT_PAGE_SIZE = 8
 
         fun similar(seed: AudioDnaEntity, tracks: List<Track>, profiles: List<AudioDnaEntity>): List<Track> {
             val byUri = profiles.associateBy { it.trackUri }

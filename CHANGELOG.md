@@ -4,6 +4,18 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.27] - 2026-12-18
+
+### Added
+
+- Added automatic Audio DNA analysis for all available library tracks at application startup.
+- Added paginated Audio DNA scheduling in pages of eight tracks to keep large libraries responsive.
+- Added automatic Audio DNA scheduling for newly imported tracks and tracks whose audio source hash changed.
+
+### Changed
+
+- Reused persisted Room profiles and analysis task states so completed tracks are not decoded again unnecessarily.
+
 ## [0.10.26] - 2026-12-18
 
 ### Added
