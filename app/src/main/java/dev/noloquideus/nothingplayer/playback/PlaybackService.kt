@@ -52,6 +52,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        parametricEq.onMetrics = runtime::publishSignalMetrics
         equalizer.setParametricProcessor(parametricEq)
         player = ExoPlayer.Builder(this)
             .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq))

@@ -4,6 +4,7 @@ import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
 import dev.noloquideus.nothingplayer.equalizer.defaultGains
+import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 
 class EqualizerViewModel(
     private val repository: EqualizerSettingsRepository,
+    val signalMetrics: StateFlow<AudioSignalMetrics>,
     private val scope: CoroutineScope,
 ) {
     val settings: StateFlow<EqualizerSettings> = repository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())

@@ -59,6 +59,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 @Composable
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val metrics by viewModel.signalMetrics.collectAsStateWithLifecycle()
     var effectsTab by remember { mutableStateOf(false) }
     var presetMenu by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -79,7 +80,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                SignalMonitor(active = settings.enabled)
+                SignalMonitor(metrics = metrics, active = settings.enabled)
                 Surface(onClick = {}, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(24.dp)) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Headphones, null, tint = Color.White)
@@ -186,37 +187,38 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SignalMonitor(active: Boolean) {
+private fun SignalMonitor(metrics: dev.noloquideus.nothingplayer.playback.AudioSignalMetrics, active: Boolean) {
     Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Signal monitor", color = Color.White, fontWeight = FontWeight.Bold)
-                Text(if (active) "READY" else "BYPASS", color = if (active) Color(0xFF3FC98A) else Color.Gray, style = MaterialTheme.typography.labelSmall)
+                Text(if (!active) "BYPASS" else if (metrics.available) "LIVE" else "WAITING", color = if (active && metrics.available) Color(0xFF3FC98A) else Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
-            SignalMeter("L", active)
-            SignalMeter("R", active)
+            SignalMeter("L", metrics.leftPeakDbfs, metrics.available && active)
+            SignalMeter("R", metrics.rightPeakDbfs, metrics.available && active)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("−60 dBFS", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                 Text("−12", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                 Text("0", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MonitorMetric("Loudness", "--", "LUFS")
-                MonitorMetric("True peak", "--", "dBTP")
-                MonitorMetric("Gain reduction", "--", "dB")
+                MonitorMetric("Loudness", metrics.shortTermLoudnessDbfs.formatDb(metrics.available && active), "dBFS est.")
+                MonitorMetric("True peak", metrics.truePeakDbtp.formatDb(metrics.available && active), "dBTP")
+                MonitorMetric("Gain reduction", if (metrics.available && active) "-${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
             }
         }
     }
 }
 
 @Composable
-private fun SignalMeter(label: String, active: Boolean) {
+private fun SignalMeter(label: String, levelDb: Float, active: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            val filled = if (active) (((levelDb + 60f) / 60f) * 24f).toInt().coerceIn(0, 24) else 0
             repeat(24) { index ->
                 val color = when {
-                    !active -> Color(0xFF2A2A2A)
+                    index >= filled -> Color(0xFF2A2A2A)
                     index < 16 -> Color(0xFF3FC98A)
                     index < 20 -> Color(0xFFE9B63F)
                     else -> Color(0xFF303030)
@@ -224,9 +226,11 @@ private fun SignalMeter(label: String, active: Boolean) {
                 Box(Modifier.weight(1f).height(10.dp).background(color, RoundedCornerShape(2.dp)))
             }
         }
-        Text(if (active) "--" else "--", color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Text(if (active) levelDb.formatDb(true) else "--", color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }
+
+private fun Float.formatDb(available: Boolean): String = if (available) "${"%.1f".format(this)}" else "--"
 
 @Composable
 private fun RowScope.MonitorMetric(label: String, value: String, unit: String) {
