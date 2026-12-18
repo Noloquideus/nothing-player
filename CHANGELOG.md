@@ -2,6 +2,27 @@
 
 All notable changes to Nothing Player are documented here.
 
+## [Unreleased] - 2026-12-18
+
+### Added
+
+- Added a real-time Signal Monitor fed from the Media3 PCM processor.
+- Added libebur128 streaming measurements for momentary, short-term and integrated loudness plus true peak.
+- Added a Nothing-style monitor layout with L/R meters, LUFS cards, true peak, gain reduction and clipping status.
+
+### Changed
+
+- Replaced the limiter's per-sample full-buffer peak scan with an O(1) monotonic peak queue.
+- Added a 4 ms look-ahead limiter drain at end of stream so delayed samples are not lost.
+- Improved True Peak estimation with 4× inter-sample interpolation when native measurement is unavailable.
+- Reset limiter, compressor, filter, loudness and dynamic-bass state when bypass, engine mode or limiter settings change.
+- Kept bypass transparent while allowing the processor chain to observe PCM for monitoring.
+
+### Fixed
+
+- Prevented stale delayed samples from leaking into playback after switching bypass or DSP modes.
+- Prevented old loudness windows from carrying over when seeking or changing tracks.
+
 ## [0.10.17] - 2026-12-16
 
 - Redesigned Vinyl Player as a 2×2 widget with optional 3×3/4×4 resizing.

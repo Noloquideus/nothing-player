@@ -71,6 +71,30 @@ Java_dev_noloquideus_nothingplayer_dna_NativeLoudnessMeter_finishNative(
     return result;
 }
 
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_dev_noloquideus_nothingplayer_dna_NativeLoudnessMeter_snapshotNative(
+    JNIEnv* env, jobject, jlong handle) {
+    ebur128_state* state = stateFrom(handle);
+    if (state == nullptr) {
+        throwState(env, "Loudness meter is closed");
+        return nullptr;
+    }
+    const double unavailable = std::numeric_limits<double>::quiet_NaN();
+    jdouble values[4] = {unavailable, unavailable, unavailable, unavailable};
+    if (ebur128_loudness_momentary(state, &values[0]) != EBUR128_SUCCESS) values[0] = unavailable;
+    if (ebur128_loudness_shortterm(state, &values[1]) != EBUR128_SUCCESS) values[1] = unavailable;
+    if (ebur128_loudness_global(state, &values[2]) != EBUR128_SUCCESS) values[2] = unavailable;
+    double peak = 0.0;
+    for (unsigned int channel = 0; channel < state->channels; ++channel) {
+        double value = 0.0;
+        if (ebur128_true_peak(state, channel, &value) == EBUR128_SUCCESS && value > peak) peak = value;
+    }
+    if (peak > 0.0) values[3] = 20.0 * std::log10(peak);
+    jdoubleArray result = env->NewDoubleArray(4);
+    if (result != nullptr) env->SetDoubleArrayRegion(result, 0, 4, values);
+    return result;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_dev_noloquideus_nothingplayer_dna_NativeLoudnessMeter_closeNative(
     JNIEnv*, jobject, jlong handle) {

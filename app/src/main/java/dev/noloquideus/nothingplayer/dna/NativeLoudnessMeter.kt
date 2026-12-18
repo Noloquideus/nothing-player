@@ -6,6 +6,7 @@ internal class NativeLoudnessMeter(
     private val channels: Int,
 ) : AutoCloseable {
     data class Result(val integratedLufs: Float?, val truePeakDbtp: Float?, val loudnessRangeLu: Float?)
+    data class RealtimeResult(val momentaryLufs: Float?, val shortTermLufs: Float?, val integratedLufs: Float?, val truePeakDbtp: Float?)
 
     private var handle = createNative(sampleRate, channels)
     private val buffer = FloatArray(4096 * channels)
@@ -32,6 +33,14 @@ internal class NativeLoudnessMeter(
         )
     }
 
+    fun snapshot(): RealtimeResult {
+        check(handle != 0L)
+        flush()
+        val values = snapshotNative(handle)
+        fun finite(index: Int): Float? = values.getOrNull(index)?.takeIf(Double::isFinite)?.toFloat()
+        return RealtimeResult(finite(0), finite(1), finite(2), finite(3))
+    }
+
     private fun flush() {
         if (used > 0) {
             addNative(handle, buffer, used / channels)
@@ -48,6 +57,7 @@ internal class NativeLoudnessMeter(
     private external fun createNative(sampleRate: Int, channels: Int): Long
     private external fun addNative(handle: Long, samples: FloatArray, frames: Int)
     private external fun finishNative(handle: Long): DoubleArray
+    private external fun snapshotNative(handle: Long): DoubleArray
     private external fun closeNative(handle: Long)
 
     companion object {

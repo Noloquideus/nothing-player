@@ -201,11 +201,21 @@ private fun SignalMonitor(metrics: dev.noloquideus.nothingplayer.playback.AudioS
                 Text("−12", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                 Text("0", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MonitorMetric("Loudness", metrics.shortTermLoudnessDbfs.formatDb(metrics.available && active), "dBFS est.")
-                MonitorMetric("True peak", metrics.truePeakDbtp.formatDb(metrics.available && active), "dBTP")
-                MonitorMetric("Gain reduction", if (metrics.available && active) "-${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MonitorMetric("Momentary", metrics.momentaryLufs.formatLufs(metrics.available && active), "LUFS")
+                    MonitorMetric("Short-term", metrics.shortTermLufs.formatLufs(metrics.available && active), "LUFS")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MonitorMetric("True peak", metrics.truePeakDbtp.formatDb(metrics.available && active), "dBTP")
+                    MonitorMetric("Gain reduction", if (metrics.available && active) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
+                }
             }
+            Text(
+                if (!active) "○ Processing bypassed" else if (metrics.clipping) "● Clipping detected" else "○ Limiter active · No clipping",
+                color = if (metrics.clipping) NothingRed else Color(0xFF3FC98A),
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
     }
 }
@@ -231,6 +241,7 @@ private fun SignalMeter(label: String, levelDb: Float, active: Boolean) {
 }
 
 private fun Float.formatDb(available: Boolean): String = if (available) "${"%.1f".format(this)}" else "--"
+private fun Float?.formatLufs(available: Boolean): String = if (available && this != null) "${"%.1f".format(this)}" else "--"
 
 @Composable
 private fun RowScope.MonitorMetric(label: String, value: String, unit: String) {

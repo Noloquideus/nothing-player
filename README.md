@@ -19,6 +19,8 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 - Glyph intensity and enabled controls.
 - A Nothing-inspired dark UI with red accents.
 - Safe fallback: playback remains available when Glyph hardware is unsupported.
+- A switchable Media3 EQ / Nothing-style DSP engine with preamp, limiter, compressor, bass and stereo controls.
+- A real-time Signal Monitor with PCM peak meters, LUFS loudness, true peak, gain reduction and clipping status.
 
 ## Requirements
 
@@ -43,6 +45,10 @@ The installable APK is generated at:
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## Changelog and releases
+
+`CHANGELOG.md` is maintained continuously on `main`. Every user-visible change is added under `Unreleased` and grouped as **Added**, **Changed**, **Fixed**, or **Removed**. When a release is created, the `Unreleased` section is renamed to the release version and date, then a new empty `Unreleased` section is added above it. A release tag and GitHub release are created only when explicitly requested; ordinary pushes do not publish a release.
 
 ## Enable Glyph development mode
 
@@ -77,7 +83,11 @@ GitHub releases are built with `assembleRelease`, not a debug APK. Configure rep
 
 ## Audio DNA
 
-Open **Audio DNA** from a song's three-dot menu or from Now Playing. The app decodes the local audio in a background worker and saves a per-song profile: estimated BPM and key, energy, bass, brightness, warmth, dynamics, rhythmic and atmospheric traits, a waveform, and a suggested Glyph mode. RMS loudness is shown in dBFS; it is not a LUFS measurement. Mood and musical key are estimates, not authoritative metadata.
+Open **Audio DNA** from a song's three-dot menu or from Now Playing. The app decodes the local audio in a background worker and saves a per-song profile: estimated BPM and key, energy, bass, brightness, warmth, dynamics, rhythmic and atmospheric traits, a waveform, and a suggested Glyph mode. RMS loudness is stored in dBFS; when the native libebur128 meter is available, the profile also stores measured integrated LUFS, loudness range and true peak. Mood, musical key and higher-level traits remain estimates, not authoritative metadata.
+
+## Audio processing and monitoring
+
+The equalizer can run in Media3 EQ mode or in the full Nothing-style DSP mode. Processing uses real PCM frames and resets all time-dependent state when bypass, mode or limiter settings change. The look-ahead limiter uses a 4 ms delay with an O(1) monotonic peak queue and drains its delay line at end of stream. The Signal Monitor receives measurements from the active processor and reports channel peaks, momentary/short-term/integrated loudness when available, true peak, gain reduction and clipping.
 
 Profiles are cached on the device and re-analyzed when the song's audio identity changes. The screen ranks other analyzed songs by their audio traits, can start a smart playback queue, applies the suggested Glyph preset on request, and exports its data as JSON. Analysis runs entirely offline and does not send audio to a server.
 
