@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.withContext
@@ -28,6 +29,7 @@ import java.time.ZonedDateTime
 import java.time.ZoneId
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import dev.noloquideus.nothingplayer.dna.AUDIO_DNA_ALGORITHM_VERSION
 
 class TrackRepository(
     private val context: Context,
@@ -656,8 +658,89 @@ class TrackRepository(
             }
             albums.put(JSONObject().put("title", album.title).put("tracks", tracks))
         }
-        protection.writeNew(directory, "library.json", JSONObject().put("schema", 1).put("albums", albums).put("metadataOnly", metadataOnly).toString())
+        protection.writeNew(directory, "library.json", JSONObject().put("schema", 2).put("albums", albums).put("metadataOnly", metadataOnly).toString())
+        writeBackupMetadata(directory)
+        writeBackupManifest(directory, "full")
         ImportResult(count, errors)
+    }
+
+    /** Quick backup: Room metadata and application state, without copying audio bytes. */
+    suspend fun exportQuickLibrary(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
+        protection.chooseFolder(uri)
+        val directory = requireNotNull(protection.root(uri).createDirectory("Nothing Player quick backup ${System.currentTimeMillis()}")) { "Cannot create backup folder" }
+        val rows = dao.getAll()
+        val metadata = JSONArray()
+        rows.forEach { row ->
+            metadata.put(JSONObject()
+                .put("uri", row.uri).put("title", row.title).put("artist", row.artist)
+                .put("durationMs", row.durationMs).put("audioHash", row.audioHash.orEmpty())
+                .put("favorite", row.favorite).put("playCount", row.playCount)
+                .put("totalPlayedMs", row.totalPlayedMs).put("lyrics", row.lyrics)
+                .put("lyricsLrc", row.lyricsLrc).put("eqPreset", row.eqPreset.orEmpty())
+                .put("eqGains", row.eqGains.orEmpty()).put("glyphMode", row.glyphMode.orEmpty()))
+        }
+        protection.writeNew(directory, "quick-library.json", JSONObject().put("schema", 1).put("tracks", metadata).toString())
+        writeBackupMetadata(directory)
+        writeBackupManifest(directory, "quick")
+        ImportResult(0, emptyList())
+    }
+
+    suspend fun verifyBackupFolder(uri: Uri): BackupVerification = withContext(Dispatchers.IO) {
+        protection.grantRead(uri)
+        val root = runCatching { protection.root(uri) }.getOrNull()
+            ?: return@withContext BackupVerification(false, false, "Backup folder is unavailable")
+        val manifest = root.findFile("backup-manifest.json")
+            ?: return@withContext BackupVerification(true, false, "Legacy backup: integrity manifest is not available")
+        val text = protection.readLocalText(manifest.uri)
+            ?: return@withContext BackupVerification(false, true, "Cannot read backup manifest")
+        val json = runCatching { JSONObject(text) }.getOrNull()
+            ?: return@withContext BackupVerification(false, true, "Backup manifest is malformed")
+        val files = json.optJSONArray("files") ?: return@withContext BackupVerification(false, true, "Backup manifest has no file list")
+        val errors = mutableListOf<String>()
+        for (index in 0 until files.length()) {
+            val item = files.optJSONObject(index) ?: continue
+            val name = item.optString("name")
+            val expected = item.optString("sha256")
+            val file = root.findFile(name)
+            if (file == null) errors += "Missing $name"
+            else if (expected.isNotBlank() && runCatching { protection.hash(file.uri) }.getOrNull() != expected) errors += "Checksum mismatch: $name"
+        }
+        BackupVerification(errors.isEmpty(), true, errors.firstOrNull() ?: "Integrity verified")
+    }
+
+    private suspend fun writeBackupMetadata(directory: DocumentFile) {
+        val dna = JSONArray()
+        database.audioDnaDao().observeAll().first().forEach { profile ->
+            dna.put(JSONObject().put("trackUri", profile.trackUri).put("sourceHash", profile.sourceHash)
+                .put("analyzedAt", profile.analyzedAt).put("bpm", profile.bpm).put("key", profile.musicalKey)
+                .put("energy", profile.energy).put("bass", profile.bass).put("brightness", profile.brightness)
+                .put("atmosphere", profile.atmospheric).put("dynamics", profile.dynamic).put("rhythm", profile.rhythmic)
+                .put("analysisVersion", profile.analysisVersion))
+        }
+        protection.writeNew(directory, "audio-dna.json", JSONObject().put("schema", 1).put("profiles", dna).toString())
+        val days = JSONArray()
+        listeningDayDao.observeAll().first().forEach { day ->
+            days.put(JSONObject().put("day", day.day).put("trackUri", day.trackUri).put("title", day.title)
+                .put("artist", day.artist).put("playedMs", day.playedMs).put("playCount", day.playCount))
+        }
+        val sessions = JSONArray()
+        listeningSessionDao.observeAll().first().forEach { session ->
+            sessions.put(JSONObject().put("startedAt", session.startedAt).put("weekday", session.weekday)
+                .put("hourOfDay", session.hourOfDay).put("trackUri", session.trackUri)
+                .put("title", session.title).put("artist", session.artist))
+        }
+        protection.writeNew(directory, "listening-history.json", JSONObject().put("schema", 1).put("days", days).put("sessions", sessions).toString())
+    }
+
+    private fun writeBackupManifest(directory: DocumentFile, mode: String) {
+        val files = JSONArray()
+        directory.listFiles().filter { it.isFile && it.name != "backup-manifest.json" }.forEach { file ->
+            val hash = runCatching { protection.hash(file.uri) }.getOrNull() ?: return@forEach
+            files.put(JSONObject().put("name", file.name).put("size", file.length()).put("sha256", hash))
+        }
+        protection.writeNew(directory, "backup-manifest.json", JSONObject()
+            .put("schema", 2).put("mode", mode).put("createdAt", System.currentTimeMillis())
+            .put("audioDnaAlgorithmVersion", AUDIO_DNA_ALGORITHM_VERSION).put("files", files).toString())
     }
 
     /** Import only MP3 files in the selected folder, using its persistent read grant.
@@ -782,6 +865,7 @@ class TrackRepository(
 }
 
 data class ImportResult(val imported: Int, val errors: List<String>)
+data class BackupVerification(val valid: Boolean, val hasManifest: Boolean, val message: String)
 data class FolderImportResult(val imported: Int, val skipped: Int, val errors: List<String>)
 
 internal fun isMp3Document(name: String?, isFile: Boolean): Boolean =

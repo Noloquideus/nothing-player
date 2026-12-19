@@ -60,6 +60,9 @@ import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
 import dev.noloquideus.nothingplayer.ui.network.NetworkScreen
 import dev.noloquideus.nothingplayer.ui.queue.QueueBuilderScreen
 import dev.noloquideus.nothingplayer.ui.queue.CustomDnaQueueScreen
+import dev.noloquideus.nothingplayer.ui.doctor.LibraryDoctorScreen
+import dev.noloquideus.nothingplayer.ui.backup.BackupRecoveryScreen
+import dev.noloquideus.nothingplayer.ui.smartsearch.SmartSearchScreen
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.components.NothingBottomNavigation
@@ -69,6 +72,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +90,9 @@ private object Routes {
     const val Radio = "radio"
     const val Hub = "hub"
     const val QueueBuilder = "queue_builder"
+    const val LibraryDoctor = "library_doctor"
+    const val BackupRecovery = "backup_recovery"
+    const val SmartSearch = "smart_search"
     const val CustomDnaQueue = "custom_dna_queue"
     const val Remote = "remote"
     const val Identify = "identify"
@@ -130,6 +137,7 @@ fun NothingPlayerApp(
     playback: PlaybackConnection,
     progressBarSettings: ProgressBarSettingsRepository,
     recognitionRepository: RecognitionRepository,
+    audioDnaRepository: AudioDnaRepository,
 ) {
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
@@ -300,6 +308,20 @@ fun NothingPlayerApp(
                 onOpenLibrary = { navController.navigate(Routes.Library) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
+                onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
+                onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
+                onOpenSmartSearch = { navController.navigate(Routes.SmartSearch) },
+            )
+        }
+        composable(Routes.SmartSearch) {
+            SmartSearchScreen(
+                trackRepository = trackRepository,
+                audioDnaRepository = audioDnaRepository,
+                albumRepository = albumViewModel.repositoryForNetwork,
+                playback = playback,
+                seedUri = playbackState.currentMediaId,
+                onBack = navController::popBackStack,
+                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
             )
         }
         composable(Routes.QueueBuilder) {
@@ -315,6 +337,16 @@ fun NothingPlayerApp(
                 playerViewModel = playerViewModel,
                 onBack = navController::popBackStack,
             )
+        }
+        composable(Routes.LibraryDoctor) {
+            LibraryDoctorScreen(
+                trackRepository = trackRepository,
+                audioDnaRepository = audioDnaRepository,
+                onBack = navController::popBackStack,
+            )
+        }
+        composable(Routes.BackupRecovery) {
+            BackupRecoveryScreen(trackRepository = trackRepository, audioDnaRepository = audioDnaRepository, onBack = navController::popBackStack)
         }
         composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, navController::popBackStack) }
         composable(Routes.Identify) {

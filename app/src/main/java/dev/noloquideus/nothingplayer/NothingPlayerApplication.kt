@@ -79,6 +79,8 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var progressBarSettings: ProgressBarSettingsRepository
         private set
+    lateinit var audioDnaRepository: AudioDnaRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -99,6 +101,7 @@ class NothingPlayerApplication : Application() {
         )
         remoteMusicViewModel = RemoteMusicViewModel(container.remoteMusic, playback, applicationScope)
         progressBarSettings = container.progressBarSettings
+        audioDnaRepository = AudioDnaRepository(this)
         glyphCoordinator = GlyphCoordinator(
             context = this,
             scope = applicationScope,
@@ -116,12 +119,11 @@ class NothingPlayerApplication : Application() {
 
         applicationScope.launch { trackRepository.reconcileStorage() }
         applicationScope.launch {
-            val audioDna = AudioDnaRepository(this@NothingPlayerApplication)
-            val taskSignals = audioDna.analysisTasks
+            val taskSignals = audioDnaRepository.analysisTasks
                 .map { tasks -> tasks.map { it.trackUri to it.taskStatus() } }
                 .distinctUntilChanged()
             combine(trackRepository.tracks, taskSignals) { tracks, _ -> tracks }
-                .collect { tracks -> runCatching { audioDna.scheduleAutomatic(tracks) } }
+                .collect { tracks -> runCatching { audioDnaRepository.scheduleAutomatic(tracks) } }
         }
         applicationScope.launch { GitHubUpdateChecker.check(this@NothingPlayerApplication) }
         applicationScope.launch { trackRepository.refreshArtistLinks() }

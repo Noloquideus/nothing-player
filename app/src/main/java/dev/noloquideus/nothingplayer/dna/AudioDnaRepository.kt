@@ -97,6 +97,17 @@ class AudioDnaRepository(context: Context) {
         )
     }
 
+    suspend fun retryFailed(tracks: Iterable<Track>): Int {
+        val failed = taskDao.failedTrackUris().toSet()
+        if (failed.isEmpty()) return 0
+        return scheduleAutomatic(
+            tracks = tracks.filter { it.uri in failed && it.isAvailable },
+            force = true,
+            maxNew = MAX_ACTIVE_WORK,
+            automatic = false,
+        )
+    }
+
     /**
      * Adds only the currently available WorkManager slots. The next tracks are
      * scheduled when [analysisTasks] emits a terminal state, so a large library

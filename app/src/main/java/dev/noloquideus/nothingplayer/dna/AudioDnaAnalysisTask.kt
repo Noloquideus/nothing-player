@@ -76,6 +76,9 @@ interface AudioDnaAnalysisTaskDao {
     @Query("UPDATE audio_dna_tasks SET status = 'PENDING', progress = 0, updatedAt = :updatedAt, error = NULL WHERE status = 'PAUSED'")
     suspend fun resumePaused(updatedAt: Long)
 
+    @Query("SELECT trackUri FROM audio_dna_tasks WHERE status IN ('FAILED', 'CANCELLED')")
+    suspend fun failedTrackUris(): List<String>
+
     @Query("DELETE FROM audio_dna_tasks WHERE trackUri = :trackUri")
     suspend fun deleteForTrack(trackUri: String)
 }

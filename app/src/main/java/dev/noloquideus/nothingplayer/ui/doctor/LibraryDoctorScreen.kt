@@ -1,0 +1,366 @@
+package dev.noloquideus.nothingplayer.ui.doctor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Cached
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FolderOff
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.ImageNotSupported
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.data.StorageHealth
+import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.dna.AUDIO_DNA_ALGORITHM_VERSION
+import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskEntity
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
+import dev.noloquideus.nothingplayer.dna.AudioDnaTaskStatus
+import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+private val SurfaceBlack = Color(0xFF090909)
+private val Card = Color(0xFF171717)
+private val CardSoft = Color(0xFF202020)
+private val Muted = Color(0xFF9A9A9A)
+private val Green = Color(0xFF70D2AD)
+private val Amber = Color(0xFFE0B15D)
+
+@Composable
+fun LibraryDoctorScreen(
+    trackRepository: TrackRepository,
+    audioDnaRepository: AudioDnaRepository,
+    onBack: () -> Unit,
+) {
+    val tracks by trackRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val profiles by audioDnaRepository.allProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
+    val tasks by audioDnaRepository.analysisTasks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+    var storageHealth by remember { mutableStateOf(StorageHealth(emptyList(), emptyList())) }
+    var scanning by remember { mutableStateOf(false) }
+    var lastScan by remember { mutableLongStateOf(0L) }
+    var selectedIssue by remember { mutableStateOf<Issue?>(null) }
+
+    val report = remember(tracks, profiles, tasks, storageHealth) {
+        buildReport(tracks, profiles, tasks, storageHealth)
+    }
+
+    fun runDiagnostics() {
+        if (scanning) return
+        scanning = true
+        scope.launch {
+            storageHealth = runCatching { trackRepository.reconcileStorage() }.getOrDefault(storageHealth)
+            lastScan = System.currentTimeMillis()
+            scanning = false
+        }
+    }
+
+    LaunchedEffect(Unit) { runDiagnostics() }
+
+    selectedIssue?.let { issue ->
+        AlertDialog(
+            onDismissRequest = { selectedIssue = null },
+            title = { Text(issue.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(issue.description, color = Muted, fontSize = 12.sp)
+                    issue.tracks.take(60).forEach { track ->
+                        Text("• ${track.title} — ${track.artist}", fontSize = 11.sp)
+                    }
+                    if (issue.tracks.size > 60) Text("…and ${issue.tracks.size - 60} more", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedIssue = null }) { Text("CLOSE") } },
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(SurfaceBlack).windowInsetsPadding(WindowInsets.safeDrawing),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = NothingRed) }
+                Text("Library doctor", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.InsertDriveFile, "Report", tint = Muted, modifier = Modifier.size(20.dp))
+            }
+        }
+        item {
+            DoctorSummary(report = report, scanning = scanning, onRun = ::runDiagnostics)
+        }
+        item { SectionTitle("FILES & INTEGRITY") }
+        item { IssueRow("Missing audio", report.missingAudio, Icons.Default.AudioFile, NothingRed, report.issueTracks["Missing audio"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Exact duplicates", report.exactDuplicates, Icons.Default.ContentCopy, Amber, report.issueTracks["Exact duplicates"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Orphaned files", report.orphanedFiles, Icons.Default.FolderOff, Amber, emptyList(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Corrupted audio", report.corruptedAudio, Icons.Default.BrokenImage, Green, report.issueTracks["Corrupted audio"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { SectionTitle("METADATA & ANALYSIS") }
+        item { IssueRow("Missing artwork", report.missingArtwork, Icons.Default.ImageNotSupported, Color.LightGray, report.issueTracks["Missing artwork"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Missing lyrics", report.missingLyrics, Icons.Default.Lyrics, Color.LightGray, report.issueTracks["Missing lyrics"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Unknown artists", report.unknownArtists, Icons.Default.HelpOutline, Color.LightGray, report.issueTracks["Unknown artists"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Audio DNA pending", report.dnaPending, Icons.Default.GraphicEq, Amber, report.issueTracks["Audio DNA pending"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { AudioDnaCard(report, tracks, audioDnaRepository, scope) }
+        item { SectionTitle("STORAGE") }
+        item { StorageCard(report.storage) }
+        if (lastScan > 0) {
+            item {
+                Text("Last scan: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastScan))}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
+    }
+}
+
+private data class Issue(val title: String, val description: String, val tracks: List<Track>)
+
+private data class DoctorReport(
+    val total: Int,
+    val available: Int,
+    val missingAudio: Int,
+    val exactDuplicates: Int,
+    val orphanedFiles: Int,
+    val corruptedAudio: Int,
+    val missingArtwork: Int,
+    val missingLyrics: Int,
+    val unknownArtists: Int,
+    val dnaPending: Int,
+    val dnaAnalyzed: Int,
+    val dnaAnalyzing: Int,
+    val dnaFailed: Int,
+    val dnaOutdated: Int,
+    val dnaPendingTracks: List<Track>,
+    val storage: StorageReport,
+    val issueTracks: Map<String, List<Track>>,
+)
+
+private data class StorageReport(val audio: Long, val artwork: Long, val analysis: Long, val cache: Long) {
+    val total: Long get() = audio + artwork + analysis + cache
+}
+
+private fun buildReport(
+    tracks: List<Track>,
+    profiles: List<dev.noloquideus.nothingplayer.dna.AudioDnaEntity>,
+    tasks: List<AudioDnaAnalysisTaskEntity>,
+    health: StorageHealth,
+): DoctorReport {
+    val missing = tracks.filterNot { it.isAvailable }
+    val corrupt = tracks.filter { it.isAvailable && it.durationMs <= 0L }
+    val missingArtwork = tracks.filter { it.artwork == null }
+    val missingLyrics = tracks.filter { it.lyrics.isBlank() && it.lyricsLrc.isBlank() }
+    val unknown = tracks.filter { it.artist.isBlank() || it.artist.equals("unknown", true) || it.artist.equals("unknown artist", true) }
+    val duplicateUris = tracks.filter { !it.audioHash.isNullOrBlank() }.groupBy { it.audioHash }.values.flatMap { group -> group.drop(1) }
+    val profileByUri = profiles.associateBy { it.trackUri }
+    val validProfiles = tracks.filter { track ->
+        val profile = profileByUri[track.uri]
+        profile != null && profile.sourceHash == AudioDnaRepository.sourceHash(track) && profile.analysisVersion >= AUDIO_DNA_ALGORITHM_VERSION
+    }
+    val running = tasks.filter { it.taskStatus() == AudioDnaTaskStatus.RUNNING }
+    val pending = tasks.filter { it.taskStatus() == AudioDnaTaskStatus.PENDING || it.taskStatus() == AudioDnaTaskStatus.PAUSED || it.taskStatus() == AudioDnaTaskStatus.CANCELLED }
+    val failed = tasks.filter { it.taskStatus() == AudioDnaTaskStatus.FAILED }
+    val outdated = profiles.filter { it.analysisVersion < AUDIO_DNA_ALGORITHM_VERSION }
+    val dnaPendingTracks = tracks.filter { it.uri in (pending + running + failed).map { task -> task.trackUri }.toSet() }
+    val storage = StorageReport(
+        audio = tracks.mapNotNull { it.localFilePath?.takeIf { path -> path.startsWith("/") } }.sumOf { path -> File(path).length() },
+        artwork = tracks.sumOf { it.artwork?.size?.toLong() ?: 0L },
+        analysis = profiles.sumOf { profile -> (profile.waveform.length + profile.waveformMedium.length + profile.waveformFine.length + 256).toLong() },
+        cache = 0L,
+    )
+    val issueTracks = mapOf(
+        "Missing audio" to missing,
+        "Exact duplicates" to duplicateUris,
+        "Corrupted audio" to corrupt,
+        "Missing artwork" to missingArtwork,
+        "Missing lyrics" to missingLyrics,
+        "Unknown artists" to unknown,
+        "Audio DNA pending" to dnaPendingTracks,
+    )
+    return DoctorReport(
+        total = tracks.size, available = tracks.count { it.isAvailable }, missingAudio = missing.size,
+        exactDuplicates = duplicateUris.size, orphanedFiles = health.orphanedManagedFiles.size, corruptedAudio = corrupt.size,
+        missingArtwork = missingArtwork.size, missingLyrics = missingLyrics.size, unknownArtists = unknown.size,
+        dnaPending = pending.size, dnaAnalyzed = validProfiles.size, dnaAnalyzing = running.size, dnaFailed = failed.size,
+        dnaOutdated = outdated.size, dnaPendingTracks = dnaPendingTracks, storage = storage, issueTracks = issueTracks,
+    )
+}
+
+@Composable
+private fun DoctorSummary(report: DoctorReport, scanning: Boolean, onRun: () -> Unit) {
+    Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoverageRing(report.available, report.total)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text("Library available", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("${report.available} of ${report.total} tracks ready to play", color = Muted, fontSize = 12.sp)
+                    Text(if (scanning) "Scanning…" else "Last scan: ready", color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
+            Button(onClick = onRun, enabled = !scanning, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) {
+                Icon(if (scanning) Icons.Default.Sync else Icons.Default.Analytics, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (scanning) "Scanning…" else "Run diagnostics")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoverageRing(available: Int, total: Int) {
+    val percentage = if (total == 0) 100 else (available * 100f / total).roundToInt()
+    Surface(color = Color.Transparent, shape = RoundedCornerShape(50.dp), modifier = Modifier.size(96.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("$percentage%", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("COVERAGE", color = Muted, fontSize = 7.sp)
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+
+@Composable
+private fun IssueRow(title: String, count: Int, icon: ImageVector, tint: Color, tracks: List<Track>, selectedIssue: (Issue) -> Unit) {
+    Surface(
+        color = Card, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { selectedIssue(Issue(title, "Tracks matching this diagnostic", tracks)) },
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, title, tint = tint, modifier = Modifier.size(19.dp))
+            Text(title, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp).weight(1f))
+            Text(count.toString(), color = if (count > 0) tint else Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("›", color = Muted, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun AudioDnaCard(report: DoctorReport, tracks: List<Track>, repository: AudioDnaRepository, scope: kotlinx.coroutines.CoroutineScope) {
+    Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Audio DNA status", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.GraphicEq, "Audio DNA", tint = NothingRed)
+            }
+            val total = report.available.coerceAtLeast(1)
+            val progress = (report.dnaAnalyzed.toFloat() / total).coerceIn(0f, 1f)
+            Text("${report.dnaAnalyzed} / ${report.available}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Tracks analyzed · ${(progress * 100).roundToInt()}%", color = Muted, fontSize = 11.sp)
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
+            DnaCountRow("Completed", report.dnaAnalyzed, Green)
+            DnaCountRow("Analyzing", report.dnaAnalyzing, NothingRed)
+            DnaCountRow("Pending", report.dnaPending, Muted)
+            DnaCountRow("Outdated profiles", report.dnaOutdated, Amber)
+            DnaCountRow("Failed", report.dnaFailed, NothingRed)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { scope.launch { repository.pauseAutomaticAnalysis() } }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = CardSoft)) {
+                    Icon(Icons.Default.PauseCircle, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("Pause", fontSize = 11.sp)
+                }
+                Button(onClick = { scope.launch { repository.retryFailed(tracks) } }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) {
+                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("Retry failed", fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DnaCountRow(label: String, value: Int, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("•", color = color, fontSize = 18.sp)
+        Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp).weight(1f))
+        Text(value.toString(), color = color, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun StorageCard(storage: StorageReport) {
+    Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(formatBytes(storage.total), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
+            StorageRow("Audio", storage.audio, NothingRed)
+            StorageRow("Artwork", storage.artwork, Color.LightGray)
+            StorageRow("Analysis & lyrics", storage.analysis, Amber)
+            StorageRow("Cache", storage.cache, Color(0xFFD8BFC9))
+        }
+    }
+}
+
+@Composable
+private fun StorageRow(label: String, bytes: Long, color: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("●", color = color, fontSize = 10.sp)
+        Text(label, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp).weight(1f))
+        Text(formatBytes(bytes), color = Color.White, fontSize = 11.sp)
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = arrayOf("KB", "MB", "GB")
+    var value = bytes.toDouble()
+    var index = -1
+    while (value >= 1024 && index < units.lastIndex) { value /= 1024; index++ }
+    return String.format(java.util.Locale.US, "%.2f %s", value, units[index])
+}

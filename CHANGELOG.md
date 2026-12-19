@@ -4,6 +4,19 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.30] - 2026-12-19
+
+### Added
+
+- Added Smart Search with metadata, Audio DNA and similar-track modes.
+- Added target-sound DNA controls, BPM/key filters, ranked matches, pagination and playlist saving.
+- Added Hub entries and screens for Backup & Recovery and Library Doctor.
+
+### Changed
+
+- Standardized Back navigation placement and icon treatment across screens.
+- Removed the unused More button from the My Tracks toolbar.
+
 ## [0.10.28] - 2026-12-19
 
 ### Added

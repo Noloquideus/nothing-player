@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
                     playback = app.playback,
                     progressBarSettings = app.progressBarSettings,
                     recognitionRepository = app.recognitionRepository,
+                    audioDnaRepository = app.audioDnaRepository,
                 )
             }
         }

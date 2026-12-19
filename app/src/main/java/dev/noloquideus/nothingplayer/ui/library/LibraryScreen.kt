@@ -232,7 +232,6 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     Icon(filterIcon(libraryFilter), "Filter: ${libraryFilter.title}", tint = if (filterMenuOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp).rotate(if (filterMenuOpen) 180f else 0f))
                 }
-                IconButton(onClick = { }) { Icon(Icons.Default.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = { queueMenuOpen = true }) { Icon(Icons.Default.SyncAlt, "Build queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = viewModel::openCreateSong) {
                     Icon(Icons.Default.Add, "Add track", tint = MaterialTheme.colorScheme.onSurfaceVariant)

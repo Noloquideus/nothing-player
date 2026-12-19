@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,15 +58,18 @@ fun HubScreen(
     onOpenLibrary: () -> Unit,
     onOpenWrapped: () -> Unit,
     onOpenQueueBuilder: () -> Unit,
+    onOpenDoctor: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenSmartSearch: () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 180.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 180.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("‹  BACK", color = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
                 Text("HUB", color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
@@ -77,14 +82,14 @@ fun HubScreen(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HubTile("BACKUP & RECOVERY", "Protect the local library", Icons.Default.Backup, Modifier.weight(1f), onOpenSettings)
+                HubTile("BACKUP & RECOVERY", "Protect the local library", Icons.Default.Backup, Modifier.weight(1f), onOpenBackup)
                 HubTile("ONLINE LISTENING", "Remote sources", Icons.Default.Language, Modifier.weight(1f), onOpenRemote)
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HubTile("LIBRARY DOCTOR", "Check library health", Icons.Default.Build, Modifier.weight(1f), onOpenLibrary)
-                HubTile("SMART SEARCH", "Search the whole library", Icons.Default.Search, Modifier.weight(1f), onOpenLibrary)
+                HubTile("LIBRARY DOCTOR", "Check library health", Icons.Default.Build, Modifier.weight(1f), onOpenDoctor)
+                HubTile("SMART SEARCH", "Search the whole library", Icons.Default.Search, Modifier.weight(1f), onOpenSmartSearch)
             }
         }
     }
