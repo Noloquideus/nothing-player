@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 enum class AudioDnaTaskStatus {
     PENDING,
     RUNNING,
+    PAUSED,
     COMPLETED,
     FAILED,
     CANCELLED,
@@ -54,6 +55,12 @@ interface AudioDnaAnalysisTaskDao {
     @Query("UPDATE audio_dna_tasks SET status = :status, progress = :progress, attempts = :attempts, updatedAt = :updatedAt, error = :error WHERE trackUri = :trackUri AND sourceHash = :sourceHash AND mode = :mode")
     suspend fun updateState(trackUri: String, sourceHash: String, mode: String, status: String, progress: Int, attempts: Int, updatedAt: Long, error: String? = null)
 
+    @Query("UPDATE audio_dna_tasks SET status = 'RUNNING', progress = :progress, attempts = :attempts, updatedAt = :updatedAt, error = NULL WHERE trackUri = :trackUri AND sourceHash = :sourceHash AND mode = :mode AND status IN ('PENDING', 'RUNNING')")
+    suspend fun claimRunning(trackUri: String, sourceHash: String, mode: String, progress: Int, attempts: Int, updatedAt: Long): Int
+
+    @Query("UPDATE audio_dna_tasks SET progress = :progress, updatedAt = :updatedAt WHERE trackUri = :trackUri AND sourceHash = :sourceHash AND mode = :mode AND status = 'RUNNING'")
+    suspend fun updateProgress(trackUri: String, sourceHash: String, mode: String, progress: Int, updatedAt: Long): Int
+
     @Query("UPDATE audio_dna_tasks SET status = 'PENDING', progress = 0, updatedAt = :updatedAt, error = 'Recovered after process stop' WHERE status = 'RUNNING' AND updatedAt < :staleBefore")
     suspend fun recoverStaleRunning(staleBefore: Long, updatedAt: Long): Int
 
@@ -62,6 +69,12 @@ interface AudioDnaAnalysisTaskDao {
 
     @Query("UPDATE audio_dna_tasks SET status = 'CANCELLED', updatedAt = :updatedAt, error = :error WHERE status IN ('PENDING', 'RUNNING')")
     suspend fun cancelPending(updatedAt: Long, error: String = "Cancelled by user")
+
+    @Query("UPDATE audio_dna_tasks SET status = 'PAUSED', updatedAt = :updatedAt, error = :error WHERE status IN ('PENDING', 'RUNNING')")
+    suspend fun pauseActive(updatedAt: Long, error: String = "Paused by user")
+
+    @Query("UPDATE audio_dna_tasks SET status = 'PENDING', progress = 0, updatedAt = :updatedAt, error = NULL WHERE status = 'PAUSED'")
+    suspend fun resumePaused(updatedAt: Long)
 
     @Query("DELETE FROM audio_dna_tasks WHERE trackUri = :trackUri")
     suspend fun deleteForTrack(trackUri: String)

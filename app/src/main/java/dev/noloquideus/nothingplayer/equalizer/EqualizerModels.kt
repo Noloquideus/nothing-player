@@ -4,11 +4,41 @@ enum class EqualizerPreset { FLAT, BASS, VOCAL, ROCK, ELECTRONIC, NOTHING_EARBUD
 
 enum class ParametricFilterType { BELL, LOW_SHELF, HIGH_SHELF, LOW_PASS, HIGH_PASS, NOTCH }
 
+/**
+ * The selected EQ implementation.
+ *
+ * The two legacy booleans remain in [EqualizerSettings] on purpose: they are
+ * part of the existing DataStore and per-track model contract. This enum is a
+ * type-safe view over the currently supported engines and can be introduced
+ * without invalidating old settings or serialized track profiles.
+ */
+enum class AudioEngineType(
+    val storageKey: String,
+    val implemented: Boolean,
+    val displayName: String,
+) {
+    NOTHING_DSP("nothing_dsp", true, "Nothing DSP"),
+    ANDROID_AUDIO_FX("android_audio_fx", true, "Android AudioFX"),
+    FFMPEG_AUDIO_ENGINE("ffmpeg_audio_engine", true, "FFmpeg Audio Engine"),
+    FIR_CONVOLUTION_ENGINE("fir_convolution_engine", true, "FIR / Convolution Engine"),
+    FAUST_DSP_ENGINE("faust_dsp_engine", true, "FAUST DSP Engine"),
+    ;
+
+    companion object {
+        fun fromStorageKey(value: String?): AudioEngineType? =
+            entries.firstOrNull { it.storageKey == value }
+
+        fun fromLegacy(androidAudioFx: Boolean, @Suppress("UNUSED_PARAMETER") parametric: Boolean = false): AudioEngineType =
+            if (androidAudioFx) ANDROID_AUDIO_FX else NOTHING_DSP
+    }
+}
+
 data class EqualizerSettings(
     val enabled: Boolean = false,
     /** Selects the platform AudioFX effect instead of the in-process DSP. */
     val androidAudioFx: Boolean = false,
-    val parametric: Boolean = false,
+    /** Nothing DSP owns the full effect chain; keep it enabled by default. */
+    val parametric: Boolean = true,
     val preset: EqualizerPreset = EqualizerPreset.FLAT,
     val gains: List<Float> = List(10) { 0f },
     val frequenciesHz: List<Float> = DEFAULT_FREQUENCIES_HZ,
@@ -25,7 +55,22 @@ data class EqualizerSettings(
     val compressorRatio: Float = 2f,
     val stereoWidth: Float = 1f,
     val limiterEnabled: Boolean = true,
-)
+    val selectedEngine: AudioEngineType = AudioEngineType.NOTHING_DSP,
+) {
+    /** Typed engine view. Legacy flags remain the source of truth for compatibility. */
+    val engine: AudioEngineType
+        get() = selectedEngine
+
+    /** Returns a copy using the legacy representation understood by old code. */
+    fun withEngine(value: AudioEngineType): EqualizerSettings = when (value) {
+        AudioEngineType.NOTHING_DSP -> copy(androidAudioFx = false, parametric = true, selectedEngine = value)
+        AudioEngineType.ANDROID_AUDIO_FX -> copy(androidAudioFx = true, parametric = false, selectedEngine = value)
+        AudioEngineType.FFMPEG_AUDIO_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
+        AudioEngineType.FIR_CONVOLUTION_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
+        AudioEngineType.FAUST_DSP_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
+        else -> this
+    }
+}
 
 val DEFAULT_FREQUENCIES_HZ = listOf(31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f)
 

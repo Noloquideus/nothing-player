@@ -486,7 +486,7 @@ class TrackRepository(
             eqEnabled = eq?.enabled,
             eqParametric = eq?.parametric,
             eqPreset = eq?.preset?.name,
-            eqGains = eq?.gains?.take(10)?.joinToString(",") { it.coerceIn(-1f, 1f).toString() },
+            eqGains = eq?.let(dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsCodec::encode),
             crossfadeEnabled = settings.crossfadeEnabled,
             crossfadeDurationMs = settings.crossfadeDurationMs?.coerceIn(1_000L, 12_000L),
             progressSegmentStyle = settings.progressSegmentStyle,

@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.model
 
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsCodec
 
 data class TrackPersonalSettings(
     val glyphMode: String? = null,
@@ -15,12 +16,11 @@ data class TrackPersonalSettings(
 )
 
 fun Track.personalSettings(): TrackPersonalSettings {
-    val equalizer = if (eqEnabled == null) null else EqualizerSettings(
+    val equalizer = if (eqEnabled == null) null else EqualizerSettingsCodec.decode(eqGains).copy(
         enabled = eqEnabled,
-        parametric = eqParametric ?: false,
-        preset = eqPreset?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() } ?: EqualizerPreset.CUSTOM,
-        gains = eqGains?.split(',')?.mapNotNull { it.toFloatOrNull()?.coerceIn(-1f, 1f) }
-            ?.takeIf { it.size == 10 } ?: List(10) { 0f },
+        parametric = eqParametric ?: EqualizerSettingsCodec.decode(eqGains).parametric,
+        preset = eqPreset?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() }
+            ?: EqualizerSettingsCodec.decode(eqGains).preset,
     )
     return TrackPersonalSettings(
         glyphMode = glyphMode,

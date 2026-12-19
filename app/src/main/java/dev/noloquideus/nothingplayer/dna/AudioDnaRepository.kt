@@ -17,9 +17,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -28,6 +30,8 @@ class AudioDnaRepository(context: Context) {
     private val database = AppDatabase.get(appContext)
     private val manager = WorkManager.getInstance(appContext)
     private val taskDao = database.audioDnaAnalysisTaskDao()
+    private val schedulingMutex = Mutex()
+    private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     fun observe(uri: String): Flow<AudioDnaEntity?> = database.audioDnaDao().observe(uri)
     val allProfiles: Flow<List<AudioDnaEntity>> = database.audioDnaDao().observeAll()
@@ -35,24 +39,33 @@ class AudioDnaRepository(context: Context) {
 
     fun work(uri: String): Flow<WorkInfo?> = manager.getWorkInfosForUniqueWorkFlow(workName(uri)).map { it.lastOrNull() }
 
-    suspend fun analyze(track: Track, force: Boolean = false) {
-        if (!track.isAvailable) return
+    suspend fun analyze(
+        track: Track,
+        force: Boolean = false,
+        priority: Int = 0,
+        automatic: Boolean = true,
+    ): Boolean {
+        if (!track.isAvailable) return false
         val hash = sourceHash(track)
         val now = System.currentTimeMillis()
         val currentProfileHash = database.audioDnaDao().get(track.uri)?.sourceHash
         val existing = taskDao.get(track.uri, hash, AudioDnaAnalysisTaskEntity.DEFAULT_MODE)
-        if (AudioDnaBatchPolicy.shouldSkip(force, currentProfileHash, hash, existing)) {
-            if (existing == null) taskDao.upsert(AudioDnaAnalysisTaskEntity(track.uri, hash, createdAt = now, updatedAt = now, status = AudioDnaTaskStatus.COMPLETED.name, progress = 100))
-            return
+        val workIsActive = existing?.taskStatus() in setOf(AudioDnaTaskStatus.PENDING, AudioDnaTaskStatus.RUNNING) && hasActiveWork(track.uri)
+        if (AudioDnaBatchPolicy.shouldSkip(force, currentProfileHash, hash, existing, automatic, workIsActive)) {
+            if (existing == null && currentProfileHash == hash) {
+                taskDao.upsert(AudioDnaAnalysisTaskEntity(track.uri, hash, createdAt = now, updatedAt = now, status = AudioDnaTaskStatus.COMPLETED.name, progress = 100))
+            }
+            return false
         }
         taskDao.upsert(existing?.copy(status = AudioDnaTaskStatus.PENDING.name, progress = 0, attempts = 0, updatedAt = now, error = null)
-            ?: AudioDnaAnalysisTaskEntity(track.uri, hash, createdAt = now, updatedAt = now))
+            ?: AudioDnaAnalysisTaskEntity(track.uri, hash, createdAt = now, updatedAt = now, priority = priority))
         val request = OneTimeWorkRequestBuilder<AudioDnaWorker>()
             .setInputData(workDataOf(AudioDnaWorker.KEY_URI to track.uri, AudioDnaWorker.KEY_HASH to hash, AudioDnaWorker.KEY_MODE to AudioDnaAnalysisTaskEntity.DEFAULT_MODE))
             .addTag(WORK_TAG)
             .build()
         val policy = if (AudioDnaBatchPolicy.shouldReplaceWork(force, currentProfileHash, hash, existing)) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
         manager.enqueueUniqueWork(workName(track.uri), policy, request)
+        return true
     }
 
     /**
@@ -60,14 +73,76 @@ class AudioDnaRepository(context: Context) {
      * while paging prevents a large library from monopolising the caller coroutine
      * and gives newly imported tracks a chance to enter the queue promptly.
      */
-    suspend fun analyzeBatch(tracks: Iterable<Track>, force: Boolean = false, pageSize: Int = DEFAULT_PAGE_SIZE) {
-        recoverStaleTasks()
-        tracks.filter(Track::isAvailable).chunked(pageSize.coerceAtLeast(1)).forEach { page ->
-            currentCoroutineContext().ensureActive()
-            page.forEach { analyze(it, force) }
-            yield()
+    suspend fun analyzeBatch(tracks: Iterable<Track>, force: Boolean = false, pageSize: Int = DEFAULT_PAGE_SIZE): Int {
+        return scheduleAutomatic(
+            tracks = tracks,
+            force = force,
+            maxNew = pageSize.coerceAtLeast(1),
+            automatic = !force,
+        )
+    }
+
+    /**
+     * Adds only the currently available WorkManager slots. The next tracks are
+     * scheduled when [analysisTasks] emits a terminal state, so a large library
+     * never becomes a durable WorkManager queue.
+     */
+    suspend fun scheduleAutomatic(
+        tracks: Iterable<Track>,
+        force: Boolean = false,
+        maxNew: Int = MAX_ACTIVE_WORK,
+        automatic: Boolean = true,
+    ): Int {
+        if (automatic && automaticAnalysisPaused()) return 0
+        return withContext(Dispatchers.IO) {
+            schedulingMutex.withLock {
+                recoverStaleTasks()
+                var active = activeWorkCount()
+                // A Worker writes COMPLETED before WorkManager publishes SUCCEEDED.
+                // Give that state transition a short non-blocking window so the
+                // Room event that triggered this call can immediately fill the slot.
+                repeat(WORK_STATE_SETTLE_RETRIES) {
+                    if (active < MAX_ACTIVE_WORK) return@repeat
+                    delay(WORK_STATE_SETTLE_DELAY_MS)
+                    active = activeWorkCount()
+                }
+                var slots = (MAX_ACTIVE_WORK - active).coerceAtMost(maxNew.coerceAtLeast(0))
+                if (slots == 0) return@withLock 0
+                var scheduled = 0
+                val candidates = tracks.asSequence()
+                    .filter { it.isAvailable }
+                    .sortedWith(compareByDescending<Track> { it.playCount }.thenBy { it.lastPlayedAt ?: Long.MAX_VALUE })
+                    .toList()
+                for ((index, track) in candidates.withIndex()) {
+                    if (slots == 0) break
+                    if (analyze(track, force, priority = candidates.size - index, automatic = automatic)) {
+                        scheduled++
+                        slots--
+                    }
+                }
+                scheduled
+            }
         }
     }
+
+    suspend fun pauseAutomaticAnalysis() {
+        preferences.edit().putBoolean(KEY_AUTOMATIC_PAUSED, true).apply()
+        manager.cancelAllWorkByTag(WORK_TAG)
+        taskDao.pauseActive(System.currentTimeMillis())
+    }
+
+    suspend fun resumeAutomaticAnalysis(tracks: Iterable<Track> = emptyList()) {
+        preferences.edit().putBoolean(KEY_AUTOMATIC_PAUSED, false).apply()
+        taskDao.resumePaused(System.currentTimeMillis())
+        if (tracks.any()) scheduleAutomatic(tracks)
+    }
+
+    fun automaticAnalysisPaused(): Boolean = preferences.getBoolean(KEY_AUTOMATIC_PAUSED, false)
+
+    private fun activeWorkCount(): Int = manager.getWorkInfosByTag(WORK_TAG).get().count { it.state.isDnaActive() }
+
+    private fun hasActiveWork(uri: String): Boolean =
+        manager.getWorkInfosForUniqueWork(workName(uri)).get().any { it.state.isDnaActive() }
 
     suspend fun recoverStaleTasks() {
         taskDao.recoverStaleRunning(System.currentTimeMillis() - STALE_TASK_TIMEOUT_MS, System.currentTimeMillis())
@@ -94,6 +169,11 @@ class AudioDnaRepository(context: Context) {
         const val WORK_TAG = "audio-dna-analysis"
         const val STALE_TASK_TIMEOUT_MS = 15 * 60 * 1000L
         const val DEFAULT_PAGE_SIZE = 8
+        const val MAX_ACTIVE_WORK = 4
+        const val WORK_STATE_SETTLE_DELAY_MS = 250L
+        const val WORK_STATE_SETTLE_RETRIES = 4
+        private const val PREFERENCES = "audio-dna-analysis"
+        private const val KEY_AUTOMATIC_PAUSED = "automatic-paused"
 
         fun similar(seed: AudioDnaEntity, tracks: List<Track>, profiles: List<AudioDnaEntity>): List<Track> {
             val byUri = profiles.associateBy { it.trackUri }
@@ -157,6 +237,9 @@ class AudioDnaRepository(context: Context) {
     }
 }
 
+private fun WorkInfo.State.isDnaActive(): Boolean = this == WorkInfo.State.ENQUEUED ||
+    this == WorkInfo.State.RUNNING || this == WorkInfo.State.BLOCKED
+
 class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val uri = inputData.getString(KEY_URI) ?: return@withContext Result.failure()
@@ -165,9 +248,13 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val database = AppDatabase.get(applicationContext)
         val tasks = database.audioDnaAnalysisTaskDao()
         val existingTask = tasks.get(uri, expectedHash, mode)
-        if (existingTask?.taskStatus() == AudioDnaTaskStatus.CANCELLED) return@withContext Result.failure()
+        if (existingTask?.taskStatus() == AudioDnaTaskStatus.CANCELLED || existingTask?.taskStatus() == AudioDnaTaskStatus.PAUSED) {
+            return@withContext Result.failure()
+        }
         val now = System.currentTimeMillis()
-        tasks.updateState(uri, expectedHash, mode, AudioDnaTaskStatus.RUNNING.name, 5, runAttemptCount, now)
+        if (tasks.claimRunning(uri, expectedHash, mode, 5, runAttemptCount, now) == 0) {
+            return@withContext Result.failure()
+        }
         val track = database.trackDao().getByUri(uri) ?: run {
             tasks.updateState(uri, expectedHash, mode, AudioDnaTaskStatus.FAILED.name, 0, runAttemptCount, System.currentTimeMillis(), "Track was removed")
             return@withContext Result.failure()
@@ -177,7 +264,19 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
             return@withContext Result.failure()
         }
         val audioUri = audioLocationUri(uri, track.localFilePath)
-        runCatching { AudioDnaAnalyzer(applicationContext).analyze(audioUri, uri, expectedHash) }
+        var lastProgress = 5
+        runCatching {
+            AudioDnaAnalyzer(applicationContext).analyze(audioUri, uri, expectedHash) { progress ->
+                currentCoroutineContext().ensureActive()
+                val value = progress.coerceIn(5, 99)
+                if (value > lastProgress) {
+                    val updated = tasks.updateProgress(uri, expectedHash, mode, value, System.currentTimeMillis())
+                    if (updated == 0) throw CancellationException("Audio DNA task was paused or cancelled")
+                    lastProgress = value
+                    setProgress(workDataOf(KEY_PROGRESS to value))
+                }
+            }
+        }
             .fold(
                 onSuccess = { profile ->
                     val latest = database.trackDao().getByUri(uri)
@@ -194,7 +293,9 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     if (it is CancellationException) {
                         withContext(NonCancellable) {
                             val state = tasks.get(uri, expectedHash, mode)?.taskStatus()
-                            if (state != AudioDnaTaskStatus.CANCELLED) tasks.updateState(uri, expectedHash, mode, AudioDnaTaskStatus.PENDING.name, 0, runAttemptCount, System.currentTimeMillis(), "Interrupted; pending retry")
+                            if (state != AudioDnaTaskStatus.CANCELLED && state != AudioDnaTaskStatus.PAUSED) {
+                                tasks.updateState(uri, expectedHash, mode, AudioDnaTaskStatus.PENDING.name, 0, runAttemptCount, System.currentTimeMillis(), "Interrupted; pending retry")
+                            }
                         }
                         throw it
                     }
@@ -212,6 +313,7 @@ class AudioDnaWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val KEY_HASH = "hash"
         const val KEY_MODE = "mode"
         const val KEY_ERROR = "error"
+        const val KEY_PROGRESS = "progress"
         const val MAX_RETRIES = 3
     }
 }

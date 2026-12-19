@@ -81,6 +81,7 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = true
+        jniLibs.pickFirsts += "**/libc++_shared.so"
     }
 
     sourceSets["androidTest"].assets.srcDir("schemas")
@@ -146,6 +147,9 @@ dependencies {
     implementation(libs.webkit)
     implementation(libs.work.runtime.ktx)
     implementation(libs.whisper.android)
+    // Native FFmpeg libraries are used by the isolated PCM resampler adapter,
+    // not through the command-oriented yt-dlp wrapper.
+    implementation(libs.ffmpegkit.full.gpl)
 
     // GPLv3 yt-dlp wrapper with bundled Python runtime; FFmpeg is required for MP3 extraction.
     implementation(libs.ytdlp.library)

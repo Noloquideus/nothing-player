@@ -55,3 +55,20 @@ target_compile_features(nothing_loudness PRIVATE cxx_std_17)
 target_compile_options(nothing_loudness PRIVATE -Wall -Wextra -Werror)
 target_include_directories(nothing_loudness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/libebur128")
 target_link_libraries(nothing_loudness PRIVATE ebur128 log m)
+
+# The Kotlin FFmpeg adapter resolves libswresample at runtime. Keeping this JNI
+# bridge independent from FFmpeg headers makes the adapter fail closed when a
+# device/package does not provide the native FFmpeg libraries.
+add_library(nothing_ffmpeg SHARED FfmpegAudioEngineJni.cpp)
+target_compile_features(nothing_ffmpeg PRIVATE cxx_std_17)
+target_compile_options(nothing_ffmpeg PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(nothing_ffmpeg PRIVATE log)
+
+# FAUST-generated realtime DSP. NothingFaustDsp.h is generated from
+# faust/NothingFaust.dsp with the official Faust compiler and kept as a
+# reproducible source artifact for the Android build.
+add_library(nothing_faust_dsp SHARED FaustDspJni.cpp)
+target_include_directories(nothing_faust_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(nothing_faust_dsp PRIVATE cxx_std_17)
+target_compile_options(nothing_faust_dsp PRIVATE -O3 -Wall -Wextra)
+target_link_libraries(nothing_faust_dsp PRIVATE log m)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +50,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.rotate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.AndroidAudioFxController
+import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
+import dev.noloquideus.nothingplayer.equalizer.FrequencyResponseCalculator
 import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -85,15 +90,9 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     }
                 }
                 Text("ENGINE", color = Color.Gray, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                val engines = listOf(
-                    "Nothing DSP" to true,
-                    "Android AudioFX" to true,
-                    "FFmpeg Audio Engine" to false,
-                    "JUCE DSP Engine" to false,
-                    "FIR / Convolution Engine" to false,
-                )
+                val engines = AudioEngineType.entries
                 var engineMenu by remember { mutableStateOf(false) }
-                val currentEngine = if (settings.androidAudioFx) "Android AudioFX" else "Nothing DSP"
+                val currentEngine = settings.engine.displayName
                 Box {
                     Surface(
                         onClick = { engineMenu = true },
@@ -114,18 +113,18 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                         }
                     }
                     DropdownMenu(expanded = engineMenu, onDismissRequest = { engineMenu = false }) {
-                        engines.forEach { (label, implemented) ->
+                        engines.forEach { engine ->
                             DropdownMenuItem(
-                                enabled = implemented,
+                                enabled = engine.implemented,
                                 text = {
                                     Column {
-                                        Text(label, fontWeight = FontWeight.Bold)
-                                        if (!implemented) Text("SOON", color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                                        Text(engine.displayName, fontWeight = FontWeight.Bold)
+                                        if (!engine.implemented) Text("SOON", color = NothingRed, style = MaterialTheme.typography.labelSmall)
                                     }
                                 },
                                 onClick = {
-                                    if (implemented) {
-                                        viewModel.setEngine(label == "Android AudioFX")
+                                    if (engine.implemented) {
+                                        viewModel.setEngine(engine)
                                         engineMenu = false
                                     }
                                 },
@@ -155,7 +154,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                             }
                         }
                     }
-                } else if (settings.androidAudioFx) {
+                } else if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
                     Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                         Text("Android AudioFX uses the phone's system equalizer for this playback session. Band gains follow the selected preset and custom curve.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -183,27 +182,35 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     }
                 }
                 if (!effectsTab) {
-                    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(20.dp)) {
-                        ParametricEqGraph(settings, selectedBand, { selectedBand = it }) { index, frequency, gain ->
-                            viewModel.setFrequency(index, frequency)
-                            viewModel.setGain(index, (gain / 12f).coerceIn(-1f, 1f))
+                    if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+                        AndroidAudioFxPanel(settings, viewModel)
+                    } else {
+                        Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(20.dp)) {
+                            ParametricEqGraph(settings, selectedBand, { selectedBand = it }) { index, frequency, gain ->
+                                viewModel.setFrequency(index, frequency)
+                                viewModel.setGain(index, (gain / 12f).coerceIn(-1f, 1f))
+                            }
                         }
-                    }
-                    ParametricBandControls(settings, selectedBand, viewModel)
-                }
-                if (!effectsTab) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    settings.gains.forEachIndexed { index, gain ->
-                        VerticalBand(
-                            value = gain,
-                            label = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k").getOrElse(index) { "$index" },
-                            onChange = { viewModel.setGain(index, it) },
-                            modifier = Modifier.weight(1f),
-                        )
+                        ParametricBandControls(settings, selectedBand, viewModel)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            settings.gains.forEachIndexed { index, gain ->
+                                VerticalBand(
+                                    value = gain,
+                                    label = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k").getOrElse(index) { "$index" },
+                                    onChange = { viewModel.setGain(index, it) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                     }
                 }
                 if (!effectsTab) {
-                    AudioFxSlider("Preamp", "${settings.preampDb.toInt()} dB", settings.preampDb, -12f..6f, viewModel::setPreamp)
-                    Surface(onClick = { viewModel.setPreset(EqualizerPreset.FLAT) }, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(22.dp)) {
+                    if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+                        Text("Preamp and parametric filter shapes are not exposed by this device's Android AudioFX.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        AudioFxSlider("Preamp", "${settings.preampDb.toInt()} dB", settings.preampDb, -12f..6f, viewModel::setPreamp)
+                    }
+                    Surface(onClick = viewModel::reset, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(22.dp)) {
                         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Refresh, null, tint = Color.White)
                             Text("RESET EQ", Modifier.padding(start = 8.dp), color = Color.White, fontWeight = FontWeight.Bold)
@@ -216,15 +223,87 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
+private fun AndroidAudioFxPanel(settings: EqualizerSettings, viewModel: EqualizerViewModel) {
+    val capabilities = remember { AndroidAudioFxController.queryCapabilities() }
+    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("ANDROID AUDIOFX", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (capabilities.supported) "${capabilities.centerFrequenciesHz.size} device bands · fixed system equalizer" else "Device equalizer is unavailable",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(
+                    when {
+                        !capabilities.supported -> "UNSUPPORTED"
+                        capabilities.hasControl -> "ACTIVE"
+                        else -> "WAITING FOR SESSION"
+                    },
+                    color = if (capabilities.hasControl) Color(0xFF35C978) else Color.Gray,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (capabilities.supported && capabilities.maxLevelDb > capabilities.minLevelDb) {
+                val scrollState = rememberScrollState()
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(scrollState),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    capabilities.centerFrequenciesHz.forEach { frequencyHz ->
+                        val gainDb = FrequencyResponseCalculator.responseDb(settings.copy(preampDb = 0f), frequencyHz.toFloat())
+                            .coerceIn(capabilities.minLevelDb, capabilities.maxLevelDb)
+                        val nearest = settings.frequenciesHz.indices.minByOrNull { index ->
+                            abs(log10(settings.frequenciesHz[index].coerceAtLeast(20f)) - log10(frequencyHz.toFloat()))
+                        }
+                        Column(Modifier.width(62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.width(62.dp).height(160.dp), contentAlignment = Alignment.Center) {
+                                Slider(
+                                    value = gainDb,
+                                    onValueChange = { value -> nearest?.let { viewModel.setGain(it, (value / 12f).coerceIn(-1f, 1f)) } },
+                                    valueRange = capabilities.minLevelDb..capabilities.maxLevelDb,
+                                    modifier = Modifier.width(150.dp).rotate(-90f),
+                                )
+                            }
+                            Text(formatFrequency(frequencyHz), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                Text(
+                    "${capabilities.minLevelDb.toInt()}…+${capabilities.maxLevelDb.toInt()} dB · filter shapes, Q and preamp are not exposed by Android AudioFX",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                Text("This device does not expose a controllable system equalizer for the current output.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private fun formatFrequency(frequencyHz: Int): String = when {
+    frequencyHz >= 1_000 -> "${frequencyHz / 1_000}${if (frequencyHz % 1_000 == 0) "k" else ".${frequencyHz % 1_000 / 100}k"}"
+    else -> frequencyHz.toString()
+}
+
+@Composable
 private fun ParametricEqGraph(
     settings: EqualizerSettings,
     selectedBand: Int,
     onSelect: (Int) -> Unit,
     onBandChange: (Int, Float, Float) -> Unit,
 ) {
+    val minDb = -12f
+    val maxDb = 18f
+    val minFrequency = 20f
+    val maxFrequency = 20_000f
     Canvas(
         Modifier.fillMaxWidth().height(220.dp).padding(18.dp)
-            .pointerInput(settings.frequenciesHz, settings.gains) {
+            .pointerInput(settings) {
                 fun frequencyAt(x: Float): Float {
                     val ratio = (x / size.width.toFloat()).coerceIn(0f, 1f)
                     return (20f * 10f.pow(ratio * 3f)).coerceIn(20f, 20_000f)
@@ -234,7 +313,7 @@ private fun ParametricEqGraph(
                 } ?: 0
                 detectTapGestures { point -> onSelect(nearest(point.x)) }
             }
-            .pointerInput(settings.frequenciesHz, settings.gains) {
+            .pointerInput(settings) {
                 var active = selectedBand
                 detectDragGestures(
                     onDragStart = { point -> active = nearestBand(settings, point.x, size.width.toFloat()); onSelect(active) },
@@ -242,12 +321,11 @@ private fun ParametricEqGraph(
                 ) { change, _ ->
                     change.consume()
                     val frequency = (20f * 10f.pow((change.position.x / size.width.toFloat()).coerceIn(0f, 1f) * 3f)).coerceIn(20f, 20_000f)
-                    val gain = (6f - change.position.y / size.height.toFloat() * 12f).coerceIn(-12f, 6f)
+                    val gain = (maxDb - change.position.y / size.height.toFloat() * (maxDb - minDb)).coerceIn(-12f, 12f)
                     onBandChange(active, frequency, gain)
                 }
             },
     ) {
-        val minDb = -12f; val maxDb = 6f; val minFrequency = 20f; val maxFrequency = 20_000f
         fun xFor(frequency: Float): Float = (log10(frequency.coerceIn(minFrequency, maxFrequency) / minFrequency) / 3f) * size.width
         fun yFor(gain: Float): Float = ((maxDb - gain.coerceIn(minDb, maxDb)) / (maxDb - minDb)) * size.height
         repeat(4) { row ->
@@ -257,15 +335,21 @@ private fun ParametricEqGraph(
         listOf(20f, 100f, 1_000f, 10_000f, 20_000f).forEach { frequency ->
             val x = xFor(frequency); drawLine(Color(0xFF292929), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
         }
-        val path = Path()
-        settings.frequenciesHz.forEachIndexed { index, frequency ->
-            val point = Offset(xFor(frequency), yFor(settings.gains.getOrElse(index) { 0f } * 12f))
-            if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+        val responsePath = Path()
+        repeat(256) { index ->
+            val ratio = index / 255f
+            val frequency = minFrequency * 10f.pow(ratio * 3f)
+            val response = FrequencyResponseCalculator.responseDb(settings, frequency)
+            val point = Offset(xFor(frequency), yFor(response))
+            if (index == 0) responsePath.moveTo(point.x, point.y) else responsePath.lineTo(point.x, point.y)
         }
-        drawPath(path, NothingRed.copy(alpha = .25f), style = Stroke(width = 8.dp.toPx()))
-        drawPath(path, NothingRed, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(responsePath, NothingRed.copy(alpha = .24f), style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(responsePath, NothingRed, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+
+        // Handles show editable band centres; the red curve above is the actual
+        // combined response of every active biquad, not a polyline through them.
         settings.frequenciesHz.forEachIndexed { index, frequency ->
-            val point = Offset(xFor(frequency), yFor(settings.gains.getOrElse(index) { 0f } * 12f))
+            val point = Offset(xFor(frequency), yFor(settings.gains.getOrElse(index) { 0f } * 12f + settings.preampDb))
             val active = settings.bandEnabled.getOrElse(index) { true }
             drawCircle(if (index == selectedBand) Color.White else NothingRed.copy(alpha = if (active) 1f else .3f), if (index == selectedBand) 8.dp.toPx() else 5.dp.toPx(), point)
         }
@@ -291,7 +375,7 @@ private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: In
                 Switch(checked = settings.bandEnabled.getOrElse(index) { true }, onCheckedChange = { viewModel.setBandEnabled(index, it) })
             }
             AudioFxSlider("Frequency", "${frequency.toInt()} Hz", frequency, 20f..20_000f) { viewModel.setFrequency(index, it) }
-            AudioFxSlider("Gain", "${if (gain >= 0) "+" else ""}${"%.1f".format(gain)} dB", gain, -12f..6f) { viewModel.setGain(index, it / 12f) }
+            AudioFxSlider("Gain", "${if (gain >= 0) "+" else ""}${"%.1f".format(gain)} dB", gain, -12f..12f) { viewModel.setGain(index, it / 12f) }
             AudioFxSlider("Q — bandwidth", "${"%.2f".format(q)}", q, .1f..10f) { viewModel.setQ(index, it) }
             Box {
                 Surface(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(18.dp)) {

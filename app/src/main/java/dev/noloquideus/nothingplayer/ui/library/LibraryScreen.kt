@@ -139,6 +139,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
     val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
+    val artistUiState by viewModel.artistUiState.collectAsStateWithLifecycle()
+    val artistCatalog by viewModel.artistCatalog.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -400,13 +402,23 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         ArtistSheet(
             artists = artists,
             tracks = allTracks,
+            uiState = artistUiState,
+            catalog = artistCatalog,
             selectedId = selectedArtistId,
             onSelect = viewModel::selectArtist,
             onCreate = viewModel::createArtist,
+            onQueryChange = viewModel::setArtistQuery,
+            onArtistNameChange = viewModel::setArtistName,
+            onSortChange = viewModel::setArtistSort,
+            onGridChange = viewModel::setArtistGrid,
+            onAddingChange = viewModel::setArtistAdding,
             onDelete = viewModel::deleteArtist,
             onAttachSong = viewModel::attachTrackToArtist,
             onPlayAll = { viewModel.playArtist(it) },
             onShuffle = { viewModel.playArtist(it, shuffle = true) },
+            onPlayTrack = viewModel::play,
+            onPlayNext = viewModel::playNext,
+            onAddToQueue = viewModel::addToQueue,
             onDismiss = viewModel::closeArtists,
         )
     }

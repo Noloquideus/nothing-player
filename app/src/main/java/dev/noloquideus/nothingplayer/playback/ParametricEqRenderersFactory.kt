@@ -9,12 +9,12 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 /** Supplies the shared parametric EQ processor to every audio renderer. */
 class ParametricEqRenderersFactory(
     context: Context,
-    private val processor: AudioProcessor,
+    private vararg val processors: AudioProcessor,
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(processor))
+            .setAudioProcessors(processors)
             .build()
 }

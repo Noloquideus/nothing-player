@@ -34,9 +34,11 @@ import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
+import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import dev.noloquideus.nothingplayer.playback.CrossfadePreset
+import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
@@ -44,9 +46,38 @@ import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerMiniPreview
-import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerStyle
 import dev.noloquideus.nothingplayer.ui.mixer.CrossfadeGraph
+import kotlinx.coroutines.flow.combine
 import kotlin.math.log2
+
+/**
+ * The complete, screen-facing Studio snapshot.
+ *
+ * Studio has several independent repositories (Glyph, EQ and playback). Keeping
+ * their values together prevents each tile from observing a different partial
+ * snapshot during a settings update and gives the screen a single lifecycle-aware
+ * subscription.
+ */
+data class EffectiveStudioState(
+    val glyphSettings: GlyphSettings = GlyphSettings(),
+    val glyphPresets: List<CustomGlyphPreset> = emptyList(),
+    val glyphFrame: GlyphFrame = GlyphFrame.blank(),
+    val glyphStatus: GlyphStatus = GlyphStatus.Disabled,
+    val equalizer: EqualizerSettings = EqualizerSettings(),
+    val signalMetrics: AudioSignalMetrics = AudioSignalMetrics.DEFAULT,
+    val analysis: AudioAnalysisFrame = AudioAnalysisFrame(),
+    val selectedVisualizer: String = "SPECTRUM",
+    val playback: PlaybackState = PlaybackState(),
+) {
+    val selectedPreset: CustomGlyphPreset?
+        get() = glyphPresets.firstOrNull { it.id == glyphSettings.customPresetId }
+
+    val glyphIsLive: Boolean
+        get() = glyphFrame.brightness.any { it > .02f } && glyphStatus !is GlyphStatus.SystemDisabled
+
+    val pitchSemitones: Int
+        get() = (12f * log2(playback.pitch.coerceAtLeast(.0001f))).toInt()
+}
 
 @Composable
 fun StudioScreen(
@@ -62,47 +93,74 @@ fun StudioScreen(
     onOpenMixer: () -> Unit,
     onOpenVisualizer: () -> Unit,
 ) {
-    val glyphSettings by glyphViewModel.settings.collectAsStateWithLifecycle()
-    val glyphPresets by glyphViewModel.presets.collectAsStateWithLifecycle()
-    val glyphFrame by glyphViewModel.frame.collectAsStateWithLifecycle()
-    val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
-    val equalizer by equalizerViewModel.settings.collectAsStateWithLifecycle()
-    val signalMetrics by equalizerViewModel.signalMetrics.collectAsStateWithLifecycle()
-    val spectrum by glyphViewModel.spectrum.collectAsStateWithLifecycle()
-    val waveform by glyphViewModel.waveform.collectAsStateWithLifecycle()
-    val analysis by glyphViewModel.analysis.collectAsStateWithLifecycle()
-    val selectedVisualizer by glyphViewModel.selectedVisualizer.collectAsStateWithLifecycle()
-    val playback by playerViewModel.playbackState.collectAsStateWithLifecycle()
-    val pitchSemitones = (12f * log2(playback.pitch.coerceAtLeast(.0001f))).toInt()
-    val selectedPreset = glyphPresets.firstOrNull { it.id == glyphSettings.customPresetId }
-    val staticFrame = remember(glyphSettings.mode, selectedPreset) {
-        selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
-            ?: staticGlyphFrame(glyphSettings.mode)
+    val effectiveStudioStateFlow = remember(playerViewModel, glyphViewModel, equalizerViewModel) {
+        combine(
+            glyphViewModel.settings,
+            glyphViewModel.presets,
+            glyphViewModel.frame,
+            glyphViewModel.glyphStatus,
+            glyphViewModel.analysis,
+            glyphViewModel.selectedVisualizer,
+            equalizerViewModel.settings,
+            equalizerViewModel.signalMetrics,
+            playerViewModel.playbackState,
+        ) { values ->
+            @Suppress("UNCHECKED_CAST")
+            EffectiveStudioState(
+                glyphSettings = values[0] as GlyphSettings,
+                glyphPresets = values[1] as List<CustomGlyphPreset>,
+                glyphFrame = values[2] as GlyphFrame,
+                glyphStatus = values[3] as GlyphStatus,
+                analysis = values[4] as AudioAnalysisFrame,
+                selectedVisualizer = values[5] as String,
+                equalizer = values[6] as EqualizerSettings,
+                signalMetrics = values[7] as AudioSignalMetrics,
+                playback = values[8] as PlaybackState,
+            )
+        }
+    }
+    val studioState by effectiveStudioStateFlow.collectAsStateWithLifecycle(
+        initialValue = EffectiveStudioState(),
+    )
+    val staticFrame = remember(studioState.glyphSettings.mode, studioState.selectedPreset) {
+        studioState.selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
+            ?: staticGlyphFrame(studioState.glyphSettings.mode)
     }
 
-    val glyphIsLive = glyphFrame.brightness.any { it > .02f } && glyphStatus !is GlyphStatus.SystemDisabled
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome("SOUND STUDIO", "Make music feel different", onBack) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioGlyphTile(
-                        frame = if (glyphIsLive) glyphFrame else staticFrame,
+                        frame = if (studioState.glyphIsLive) studioState.glyphFrame else staticFrame,
                         onClick = onOpenGlyph,
                         modifier = Modifier.weight(1f).aspectRatio(1f),
                     )
                     StudioAudioFxTile(
-                        settings = equalizer,
+                        settings = studioState.equalizer,
                         onClick = onOpenEqualizer,
                         modifier = Modifier.weight(1f).aspectRatio(1f),
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioSpeedTile(playback.speed, pitchSemitones, onOpenAudio, Modifier.weight(1f).aspectRatio(1f))
-                    StudioAudioLabTile(signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
+                    StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, Modifier.weight(1f).aspectRatio(1f))
+                    StudioAudioLabTile(studioState.signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioMixerTile(playback.crossfadeEnabled, playback.crossfadeDurationMs, playback.crossfadePreset, onOpenMixer, Modifier.weight(1f).aspectRatio(1f))
-                    StudioVisualizerTile(selectedVisualizer, analysis, playback.isPlaying, onOpenVisualizer, Modifier.weight(1f).aspectRatio(1f))
+                    StudioMixerTile(
+                        studioState.playback.crossfadeEnabled,
+                        studioState.playback.crossfadeDurationMs,
+                        studioState.playback.crossfadePreset,
+                        onOpenMixer,
+                        Modifier.weight(1f).aspectRatio(1f),
+                    )
+                    StudioVisualizerTile(
+                        studioState.selectedVisualizer,
+                        studioState.analysis,
+                        studioState.playback.isPlaying,
+                        onOpenVisualizer,
+                        Modifier.weight(1f).aspectRatio(1f),
+                    )
                 }
                 Spacer(Modifier.height(20.dp))
             }

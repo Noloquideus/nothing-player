@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,11 +44,13 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val metrics by viewModel.signalMetrics.collectAsStateWithLifecycle()
     val peakHistory = remember { mutableStateListOf<Float>() }
     var clippingCount by remember { mutableIntStateOf(0) }
+    var clippingPreviously by remember { mutableStateOf(false) }
     LaunchedEffect(metrics.available, metrics.leftPeakDbfs, metrics.rightPeakDbfs, metrics.clipping) {
         if (metrics.available) {
             peakHistory.add(maxOf(metrics.leftPeakDbfs, metrics.rightPeakDbfs))
             while (peakHistory.size > 60) peakHistory.removeAt(0)
-            if (metrics.clipping) clippingCount++
+            if (metrics.clipping && !clippingPreviously) clippingCount++
+            clippingPreviously = metrics.clipping
         }
     }
 
@@ -60,6 +63,7 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 SignalMonitorCard(metrics, peakHistory, clippingCount) {
                     peakHistory.clear()
                     clippingCount = 0
+                    clippingPreviously = false
                 }
                 Spacer(Modifier.padding(bottom = 8.dp))
             }

@@ -4,6 +4,14 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.28] - 2026-12-19
+
+### Added
+
+- Added the FAUST realtime DSP engine generated from the checked-in `NothingFaust.dsp` source.
+- Connected the FIR / Convolution engine to the Media3 realtime processor chain.
+
+
 ## [0.10.27] - 2026-12-18
 
 ### Added

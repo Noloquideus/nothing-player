@@ -20,6 +20,7 @@ import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import dev.noloquideus.nothingplayer.MainActivity
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
 import dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor
+import dev.noloquideus.nothingplayer.equalizer.ffmpeg.FfmpegRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
     private val parametricEq = ParametricEqAudioProcessor()
+    private val ffmpegDsp = FfmpegRealtimeAudioProcessor()
     private val runtime get() = (application as NothingPlayerApplication).playbackRuntime
     private lateinit var audioManager: AudioManager
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -54,8 +56,9 @@ class PlaybackService : MediaLibraryService() {
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         parametricEq.onMetrics = runtime::publishSignalMetrics
         equalizer.setParametricProcessor(parametricEq)
+        equalizer.setFfmpegProcessor(ffmpegDsp)
         player = ExoPlayer.Builder(this)
-            .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq))
+            .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, ffmpegDsp))
             .build().also { exoPlayer ->
             exoPlayer.pauseAtEndOfMediaItems = false
             exoPlayer.skipSilenceEnabled = false

@@ -1,7 +1,13 @@
 package dev.noloquideus.nothingplayer.equalizer
 
 import android.media.audiofx.Equalizer
-import kotlin.math.ln
+data class AndroidAudioFxCapabilities(
+    val supported: Boolean,
+    val hasControl: Boolean,
+    val centerFrequenciesHz: List<Int> = emptyList(),
+    val minLevelDb: Float = 0f,
+    val maxLevelDb: Float = 0f,
+)
 
 /**
  * Owns the platform equalizer for the current ExoPlayer audio session.
@@ -17,11 +23,12 @@ class AndroidAudioFxController {
 
     @Synchronized
     fun attach(audioSessionId: Int, settings: EqualizerSettings) {
-        if (audioSessionId <= 0) return
-        if (sessionId != audioSessionId) {
+        if (audioSessionId <= 0) { release(); return }
+        if (sessionId != audioSessionId || equalizer == null) {
             release()
             sessionId = audioSessionId
             equalizer = runCatching { Equalizer(0, audioSessionId) }.getOrNull()
+            if (equalizer == null) sessionId = 0
         }
         apply(settings)
     }
@@ -29,16 +36,21 @@ class AndroidAudioFxController {
     @Synchronized
     fun apply(settings: EqualizerSettings) {
         val effect = equalizer ?: return
-        runCatching {
-            if (!settings.enabled || !settings.androidAudioFx || !effect.hasControl()) {
-                effect.enabled = false
-                return
-            }
-            val bands = effect.numberOfBands.toInt()
+        if (!settings.enabled || !settings.androidAudioFx) {
+            runCatching { effect.enabled = false }
+            release()
+            return
+        }
+        val failed = runCatching {
+            if (!effect.hasControl()) error("Android AudioFX has no control of this session")
+            val bands = effect.numberOfBands.toInt().coerceAtLeast(0)
             val range = effect.bandLevelRange
+            require(range.size >= 2 && range[0] <= range[1]) { "Invalid AudioFX band range" }
             for (band in 0 until bands) {
                 val frequencyHz = effect.getCenterFreq(band.toShort()).toFloat() / 1_000f
-                val gainDb = sampleGainDb(settings, frequencyHz)
+                // Android AudioFX cannot represent preamp or filter shapes. Feed it
+                // the same summed EQ curve, sampled at the device's actual bands.
+                val gainDb = FrequencyResponseCalculator.responseDb(settings.copy(preampDb = 0f), frequencyHz)
                 val millibels = (gainDb * 100f)
                     .coerceIn(range[0].toFloat(), range[1].toFloat())
                     .toInt()
@@ -46,10 +58,12 @@ class AndroidAudioFxController {
                 effect.setBandLevel(band.toShort(), millibels)
             }
             effect.enabled = true
-        }.onFailure {
+        }.exceptionOrNull()
+        if (failed != null) {
             // Some OEMs expose the class but reject control of the session.
             // Keep playback alive and leave the effect disabled in that case.
             runCatching { effect.enabled = false }
+            release()
         }
     }
 
@@ -60,30 +74,29 @@ class AndroidAudioFxController {
         sessionId = 0
     }
 
-    private fun sampleGainDb(settings: EqualizerSettings, frequencyHz: Float): Float {
-        val frequencies = settings.frequenciesHz
-        val gains = settings.gains
-        if (frequencies.isEmpty() || gains.isEmpty()) return 0f
-        val points = frequencies.indices
-            .filter { it < gains.size && settings.bandEnabled.getOrElse(it) { true } }
-            .sortedBy { frequencies[it] }
-        if (points.isEmpty()) return 0f
-        if (points.size == 1) return gains[points.single()] * 12f
-        val target = ln(frequencyHz.coerceAtLeast(20f))
-        val first = points.first()
-        val last = points.last()
-        if (frequencyHz <= frequencies[first]) return gains[first] * 12f
-        if (frequencyHz >= frequencies[last]) return gains[last] * 12f
-        for (pair in points.zipWithNext()) {
-            val left = pair.first
-            val right = pair.second
-            if (frequencyHz <= frequencies[right]) {
-                val leftX = ln(frequencies[left].coerceAtLeast(20f))
-                val rightX = ln(frequencies[right].coerceAtLeast(20f))
-                val t = ((target - leftX) / (rightX - leftX)).coerceIn(0f, 1f)
-                return (gains[left] + (gains[right] - gains[left]) * t) * 12f
+    companion object {
+        /** Queries the fixed-band capabilities exposed by this device. */
+        fun queryCapabilities(audioSessionId: Int = 0): AndroidAudioFxCapabilities =
+            runCatching {
+                val effect = Equalizer(0, audioSessionId)
+                try {
+                    val range = effect.bandLevelRange
+                    val bands = effect.numberOfBands.toInt().coerceAtLeast(0)
+                    val frequencies = (0 until bands).mapNotNull { band ->
+                        runCatching { (effect.getCenterFreq(band.toShort()) / 1_000).coerceAtLeast(1) }.getOrNull()
+                    }
+                    AndroidAudioFxCapabilities(
+                        supported = bands > 0 && range.size >= 2,
+                        hasControl = effect.hasControl(),
+                        centerFrequenciesHz = frequencies,
+                        minLevelDb = if (range.size >= 2) range[0] / 100f else 0f,
+                        maxLevelDb = if (range.size >= 2) range[1] / 100f else 0f,
+                    )
+                } finally {
+                    effect.release()
+                }
+            }.getOrElse {
+                AndroidAudioFxCapabilities(supported = false, hasControl = false)
             }
-        }
-        return gains[last] * 12f
     }
 }

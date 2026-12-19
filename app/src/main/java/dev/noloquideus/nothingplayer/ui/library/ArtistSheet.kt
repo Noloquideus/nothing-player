@@ -33,8 +33,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -57,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.data.ArtistEntity
-import dev.noloquideus.nothingplayer.data.ArtistNameParser
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
@@ -71,81 +72,86 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 fun ArtistSheet(
     artists: List<ArtistEntity>,
     tracks: List<Track>,
+    uiState: ArtistUiState,
+    catalog: ArtistCatalogState,
     selectedId: Long?,
     onSelect: (Long?) -> Unit,
     onCreate: (String) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onArtistNameChange: (String) -> Unit,
+    onSortChange: (ArtistSortMode) -> Unit,
+    onGridChange: (Boolean) -> Unit,
+    onAddingChange: (Boolean) -> Unit,
     onDelete: (Long) -> Unit,
     onAttachSong: (Track, Long) -> Unit,
     onPlayAll: (List<Track>) -> Unit,
     onShuffle: (List<Track>) -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedArtist by remember { mutableStateOf<ArtistEntity?>(null) }
-    var query by remember { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf("Name A–Z") }
-    var grid by remember { mutableStateOf(true) }
-    var addingArtist by remember { mutableStateOf(false) }
-    var artistName by remember { mutableStateOf("") }
-    val memberships = artists.sumOf { artist -> tracks.count { it.belongsTo(artist) } }
-    val visibleArtists = remember(artists, tracks, query, sort) {
-        val filtered = artists.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
-        when (sort) {
-            "Most tracks" -> filtered.sortedByDescending { artist -> tracks.count { it.belongsTo(artist) } }
-            "Favorites" -> filtered.sortedByDescending { artist -> tracks.count { it.belongsTo(artist) && it.favorite } }
-            else -> filtered.sortedBy { it.name.lowercase() }
-        }
-    }
-    val artist = selectedArtist
+    val artist = artists.firstOrNull { it.id == selectedId }
     if (artist == null) {
-        FullScreenOverlay("ARTISTS.", "${artists.size} artists · $memberships track memberships", onDismiss) {
+        FullScreenOverlay("ARTISTS.", "${artists.size} artists · ${catalog.memberships} track memberships", onDismiss) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("CATALOG", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { addingArtist = !addingArtist }) { Icon(if (addingArtist) Icons.Default.Close else Icons.Default.Add, "Add artist") }
+                    IconButton(onClick = { onAddingChange(!uiState.addingArtist) }) { Icon(if (uiState.addingArtist) Icons.Default.Close else Icons.Default.Add, "Add artist") }
                 }
-                if (addingArtist) {
+                if (uiState.addingArtist) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(artistName, { artistName = it }, placeholder = { Text("Artist name") }, singleLine = true, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { onCreate(artistName); artistName = ""; addingArtist = false }, enabled = artistName.isNotBlank()) { Icon(Icons.Default.PersonAdd, "Create artist") }
+                        OutlinedTextField(uiState.artistName, onArtistNameChange, placeholder = { Text("Artist name") }, singleLine = true, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onCreate(uiState.artistName) }, enabled = uiState.artistName.isNotBlank()) { Icon(Icons.Default.PersonAdd, "Create artist") }
                     }
                 }
-                OutlinedTextField(query, { query = it }, placeholder = { Text("Search artists") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(uiState.query, onQueryChange, placeholder = { Text("Search artists") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         Surface(onClick = { sortMenu = true }, shape = RoundedCornerShape(18.dp), color = NothingSurface) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(sort, style = MaterialTheme.typography.bodySmall)
+                                Text(uiState.sort.title, style = MaterialTheme.typography.bodySmall)
                                 Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(18.dp))
                             }
                         }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            listOf("Name A–Z", "Most tracks", "Favorites").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { sort = option; sortMenu = false }) }
+                            ArtistSortMode.entries.forEach { option -> DropdownMenuItem(text = { Text(option.title) }, onClick = { onSortChange(option); sortMenu = false }) }
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { grid = true }) { Icon(Icons.Default.GridView, "Grid", tint = if (grid) NothingWhite else NothingDarkGray) }
-                    IconButton(onClick = { grid = false }) { Icon(Icons.Default.ViewList, "List", tint = if (!grid) NothingWhite else NothingDarkGray) }
+                    IconButton(onClick = { onGridChange(true) }) { Icon(Icons.Default.GridView, "Grid", tint = if (uiState.grid) NothingWhite else NothingDarkGray) }
+                    IconButton(onClick = { onGridChange(false) }) { Icon(Icons.Default.ViewList, "List", tint = if (!uiState.grid) NothingWhite else NothingDarkGray) }
                 }
-                if (grid) {
+                if (uiState.grid) {
                     LazyVerticalGrid(columns = GridCells.Fixed(2), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                        items(visibleArtists, key = { it.id }, contentType = { "artist-card" }) { item -> ArtistCard(item, tracks.filter { it.belongsTo(item) }) { selectedArtist = item } }
+                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-card" }) { item -> ArtistCard(item, catalog.tracksByArtist[item.id].orEmpty()) { onSelect(item.id) } }
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-                        items(visibleArtists, key = { it.id }, contentType = { "artist-row" }) { item -> ArtistRow(item, tracks.filter { it.belongsTo(item) }) { selectedArtist = item } }
+                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-row" }) { item -> ArtistRow(item, catalog.tracksByArtist[item.id].orEmpty()) { onSelect(item.id) } }
                     }
                 }
             }
         }
     } else {
-        val artistTracks = tracks.filter { it.belongsTo(artist) }
-        ArtistDetails(artist, artistTracks, { onPlayAll(artistTracks) }, { onShuffle(artistTracks) }, { selectedArtist = null }, {})
+        val artistTracks = catalog.tracksByArtist[artist.id].orEmpty()
+        ArtistDetails(
+            artist = artist,
+            tracks = artistTracks,
+            allTracks = tracks,
+            onPlayAll = { onPlayAll(artistTracks) },
+            onShuffle = { onShuffle(artistTracks) },
+            onBack = { onSelect(null) },
+            onPlayTrack = onPlayTrack,
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onDeleteArtist = { onDelete(artist.id); onSelect(null) },
+            onAttachSong = { track -> onAttachSong(track, artist.id) },
+        )
     }
 }
-
-private fun Track.belongsTo(artist: ArtistEntity): Boolean = ArtistNameParser.split(this.artist).any { it.equals(artist.name, ignoreCase = true) }
 
 @Composable
 private fun ArtistCard(artist: ArtistEntity, tracks: List<Track>, onClick: () -> Unit) {
@@ -195,10 +201,41 @@ private fun GlyphAvatar(name: String, modifier: Modifier) {
 }
 
 @Composable
-private fun ArtistDetails(artist: ArtistEntity, tracks: List<Track>, onPlayAll: () -> Unit, onShuffle: () -> Unit, onBack: () -> Unit, onMore: () -> Unit) {
+private fun ArtistDetails(
+    artist: ArtistEntity,
+    tracks: List<Track>,
+    allTracks: List<Track>,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onBack: () -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onDeleteArtist: () -> Unit,
+    onAttachSong: (Track) -> Unit,
+) {
+    var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var artistMenu by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var attachOpen by remember { mutableStateOf(false) }
+    val attachableTracks = remember(allTracks, tracks) {
+        val attached = tracks.mapTo(hashSetOf()) { it.uri }
+        allTracks.filterNot { it.uri in attached }
+    }
+    var attachedInSession by remember(artist.id) { mutableStateOf(emptySet<String>()) }
     FullScreenOverlay(artist.name, "${tracks.size} tracks", onBack) {
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "hero", contentType = "artist-hero") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        IconButton(onClick = { artistMenu = true }) { Icon(Icons.Default.MoreVert, "Artist actions") }
+                        DropdownMenu(expanded = artistMenu, onDismissRequest = { artistMenu = false }) {
+                            DropdownMenuItem(text = { Text("Attach songs") }, onClick = { artistMenu = false; attachOpen = true })
+                            DropdownMenuItem(text = { Text("Delete artist") }, onClick = { artistMenu = false; deleteOpen = true })
+                        }
+                    }
+                }
                 ArtistArtwork(tracks.firstOrNull()?.artwork, artist.name, Modifier.fillMaxWidth().height(220.dp))
                 Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
                 Text("${tracks.size} tracks · ${distinctArtworkCount(tracks)} albums", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,17 +266,63 @@ private fun ArtistDetails(artist: ArtistEntity, tracks: List<Track>, onPlayAll: 
             }
             item(key = "tracks-title", contentType = "section-title") { Text("Tracks", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp)) }
             items(tracks, key = { it.uri }, contentType = { "artist-track" }) { track ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     ArtistArtwork(track.artwork, track.title, Modifier.size(42.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                         Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = onMore) { Icon(Icons.Default.MoreVert, "Artist actions") }
+                    Box {
+                        IconButton(onClick = { menuTrack = track }) { Icon(Icons.Default.MoreVert, "Artist actions") }
+                        DropdownMenu(expanded = menuTrack?.uri == track.uri, onDismissRequest = { menuTrack = null }) {
+                            DropdownMenuItem(text = { Text("Play") }, onClick = { onPlayTrack(track); menuTrack = null })
+                            DropdownMenuItem(text = { Text("Play next") }, onClick = { onPlayNext(track); menuTrack = null })
+                            DropdownMenuItem(text = { Text("Add to queue") }, onClick = { onAddToQueue(track); menuTrack = null })
+                        }
+                    }
                 }
             }
         }
+    }
+    if (deleteOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteOpen = false },
+            title = { Text("DELETE ARTIST?") },
+            text = { Text("Remove ${artist.name} from the artist catalog? Songs will stay in the library.") },
+            confirmButton = { Button(onClick = { onDeleteArtist(); deleteOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) { Text("DELETE") } },
+            dismissButton = { Button(onClick = { deleteOpen = false }) { Text("CANCEL") } },
+        )
+    }
+    if (attachOpen) {
+        AlertDialog(
+            onDismissRequest = { attachOpen = false },
+            title = { Text("ATTACH SONGS") },
+            text = {
+                if (attachableTracks.isEmpty()) Text("All library songs are already attached to this artist.")
+                else LazyColumn(Modifier.height(320.dp)) {
+                    items(attachableTracks, key = { it.uri }) { track ->
+                        val attached = track.uri in attachedInSession
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = attached,
+                                onCheckedChange = {
+                                    if (!attached) {
+                                        onAttachSong(track)
+                                        attachedInSession = attachedInSession + track.uri
+                                    }
+                                },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { attachOpen = false }) { Text("DONE") } },
+        )
     }
 }
 

@@ -50,4 +50,29 @@ class AudioDnaBatchPolicyTest {
         val task = AudioDnaAnalysisTaskEntity("track", "hash", createdAt = 1, updatedAt = 1, status = AudioDnaTaskStatus.PENDING.name)
         assertFalse(AudioDnaBatchPolicy.shouldReplaceWork(false, null, "hash", task))
     }
+
+    @Test
+    fun automaticSchedulerDoesNotRetryFailedTasksAfterRestart() {
+        val task = AudioDnaAnalysisTaskEntity("track", "hash", createdAt = 1, updatedAt = 1, status = AudioDnaTaskStatus.FAILED.name)
+        assertTrue(AudioDnaBatchPolicy.shouldSkip(false, null, "hash", task, automatic = true))
+    }
+
+    @Test
+    fun automaticSchedulerDoesNotRetryCancelledTasksAfterRestart() {
+        val task = AudioDnaAnalysisTaskEntity("track", "hash", createdAt = 1, updatedAt = 1, status = AudioDnaTaskStatus.CANCELLED.name)
+        assertTrue(AudioDnaBatchPolicy.shouldSkip(false, null, "hash", task, automatic = true))
+    }
+
+    @Test
+    fun pausedTaskIsDurableUntilExplicitResume() {
+        val task = AudioDnaAnalysisTaskEntity("track", "hash", createdAt = 1, updatedAt = 1, status = AudioDnaTaskStatus.PAUSED.name)
+        assertTrue(AudioDnaBatchPolicy.shouldSkip(false, null, "hash", task, automatic = true))
+    }
+
+    @Test
+    fun pendingTaskWithNoWorkCanBeRecovered() {
+        val task = AudioDnaAnalysisTaskEntity("track", "hash", createdAt = 1, updatedAt = 1, status = AudioDnaTaskStatus.PENDING.name)
+        assertFalse(AudioDnaBatchPolicy.shouldSkip(false, null, "hash", task, automatic = true, workIsActive = false))
+        assertTrue(AudioDnaBatchPolicy.shouldSkip(false, null, "hash", task, automatic = true, workIsActive = true))
+    }
 }

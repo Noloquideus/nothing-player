@@ -47,7 +47,7 @@ data class AlbumTrackEntity(
         eqEnabled = settings.equalizer?.enabled,
         eqParametric = settings.equalizer?.parametric,
         eqPreset = settings.equalizer?.preset?.name,
-        eqGains = settings.equalizer?.gains?.take(10)?.joinToString(",") { it.coerceIn(-1f, 1f).toString() },
+        eqGains = settings.equalizer?.let(dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsCodec::encode),
         crossfadeEnabled = settings.crossfadeEnabled,
         crossfadeDurationMs = settings.crossfadeDurationMs,
         progressSegmentStyle = settings.progressSegmentStyle,

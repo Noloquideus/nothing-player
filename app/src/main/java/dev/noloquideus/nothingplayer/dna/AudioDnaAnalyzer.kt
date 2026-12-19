@@ -22,7 +22,12 @@ import kotlin.math.sqrt
 
 /** Offline, approximate music features. Loudness is RMS dBFS, not broadcast LUFS. */
 class AudioDnaAnalyzer(private val context: Context) {
-    suspend fun analyze(uri: Uri, trackUri: String, sourceHash: String): AudioDnaEntity {
+    suspend fun analyze(
+        uri: Uri,
+        trackUri: String,
+        sourceHash: String,
+        onDecodedProgress: suspend (Int) -> Unit = {},
+    ): AudioDnaEntity {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var accumulator: Accumulator? = null
@@ -34,6 +39,9 @@ class AudioDnaAnalyzer(private val context: Context) {
             extractor.selectTrack(audioIndex)
             val inputFormat = extractor.getTrackFormat(audioIndex)
             val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Unknown audio format")
+            val durationUs = if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                inputFormat.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+            } else 0L
             decoder = MediaCodec.createDecoderByType(mime)
             decoder.configure(inputFormat, null, null, 0)
             decoder.start()
@@ -46,7 +54,17 @@ class AudioDnaAnalyzer(private val context: Context) {
             var inputEnded = false
             var outputEnded = false
             var lastProgressAt = SystemClock.elapsedRealtime()
+            var lastReportedProgress = 0
             val bufferInfo = MediaCodec.BufferInfo()
+            suspend fun reportDecodedProgress() {
+                if (durationUs <= 0L) return
+                val decodedUs = features.decodedDurationMs(sampleRate) * 1_000L
+                val progress = (decodedUs * 100L / durationUs).toInt().coerceIn(0, 99)
+                if (progress > lastReportedProgress) {
+                    lastReportedProgress = progress
+                    onDecodedProgress(progress)
+                }
+            }
             while (!outputEnded) {
                 currentCoroutineContext().ensureActive()
                 check(SystemClock.elapsedRealtime() - lastProgressAt < 15_000L) { "Audio decoder stopped making progress" }
@@ -124,6 +142,7 @@ class AudioDnaAnalyzer(private val context: Context) {
                                 else -> error("Unsupported PCM output: $encoding")
                             }
                         }
+                        reportDecodedProgress()
                         decoder.releaseOutputBuffer(outputIndex, false)
                         outputEnded = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     }
@@ -151,6 +170,7 @@ class AudioDnaAnalyzer(private val context: Context) {
         private var blockCount = 0
         private var totalSum = 0.0
         private var totalCount = 0L
+        private var decodedFrames = 0L
         private var peak = 0f
         private var measuredChannels = 0
         private var measuredSampleRate = 0
@@ -164,6 +184,7 @@ class AudioDnaAnalyzer(private val context: Context) {
             if (measuredSampleRate == 0) measuredSampleRate = sampleRate
             require(measuredChannels == frame.size) { "Channel count changed during analysis" }
             require(measuredSampleRate == sampleRate) { "Sample rate changed during analysis" }
+            decodedFrames++
             var mono = 0f
             var framePower = 0.0
             frame.forEach { sample ->
@@ -178,6 +199,9 @@ class AudioDnaAnalyzer(private val context: Context) {
             meter?.accept(frame)
             acceptMono(mono / frame.size, framePower / frame.size, sampleRate)
         }
+
+        fun decodedDurationMs(sampleRate: Int): Long =
+            if (sampleRate > 0) decodedFrames * 1_000L / sampleRate else 0L
 
         private fun acceptMono(sample: Float, framePower: Double, sampleRate: Int) {
             blockSum += framePower

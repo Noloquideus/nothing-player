@@ -7,9 +7,19 @@ internal object AudioDnaBatchPolicy {
         currentProfileHash: String?,
         requestedHash: String,
         task: AudioDnaAnalysisTaskEntity?,
+        automatic: Boolean = false,
+        workIsActive: Boolean = false,
     ): Boolean {
-        if (force || currentProfileHash != requestedHash) return false
-        return task?.taskStatus() == AudioDnaTaskStatus.COMPLETED || task == null
+        if (force) return false
+        return when (task?.taskStatus()) {
+            AudioDnaTaskStatus.PENDING,
+            AudioDnaTaskStatus.RUNNING -> workIsActive
+            AudioDnaTaskStatus.PAUSED -> true
+            AudioDnaTaskStatus.FAILED,
+            AudioDnaTaskStatus.CANCELLED -> automatic
+            AudioDnaTaskStatus.COMPLETED -> currentProfileHash == requestedHash
+            null -> currentProfileHash == requestedHash
+        }
     }
 
     fun normalizedStatus(status: AudioDnaTaskStatus): AudioDnaTaskStatus = when (status) {

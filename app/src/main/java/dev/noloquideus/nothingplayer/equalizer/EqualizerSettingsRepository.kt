@@ -13,12 +13,19 @@ private val Context.eqDataStore by preferencesDataStore("equalizer_settings")
 
 class EqualizerSettingsRepository(private val context: Context) {
     val settings: Flow<EqualizerSettings> = context.eqDataStore.data.map { p ->
+        // Prefer the typed key when present, but fall back to the legacy flag
+        // so installations upgraded from older builds keep their selection.
+        val engine = AudioEngineType.fromStorageKey(p[ENGINE])?.takeIf { it.implemented }
+            ?: AudioEngineType.fromLegacy(p[ANDROID_AUDIO_FX] ?: false)
         EqualizerSettings(
             // Versioned keys prevent old builds from silently re-enabling the
             // EQ with the legacy -3 dB preamp after an update.
             enabled = p[ENABLED_V2] ?: false,
-            androidAudioFx = p[ANDROID_AUDIO_FX] ?: false,
-            parametric = p[PARAMETRIC] ?: false,
+            androidAudioFx = engine == AudioEngineType.ANDROID_AUDIO_FX,
+            // Nothing DSP owns the in-process effects chain. Keep it enabled
+            // for legacy installations as well, otherwise the UI can show
+            // Nothing DSP while silently hiding/bypassing all effects.
+            parametric = engine == AudioEngineType.NOTHING_DSP,
             preset = p[PRESET]?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() } ?: EqualizerPreset.FLAT,
             gains = List(10) { i -> (p[GAIN_KEYS[i]] ?: 0f).coerceIn(-1f, 1f) },
             frequenciesHz = List(10) { i -> (p[FREQUENCY_KEYS[i]] ?: DEFAULT_FREQUENCIES_HZ[i]).coerceIn(20f, 20_000f) },
@@ -35,11 +42,27 @@ class EqualizerSettingsRepository(private val context: Context) {
             compressorRatio = (p[COMPRESSOR_RATIO] ?: 2f).coerceIn(1f, 6f),
             stereoWidth = (p[STEREO_WIDTH] ?: 1f).coerceIn(0.8f, 1.2f),
             limiterEnabled = p[LIMITER] ?: true,
+            selectedEngine = engine,
         )
     }
 
     suspend fun setEnabled(value: Boolean) = context.eqDataStore.edit { it[ENABLED_V2] = value }
-    suspend fun setAndroidAudioFx(value: Boolean) = context.eqDataStore.edit { it[ANDROID_AUDIO_FX] = value }
+    suspend fun setEngine(value: AudioEngineType) {
+        if (!value.implemented) return
+        context.eqDataStore.edit {
+            it[ENGINE] = value.storageKey
+            // Keep the legacy key synchronized for older app versions and
+            // for serialized track settings that still use this flag.
+            it[ANDROID_AUDIO_FX] = value == AudioEngineType.ANDROID_AUDIO_FX
+            it[PARAMETRIC] = value == AudioEngineType.NOTHING_DSP
+        }
+    }
+
+    /** Compatibility wrapper for callers that still expose the old boolean API. */
+    suspend fun setAndroidAudioFx(value: Boolean) = setEngine(
+        if (value) AudioEngineType.ANDROID_AUDIO_FX else AudioEngineType.NOTHING_DSP,
+    )
+
     suspend fun setParametric(value: Boolean) = context.eqDataStore.edit { it[PARAMETRIC] = value }
     suspend fun setPreset(preset: EqualizerPreset, gains: List<Float>) = context.eqDataStore.edit {
         it[PRESET] = preset.name
@@ -71,9 +94,11 @@ class EqualizerSettingsRepository(private val context: Context) {
     suspend fun setCompressorRatio(value: Float) = context.eqDataStore.edit { it[COMPRESSOR_RATIO] = value.coerceIn(1f, 6f) }
     suspend fun setStereoWidth(value: Float) = context.eqDataStore.edit { it[STEREO_WIDTH] = value.coerceIn(0.8f, 1.2f) }
     suspend fun setLimiterEnabled(value: Boolean) = context.eqDataStore.edit { it[LIMITER] = value }
+    suspend fun reset() = context.eqDataStore.edit { it.clear() }
 
     private companion object {
         val ENABLED_V2 = booleanPreferencesKey("enabled_v2")
+        val ENGINE = stringPreferencesKey("audio_engine")
         val ANDROID_AUDIO_FX = booleanPreferencesKey("android_audio_fx")
         val PARAMETRIC = booleanPreferencesKey("parametric")
         val PRESET = stringPreferencesKey("preset")

@@ -4,6 +4,8 @@ import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.data.MetadataResult
+import dev.noloquideus.nothingplayer.data.ArtistEntity
+import dev.noloquideus.nothingplayer.data.ArtistNameParser
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.download.MusicSearchResult
@@ -58,6 +60,26 @@ enum class LibraryFilter(val title: String, val sortKey: String) {
     RECENT("Recently added", "recent"),
 }
 
+enum class ArtistSortMode(val title: String) {
+    NAME("Name A–Z"),
+    MOST_TRACKS("Most tracks"),
+    FAVORITES("Favorites"),
+}
+
+data class ArtistUiState(
+    val query: String = "",
+    val sort: ArtistSortMode = ArtistSortMode.NAME,
+    val grid: Boolean = true,
+    val addingArtist: Boolean = false,
+    val artistName: String = "",
+)
+
+data class ArtistCatalogState(
+    val memberships: Int = 0,
+    val visibleArtists: List<ArtistEntity> = emptyList(),
+    val tracksByArtist: Map<Long, List<Track>> = emptyMap(),
+)
+
 private data class LibraryPagingQuery(val search: String, val artistId: Long?, val artistName: String, val sortMode: String)
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -102,6 +124,8 @@ class LibraryViewModel(
     val artistSheetOpen = _artistSheetOpen.asStateFlow()
     private val _selectedArtistId = MutableStateFlow<Long?>(null)
     val selectedArtistId = _selectedArtistId.asStateFlow()
+    private val _artistUiState = MutableStateFlow(ArtistUiState())
+    val artistUiState = _artistUiState.asStateFlow()
     val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
@@ -109,6 +133,27 @@ class LibraryViewModel(
     fun setLyricsDownloadEnabled(enabled: Boolean) = downloads.setLyricsDownloadEnabled(enabled)
     val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val artistCatalog = combine(artists, allTracks, artistUiState) { artistRows, trackRows, uiState ->
+        val tracksByArtist = artistRows.associate { artist ->
+            artist.id to trackRows.filter { track -> track.belongsTo(artist) }
+        }
+        val visibleArtists = artistRows
+            .filter { artist -> uiState.query.isBlank() || artist.name.contains(uiState.query, ignoreCase = true) }
+            .let { filtered ->
+                when (uiState.sort) {
+                    ArtistSortMode.MOST_TRACKS -> filtered.sortedByDescending { tracksByArtist[it.id].orEmpty().size }
+                    ArtistSortMode.FAVORITES -> filtered.sortedByDescending { artist ->
+                        tracksByArtist[artist.id].orEmpty().count { it.favorite }
+                    }
+                    ArtistSortMode.NAME -> filtered.sortedBy { it.name.lowercase() }
+                }
+            }
+        ArtistCatalogState(
+            memberships = tracksByArtist.values.sumOf { it.size },
+            visibleArtists = visibleArtists,
+            tracksByArtist = tracksByArtist,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, ArtistCatalogState())
     /**
      * The library list is paged at the Room query boundary. The complete flow above
      * remains available for playback queue operations, but Compose only renders the
@@ -141,9 +186,22 @@ class LibraryViewModel(
     fun setSearchQuery(value: String) { query.value = value }
     fun setLibraryFilter(filter: LibraryFilter) { _libraryFilter.value = filter }
     fun openArtists() { _artistSheetOpen.value = true }
-    fun closeArtists() { _artistSheetOpen.value = false }
+    fun closeArtists() {
+        _artistSheetOpen.value = false
+        resetArtistUiState()
+    }
     fun selectArtist(id: Long?) { _selectedArtistId.value = id }
+    fun setArtistQuery(value: String) { _artistUiState.update { it.copy(query = value) } }
+    fun setArtistSort(sort: ArtistSortMode) { _artistUiState.update { it.copy(sort = sort) } }
+    fun setArtistGrid(grid: Boolean) { _artistUiState.update { it.copy(grid = grid) } }
+    fun setArtistAdding(value: Boolean) { _artistUiState.update { it.copy(addingArtist = value) } }
+    fun setArtistName(value: String) { _artistUiState.update { it.copy(artistName = value) } }
+    private fun resetArtistUiState() {
+        _selectedArtistId.value = null
+        _artistUiState.value = ArtistUiState()
+    }
     fun createArtist(name: String) {
+        _artistUiState.value = _artistUiState.value.copy(artistName = "", addingArtist = false)
         scope.launch {
             val artist = repository.createArtist(name)
             if (artist != null) _message.value = "Artist created: ${artist.name}"
@@ -415,3 +473,6 @@ class LibraryViewModel(
     fun clearMessage() { _message.value = null }
     fun showMessage(value: String) { _message.value = value }
 }
+
+private fun Track.belongsTo(artist: ArtistEntity): Boolean =
+    ArtistNameParser.split(this.artist).any { it.equals(artist.name, ignoreCase = true) }

@@ -31,7 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
@@ -114,17 +117,11 @@ class NothingPlayerApplication : Application() {
         applicationScope.launch { trackRepository.reconcileStorage() }
         applicationScope.launch {
             val audioDna = AudioDnaRepository(this@NothingPlayerApplication)
-            val scheduledHashes = mutableMapOf<String, String>()
-            trackRepository.tracks.collect { tracks ->
-                val available = tracks.filter { it.isAvailable }
-                val currentHashes = available.associate { it.uri to AudioDnaRepository.sourceHash(it) }
-                scheduledHashes.keys.retainAll(currentHashes.keys)
-                val pending = available.filter { track -> scheduledHashes[track.uri] != currentHashes[track.uri] }
-                if (pending.isNotEmpty()) {
-                    runCatching { audioDna.analyzeBatch(pending) }
-                        .onSuccess { pending.forEach { track -> scheduledHashes[track.uri] = currentHashes.getValue(track.uri) } }
-                }
-            }
+            val taskSignals = audioDna.analysisTasks
+                .map { tasks -> tasks.map { it.trackUri to it.taskStatus() } }
+                .distinctUntilChanged()
+            combine(trackRepository.tracks, taskSignals) { tracks, _ -> tracks }
+                .collect { tracks -> runCatching { audioDna.scheduleAutomatic(tracks) } }
         }
         applicationScope.launch { GitHubUpdateChecker.check(this@NothingPlayerApplication) }
         applicationScope.launch { trackRepository.refreshArtistLinks() }

@@ -6,7 +6,6 @@ import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import dev.noloquideus.nothingplayer.dna.NativeLoudnessMeter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -89,7 +88,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         ensureProcessingState(current)
         val bytes = input.remaining()
         output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (!current.enabled || current.androidAudioFx) {
+        if (!current.enabled || current.engine != AudioEngineType.NOTHING_DSP) {
             observeBypassedInput(input)
             output.put(input.slice())
             output.flip()
@@ -146,7 +145,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
      * captured before bypass/mode/limiter changes could leak into the output.
      */
     private fun ensureProcessingState(current: EqualizerSettings) {
-        val key = ProcessingKey(current.enabled, current.androidAudioFx, current.parametric, current.limiterEnabled)
+        val key = ProcessingKey(current.enabled, current.engine, current.parametric, current.limiterEnabled)
         if (key == processingKey) return
         processingKey = key
         limiterDelay.forEach { it.fill(0f) }
@@ -333,7 +332,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private fun createParametricFilter(index: Int, current: EqualizerSettings, sampleRate: Float): Biquad {
         if (current.bandEnabled.getOrElse(index) { true }.not()) return Biquad.identity()
         val frequency = current.frequenciesHz[index].coerceIn(20f, sampleRate / 2f - 20f)
-        val gain = current.gains[index] * 12f
+        val gain = current.gains[index].coerceIn(-1f, 1f) * 12f
         val q = current.q[index].coerceIn(.1f, 10f)
         return when (current.filterTypes.getOrElse(index) { ParametricFilterType.BELL }) {
             ParametricFilterType.BELL -> Biquad.peaking(frequency, gain, q, sampleRate)
@@ -359,7 +358,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         if (inputEnded) return
         inputEnded = true
         val current = settings
-        if (!current.enabled || current.androidAudioFx || !current.parametric || !current.limiterEnabled || limiterDelaySamples <= 0) return
+        if (!current.enabled || current.engine != AudioEngineType.NOTHING_DSP || !current.parametric || !current.limiterEnabled || limiterDelaySamples <= 0) return
         val channels = format.channelCount.coerceAtLeast(1)
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val bytes = limiterDelaySamples * channels * bytesPerSample
@@ -415,7 +414,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
 
     private data class ProcessingKey(
         val enabled: Boolean,
-        val androidAudioFx: Boolean,
+        val engine: AudioEngineType,
         val parametric: Boolean,
         val limiterEnabled: Boolean,
     )
@@ -431,29 +430,15 @@ class ParametricEqAudioProcessor : AudioProcessor {
         companion object {
             fun identity(): Biquad = Biquad(1f, 0f, 0f, 0f, 0f)
             fun peaking(frequency: Float, gainDb: Float, q: Float, sampleRate: Float): Biquad {
-                val a = 10f.pow(gainDb / 40f); val omega = (2f * PI.toFloat() * frequency / sampleRate).coerceIn(.0001f, PI.toFloat() - .0001f)
-                val alpha = sin(omega) / (2f * q); val c = cos(omega); val a0 = 1f + alpha / a
-                return Biquad((1f + alpha * a) / a0, -2f * c / a0, (1f - alpha * a) / a0, -2f * c / a0, (1f - alpha / a) / a0)
+                return Biquad(BiquadDesign.peaking(frequency, gainDb, q, sampleRate))
             }
-            fun lowShelf(f: Float, g: Float, s: Float, r: Float): Biquad = shelf(f, g, s, r, true)
-            fun highShelf(f: Float, g: Float, s: Float, r: Float): Biquad = shelf(f, g, s, r, false)
-            fun lowPass(f: Float, q: Float, rate: Float): Biquad = pass(f, q, rate, false)
-            fun highPass(f: Float, q: Float, rate: Float): Biquad = pass(f, q, rate, true)
-            fun notch(f: Float, q: Float, rate: Float): Biquad {
-                val w = (2f * PI.toFloat() * f / rate).coerceIn(.0001f, PI.toFloat() - .0001f); val c = cos(w); val s = sin(w); val alpha = s / (2f * q.coerceAtLeast(.1f)); val a0 = 1f + alpha
-                return Biquad(1f / a0, -2f * c / a0, 1f / a0, -2f * c / a0, (1f - alpha) / a0)
-            }
-            private fun pass(f: Float, q: Float, rate: Float, high: Boolean): Biquad {
-                val w = (2f * PI.toFloat() * f / rate).coerceIn(.0001f, PI.toFloat() - .0001f); val c = cos(w); val s = sin(w); val alpha = s / (2f * q.coerceAtLeast(.1f)); val a0 = 1f + alpha
-                val b0 = if (high) (1f + c) / 2f else (1f - c) / 2f; val b1 = if (high) -(1f + c) else 1f - c; val b2 = b0
-                return Biquad(b0 / a0, b1 / a0, b2 / a0, -2f * c / a0, (1f - alpha) / a0)
-            }
-            private fun shelf(f: Float, g: Float, slope: Float, rate: Float, low: Boolean): Biquad {
-                val a = 10f.pow(g / 40f); val w = (2f * PI.toFloat() * f / rate).coerceIn(.0001f, PI.toFloat() - .0001f); val c = cos(w); val s = sin(w)
-                val alpha = s / 2f * sqrt((a + 1f / a) * (1f / slope - 1f) + 2f); val k = 2f * sqrt(a) * alpha
-                val v = if (low) floatArrayOf(a * ((a + 1f) - (a - 1f) * c + k), 2f * a * ((a - 1f) - (a + 1f) * c), a * ((a + 1f) - (a - 1f) * c - k), (a + 1f) + (a - 1f) * c + k, -2f * ((a - 1f) + (a + 1f) * c), (a + 1f) + (a - 1f) * c - k) else floatArrayOf(a * ((a + 1f) + (a - 1f) * c + k), -2f * a * ((a - 1f) + (a + 1f) * c), a * ((a + 1f) + (a - 1f) * c - k), (a + 1f) - (a - 1f) * c + k, 2f * ((a - 1f) - (a + 1f) * c), (a + 1f) - (a - 1f) * c - k)
-                return Biquad(v[0] / v[3], v[1] / v[3], v[2] / v[3], v[4] / v[3], v[5] / v[3])
-            }
+            fun lowShelf(f: Float, g: Float, s: Float, r: Float): Biquad = Biquad(BiquadDesign.lowShelf(f, g, s, r))
+            fun highShelf(f: Float, g: Float, s: Float, r: Float): Biquad = Biquad(BiquadDesign.highShelf(f, g, s, r))
+            fun lowPass(f: Float, q: Float, rate: Float): Biquad = Biquad(BiquadDesign.lowPass(f, q, rate))
+            fun highPass(f: Float, q: Float, rate: Float): Biquad = Biquad(BiquadDesign.highPass(f, q, rate))
+            fun notch(f: Float, q: Float, rate: Float): Biquad = Biquad(BiquadDesign.notch(f, q, rate))
         }
+
+        private constructor(coefficients: BiquadCoefficients) : this(coefficients.b0, coefficients.b1, coefficients.b2, coefficients.a1, coefficients.a2)
     }
 }

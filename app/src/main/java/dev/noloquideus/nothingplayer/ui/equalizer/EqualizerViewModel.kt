@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.ui.equalizer
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
+import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
 import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
 import dev.noloquideus.nothingplayer.equalizer.defaultGains
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
@@ -20,12 +21,14 @@ class EqualizerViewModel(
     val settings: StateFlow<EqualizerSettings> = repository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     fun setEnabled(value: Boolean) = scope.launch { repository.setEnabled(value) }
     fun setAndroidAudioFx(value: Boolean) = scope.launch { repository.setAndroidAudioFx(value) }
-    fun setEngine(androidAudioFx: Boolean) = scope.launch {
-        repository.setAndroidAudioFx(androidAudioFx)
-        // The custom engine owns the complete in-process chain; Android FX
-        // must leave it in the basic/bypassed mode to avoid double processing.
-        repository.setParametric(!androidAudioFx)
+    fun setEngine(engine: AudioEngineType) = scope.launch {
+        repository.setEngine(engine)
     }
+
+    /** Compatibility overload for callers that still pass the legacy flag. */
+    fun setEngine(androidAudioFx: Boolean) = setEngine(
+        if (androidAudioFx) AudioEngineType.ANDROID_AUDIO_FX else AudioEngineType.NOTHING_DSP,
+    )
     fun setParametric(value: Boolean) = scope.launch { repository.setParametric(value) }
     fun setPreset(preset: EqualizerPreset) = scope.launch {
         val gains = if (preset == EqualizerPreset.CUSTOM) settings.value.gains else preset.defaultGains()
@@ -48,4 +51,5 @@ class EqualizerViewModel(
     fun setCompressorRatio(value: Float) = scope.launch { repository.setCompressorRatio(value) }
     fun setStereoWidth(value: Float) = scope.launch { repository.setStereoWidth(value) }
     fun setLimiterEnabled(value: Boolean) = scope.launch { repository.setLimiterEnabled(value) }
+    fun reset() = scope.launch { repository.reset() }
 }

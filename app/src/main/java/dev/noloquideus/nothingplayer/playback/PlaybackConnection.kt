@@ -3,7 +3,6 @@ package dev.noloquideus.nothingplayer.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
-import android.os.SystemClock
 import dev.noloquideus.nothingplayer.data.audioLocationUri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -11,12 +10,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.radio.RadioStation
 import dev.noloquideus.nothingplayer.remote.RemoteTrack
@@ -28,12 +26,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -89,22 +84,23 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     private var crossfadePreset = resumePrefs.getString(KEY_CROSSFADE_PRESET, CrossfadePreset.EQUAL_POWER.name)
         ?.let { runCatching { CrossfadePreset.valueOf(it) }.getOrNull() } ?: CrossfadePreset.EQUAL_POWER
     private var trackCrossfades: Map<String, CrossfadeConfig> = emptyMap()
+    /** EQ profiles already resolved for the active queue, including playlist overrides. */
+    private var trackEqualizers: Map<String, EqualizerSettings?> = emptyMap()
     private var previousMediaId: String? = null
     private var radioRetryJob: Job? = null
     private var radioRetryAttempt = 0
     private var playbackError: PlaybackFailure? = null
     private var failedMediaId: String? = null
-    private var overlapPlayer: ExoPlayer? = null
-    private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
-    private var overlapMediaId: String? = null
-    private var overlapJob: Job? = null
-    private var suppressTransitionFade = false
-
-    init {
-        scope.launch {
-            runtime.equalizerSettings.collect { overlapParametricEq.setSettings(it) }
-        }
-    }
+    private val crossfadeController = CrossfadeController(
+        appContext = appContext,
+        runtime = runtime,
+        scope = scope,
+        playerProvider = { _controller.value },
+        configProvider = ::effectiveCrossfade,
+        presetProvider = { crossfadePreset },
+        equalizerProvider = { trackEqualizers },
+        baseVolumeProvider = ::baseVolume,
+    )
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -123,12 +119,15 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
                 playbackError = null
             }
             previousMediaId = mediaItem?.mediaId
-            if (suppressTransitionFade) suppressTransitionFade = false
+            if (crossfadeController.consumeSuppressTransitionFade())
             else player.volume = baseVolume(mediaItem?.mediaId)
             publish(player)
         }
         override fun onPlayerError(error: PlaybackException) {
+            crossfadeController.cancel()
             val player = _controller.value ?: return
+            runtime.setPauseAtEnd(false)
+            player.volume = baseVolume(player.currentMediaItem?.mediaId)
             playbackError = PlaybackFailure.from(error)
             failedMediaId = player.currentMediaItem?.mediaId
             if (player.currentMediaItem?.mediaId?.startsWith(RADIO_MEDIA_PREFIX) == true) scheduleRadioReconnect(player)
@@ -154,11 +153,14 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     }
 
     fun setQueue(tracks: List<Track>, force: Boolean = false, albumId: Long? = null) {
-        cancelOverlap()
+        crossfadeController.cancel()
         if (!force && albumId != _activeAlbumId.value) return
         if (force) setActiveAlbum(albumId)
         trackCrossfades = tracks.associate { track ->
             track.uri to CrossfadeConfig(track.crossfadeEnabled, track.crossfadeDurationMs)
+        }
+        trackEqualizers = tracks.associate { track ->
+            track.uri to track.personalSettings().equalizer
         }
         val player = _controller.value ?: return
         runtime.setPauseAtEnd(false)
@@ -247,7 +249,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     }
 
     fun playRadio(station: RadioStation, resolvedUrl: String) {
-        cancelOverlap()
+        crossfadeController.cancel()
         val player = _controller.value ?: return
         setActiveAlbum(null)
         val mediaId = "$RADIO_MEDIA_PREFIX${station.stationUuid}"
@@ -280,7 +282,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     }
 
     fun playRemoteTrack(track: RemoteTrack, queue: List<RemoteTrack>) {
-        cancelOverlap()
+        crossfadeController.cancel()
         val player = _controller.value ?: return
         setActiveAlbum(null)
         val items = queue.map { item ->
@@ -302,10 +304,10 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     }
 
     fun togglePlayPause() = _controller.value?.let {
-        if (it.isPlaying) { cancelOverlap(); it.pause() } else it.play()
+        if (it.isPlaying) { crossfadeController.cancel(); it.pause() } else it.play()
     } ?: Unit
     fun seekTo(positionMs: Long) {
-        cancelOverlap()
+        crossfadeController.cancel()
         _controller.value?.seekTo(positionMs)
     }
     fun setLoopStart() {
@@ -330,7 +332,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         crossfadeEnabled = enabled
         resumePrefs.edit().putBoolean(KEY_CROSSFADE_ENABLED, enabled).apply()
         if (!effectiveCrossfade(_controller.value?.currentMediaItem?.mediaId).enabled) {
-            cancelOverlap()
+            crossfadeController.cancel()
             _controller.value?.let { it.volume = baseVolume(it.currentMediaItem?.mediaId) }
         }
         _controller.value?.let(::publish)
@@ -348,8 +350,8 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     fun setPlaybackSpeed(speed: Float) = setPlaybackParameters(speed = speed)
     fun setPlaybackPitch(pitch: Float) = setPlaybackParameters(pitch = pitch)
     fun resetPlaybackParameters() = setPlaybackParameters(speed = 1f, pitch = 1f)
-    fun previous() { cancelOverlap(); _controller.value?.seekToPreviousMediaItem() }
-    fun next() { cancelOverlap(); _controller.value?.seekToNextMediaItem() }
+    fun previous() { crossfadeController.cancel(); _controller.value?.seekToPreviousMediaItem() }
+    fun next() { crossfadeController.cancel(); _controller.value?.seekToNextMediaItem() }
     fun playNext(track: Track) {
         val player = _controller.value ?: return
         val source = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == track.uri } ?: return
@@ -402,7 +404,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
             radioRetryJob = null
             radioRetryAttempt = 0
         }
-        maybeStartTrueCrossfade(player)
+        crossfadeController.maybeStart(player)
         val loopEnd = loopEndMs
         if (loopStartMs != null && loopEnd != null && player.currentPosition >= loopEnd) {
             player.seekTo(loopStartMs!!)
@@ -457,133 +459,6 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         }
     }
 
-    /**
-     * Starts the next item on a second ExoPlayer before the current item ends.
-     * The MediaSession player is paused exactly at the boundary, moved to the
-     * secondary player's current position, and resumed, preserving the queue.
-     */
-    private fun maybeStartTrueCrossfade(player: Player) {
-        // A paused track must never prepare or start the secondary player.
-        // publish() is also called from pause events, so checking only the
-        // remaining duration would incorrectly start a crossfade in the
-        // background when the user pauses near the end of the track.
-        if (!player.isPlaying) {
-            if (overlapJob != null || overlapMediaId != null) cancelOverlap()
-            return
-        }
-        val mediaId = player.currentMediaItem?.mediaId ?: return
-        val config = effectiveCrossfade(mediaId)
-        val nextIndex = player.nextMediaItemIndex
-        if (!config.enabled || nextIndex == C.INDEX_UNSET || player.duration <= 0L) {
-            if (overlapJob == null && player.volume != baseVolume(mediaId)) player.volume = baseVolume(mediaId)
-            return
-        }
-        if (overlapJob != null || overlapMediaId == mediaId) return
-        val remaining = player.duration - player.currentPosition
-        if (remaining !in 1..config.durationMs) return
-        val nextItem = player.getMediaItemAt(nextIndex)
-        val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext)
-            .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapParametricEq))
-            .build().also { created ->
-            created.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                false,
-            )
-            created.repeatMode = Player.REPEAT_MODE_OFF
-            overlapPlayer = created
-        }
-        overlapMediaId = mediaId
-        runtime.setPauseAtEnd(true)
-        secondary.stop()
-        secondary.clearMediaItems()
-        secondary.setMediaItem(nextItem)
-        // The overlap player is a second ExoPlayer instance, so it does not
-        // inherit the primary player's current speed/pitch automatically.
-        secondary.setPlaybackParameters(player.playbackParameters)
-        secondary.volume = 0f
-        secondary.prepare()
-        secondary.play()
-        overlapJob = scope.launch {
-            var handedOff = false
-            try {
-                // Do not fade in a player that is still buffering. This keeps
-                // the overlap continuous instead of fading into silence.
-                val readyDeadline = SystemClock.elapsedRealtime() + 2_000L
-                while (isActive && secondary.playbackState != Player.STATE_READY && SystemClock.elapsedRealtime() < readyDeadline) {
-                    delay(10L)
-                }
-                if (!isActive || secondary.playbackState != Player.STATE_READY) return@launch
-                val fadeStart = (player.duration - config.durationMs).coerceAtLeast(0L)
-                while (isActive && player.currentMediaItem?.mediaId == mediaId && player.currentPosition < player.duration) {
-                    if (secondary.playbackParameters != player.playbackParameters) {
-                        secondary.setPlaybackParameters(player.playbackParameters)
-                    }
-                    val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
-                    val (outgoing, incoming, safetyGain) = crossfadeGains(crossfadePreset, progress)
-                    player.volume = baseVolume(mediaId) * outgoing * safetyGain
-                    secondary.volume = baseVolume(nextItem.mediaId) * incoming * safetyGain
-                    delay(20L)
-                }
-                if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
-                val nextPosition = secondary.currentPosition.coerceAtLeast(0L)
-                secondary.pause()
-                suppressTransitionFade = true
-                runtime.setPauseAtEnd(false)
-                player.seekToNextMediaItem()
-                player.seekTo(nextPosition)
-                player.volume = baseVolume(nextItem.mediaId)
-                player.play()
-                handedOff = true
-                secondary.clearMediaItems()
-                overlapMediaId = nextItem.mediaId
-            } finally {
-                if (!handedOff) {
-                    secondary.pause()
-                    secondary.clearMediaItems()
-                    secondary.volume = 0f
-                    overlapMediaId = null
-                }
-                overlapJob = null
-            }
-        }
-    }
-
-    private fun crossfadeGains(preset: CrossfadePreset, progress: Float): Triple<Float, Float, Float> {
-        val p = progress.coerceIn(0f, 1f)
-        return when (preset) {
-            CrossfadePreset.EQUAL_POWER -> {
-                val angle = p * (Math.PI.toFloat() / 2f)
-                Triple(cos(angle), sin(angle), EQUAL_POWER_GAIN)
-            }
-            CrossfadePreset.LINEAR -> Triple(1f - p, p, 1f)
-            CrossfadePreset.SMOOTH -> {
-                val smooth = p * p * (3f - 2f * p)
-                Triple(1f - smooth, smooth, 1f)
-            }
-            CrossfadePreset.LONG_BLEND -> {
-                val smooth = p * p * p * (p * (p * 6f - 15f) + 10f)
-                Triple(1f - smooth, smooth, .92f)
-            }
-            CrossfadePreset.QUICK_CUT -> {
-                val cut = ((p - .65f) / .35f).coerceIn(0f, 1f)
-                Triple(1f - cut, if (p < .65f) 0f else (p - .65f) / .35f, 1f)
-            }
-        }
-    }
-
-    private fun cancelOverlap() {
-        overlapJob?.cancel()
-        overlapJob = null
-        overlapMediaId = null
-        suppressTransitionFade = false
-        runtime.setPauseAtEnd(false)
-        overlapPlayer?.let { secondary ->
-            secondary.pause()
-            secondary.clearMediaItems()
-            secondary.volume = 0f
-        }
-    }
-
     private fun effectiveCrossfade(mediaId: String?): ResolvedCrossfade {
         val override = mediaId?.let(trackCrossfades::get)
         return ResolvedCrossfade(
@@ -626,7 +501,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     }
 
     fun disconnect() {
-        cancelOverlap()
+        crossfadeController.close()
         controllerFuture?.cancel(true)
         controllerFuture = null
         radioRetryJob?.cancel()
@@ -642,8 +517,6 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         previousMediaId = null
         playbackError = null
         failedMediaId = null
-        overlapPlayer?.release()
-        overlapPlayer = null
         _state.value = _state.value.copy(isConnected = false)
     }
 
@@ -669,9 +542,5 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         const val KEY_CROSSFADE_PRESET = "crossfade_preset"
         const val KEY_ALBUM_ID = "active_album_id"
         const val MAX_RADIO_RETRIES = 4
-        const val EQUAL_POWER_GAIN = 0.70710677f
     }
-
-    private data class CrossfadeConfig(val enabled: Boolean?, val durationMs: Long?)
-    private data class ResolvedCrossfade(val enabled: Boolean, val durationMs: Long, val overridden: Boolean)
 }
