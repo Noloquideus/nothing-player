@@ -117,6 +117,25 @@ class RemoteMusicViewModel(
         }
     }
 
+    fun connectJamendo(clientId: String) = connect { repository.connectJamendo(clientId) }
+    fun connectPlex(server: String, token: String) = connect { repository.connectPlex(server, token) }
+    fun connectWebDav(server: String, username: String, password: String) = connect { repository.connectWebDav(server, username, password) }
+    fun connectSoundCloud(clientId: String, clientSecret: String) = connect { repository.connectSoundCloud(clientId, clientSecret) }
+    fun connectInternetArchive() = connect { repository.connectInternetArchive() }
+
+    private fun connect(action: suspend () -> RemoteAccount) {
+        scope.launch {
+            _state.update { it.copy(connecting = true, error = null) }
+            try {
+                val account = action()
+                _state.update { it.copy(accounts = repository.accounts, selectedAccount = account.id, tracks = emptyList(), connecting = false) }
+                refresh()
+            } catch (failure: Exception) {
+                _state.update { it.copy(connecting = false, error = failure.message ?: "Could not connect") }
+            }
+        }
+    }
+
     fun setAudiusKey(key: String) {
         scope.launch {
             try {

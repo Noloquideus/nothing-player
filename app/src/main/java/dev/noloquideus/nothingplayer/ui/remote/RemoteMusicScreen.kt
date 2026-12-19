@@ -82,6 +82,11 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                             DropdownMenuItem(text = { Text("OpenSubsonic / Navidrome") }, onClick = { showMenu = false; addService = RemoteService.SUBSONIC })
                             DropdownMenuItem(text = { Text("Jellyfin") }, onClick = { showMenu = false; addService = RemoteService.JELLYFIN })
                             DropdownMenuItem(text = { Text("Audius API key (optional)") }, onClick = { showMenu = false; audiusKeyDialog = true })
+                            DropdownMenuItem(text = { Text("Jamendo") }, onClick = { showMenu = false; addService = RemoteService.JAMENDO })
+                            DropdownMenuItem(text = { Text("Plex") }, onClick = { showMenu = false; addService = RemoteService.PLEX })
+                            DropdownMenuItem(text = { Text("Nextcloud / WebDAV") }, onClick = { showMenu = false; addService = RemoteService.WEBDAV })
+                            DropdownMenuItem(text = { Text("Internet Archive") }, onClick = { showMenu = false; viewModel.connectInternetArchive() })
+                            DropdownMenuItem(text = { Text("SoundCloud") }, onClick = { showMenu = false; addService = RemoteService.SOUNDCLOUD })
                         }
                     }
                 }
@@ -142,8 +147,15 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
     addService?.let { service ->
         ConnectDialog(service, state.connecting, onDismiss = { if (!state.connecting) addService = null },
             onConnect = { server, user, secret, apiKey ->
-                if (service == RemoteService.SUBSONIC) viewModel.connectSubsonic(server, user, secret, apiKey)
-                else viewModel.connectJellyfin(server, user, secret)
+                when (service) {
+                    RemoteService.SUBSONIC -> viewModel.connectSubsonic(server, user, secret, apiKey)
+                    RemoteService.JELLYFIN -> viewModel.connectJellyfin(server, user, secret)
+                    RemoteService.JAMENDO -> viewModel.connectJamendo(secret)
+                    RemoteService.PLEX -> viewModel.connectPlex(server, secret)
+                    RemoteService.WEBDAV -> viewModel.connectWebDav(server, user, secret)
+                    RemoteService.SOUNDCLOUD -> viewModel.connectSoundCloud(user, secret)
+                    else -> Unit
+                }
                 addService = null
             })
     }
@@ -186,23 +198,36 @@ private fun ConnectDialog(service: RemoteService, connecting: Boolean, onDismiss
     var username by remember(service) { mutableStateOf("") }
     var secret by remember(service) { mutableStateOf("") }
     var apiKey by remember(service) { mutableStateOf(false) }
+    val publicCatalog = service == RemoteService.JAMENDO
+    val soundCloud = service == RemoteService.SOUNDCLOUD
+    val needsServer = service == RemoteService.SUBSONIC || service == RemoteService.JELLYFIN || service == RemoteService.PLEX || service == RemoteService.WEBDAV
+    val title = when (service) {
+        RemoteService.JAMENDO -> "CONNECT JAMENDO"
+        RemoteService.PLEX -> "CONNECT PLEX"
+        RemoteService.WEBDAV -> "CONNECT NEXTCLOUD / WEBDAV"
+        RemoteService.SOUNDCLOUD -> "CONNECT SOUNDCLOUD"
+        RemoteService.JELLYFIN -> "CONNECT JELLYFIN"
+        else -> "CONNECT OPEN SUBSONIC"
+    }
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(if (service == RemoteService.JELLYFIN) "CONNECT JELLYFIN" else "CONNECT OPEN SUBSONIC") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Use your own server. Tracks remain in a separate online library.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(server, { server = it }, label = { Text("Server URL") }, placeholder = { Text("https://music.example.com") }, singleLine = true)
+                Text(if (publicCatalog) "Use your Jamendo client ID. Public Creative Commons music stays online-only." else "Tracks remain in a separate online library.", style = MaterialTheme.typography.bodySmall)
+                if (needsServer) OutlinedTextField(server, { server = it }, label = { Text("${if (service == RemoteService.WEBDAV) "WebDAV " else ""}Server URL") }, placeholder = { Text("https://music.example.com") }, singleLine = true)
                 if (service == RemoteService.SUBSONIC) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { apiKey = !apiKey }) { Text(if (apiKey) "● API KEY" else "○ API KEY") }
                         Text("Navidrome: use username and password", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                if (!apiKey || service == RemoteService.JELLYFIN) OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
-                OutlinedTextField(secret, { secret = it }, label = { Text(if (apiKey) "API key" else "Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                if (service == RemoteService.SOUNDCLOUD) OutlinedTextField(username, { username = it }, label = { Text("Client ID") }, singleLine = true)
+                else if (service == RemoteService.JAMENDO) Unit
+                else if (!apiKey || service == RemoteService.JELLYFIN || service == RemoteService.WEBDAV) OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
+                OutlinedTextField(secret, { secret = it }, label = { Text(when (service) { RemoteService.JAMENDO -> "Client ID"; RemoteService.PLEX -> "X-Plex-Token"; RemoteService.SOUNDCLOUD -> "Client secret"; RemoteService.WEBDAV -> "App password"; else -> if (apiKey) "API key" else "Password" }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                 if (server.startsWith("http://")) Text("HTTP is unencrypted. Use only a trusted local server.", color = NothingRed, style = MaterialTheme.typography.labelSmall)
             }
         },
-        confirmButton = { Button(onClick = { onConnect(server, username, secret, apiKey) }, enabled = !connecting && server.isNotBlank() && secret.isNotBlank()) { Text("CONNECT") } },
+        confirmButton = { Button(onClick = { onConnect(server, username, secret, apiKey) }, enabled = !connecting && (!needsServer || server.isNotBlank()) && secret.isNotBlank() && (!soundCloud || username.isNotBlank())) { Text("CONNECT") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } })
 }

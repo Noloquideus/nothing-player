@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import org.json.JSONArray
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.UUID
@@ -24,7 +25,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class RemoteService { SUBSONIC, JELLYFIN, AUDIUS }
+enum class RemoteService { SUBSONIC, JELLYFIN, AUDIUS, JAMENDO, PLEX, WEBDAV, INTERNET_ARCHIVE, SOUNDCLOUD }
 
 @Serializable
 data class RemoteAccount(
@@ -36,6 +37,7 @@ data class RemoteAccount(
     val secret: String = "",
     val apiKey: Boolean = false,
     val userId: String = "",
+    val clientSecret: String = "",
 )
 
 data class RemoteTrack(
@@ -97,6 +99,50 @@ class RemoteMusicRepository(context: Context) {
         add(account)
     }
 
+    suspend fun connectJamendo(clientId: String): RemoteAccount = withContext(Dispatchers.IO) {
+        require(clientId.isNotBlank()) { "Enter the Jamendo client ID" }
+        val account = RemoteAccount("jamendo", RemoteService.JAMENDO, "Jamendo", "https://api.jamendo.com/v3.0", secret = clientId.trim(), apiKey = true)
+        jamendoTracks(account, "", 0, 1)
+        add(account)
+        account
+    }
+
+    suspend fun connectPlex(server: String, token: String): RemoteAccount = withContext(Dispatchers.IO) {
+        val base = normalizeServer(server)
+        require(token.isNotBlank()) { "Enter the Plex token" }
+        val account = RemoteAccount(UUID.randomUUID().toString(), RemoteService.PLEX, "Plex · ${base.hostLabel()}", base, secret = token.trim(), apiKey = true)
+        requestText(Request.Builder().url("$base/library/sections").header("X-Plex-Token", account.secret).build())
+        add(account)
+        account
+    }
+
+    suspend fun connectWebDav(server: String, username: String, appPassword: String): RemoteAccount = withContext(Dispatchers.IO) {
+        val base = normalizeServer(server)
+        require(username.isNotBlank() && appPassword.isNotBlank()) { "Enter the WebDAV username and app password" }
+        val account = RemoteAccount(UUID.randomUUID().toString(), RemoteService.WEBDAV, "WebDAV · ${base.hostLabel()}", base, username.trim(), appPassword.trim())
+        webDavTracks(account, "", 0, 1)
+        add(account)
+        account
+    }
+
+    suspend fun connectSoundCloud(clientId: String, clientSecret: String): RemoteAccount = withContext(Dispatchers.IO) {
+        require(clientId.isNotBlank() && clientSecret.isNotBlank()) { "Enter the SoundCloud client ID and client secret" }
+        val basic = Base64.encodeToString("${clientId.trim()}:${clientSecret.trim()}".toByteArray(), Base64.NO_WRAP)
+        val body = "grant_type=client_credentials".toRequestBody("application/x-www-form-urlencoded".toMediaType())
+        val tokenJson = requestJson(Request.Builder().url("https://secure.soundcloud.com/oauth/token").header("Authorization", "Basic $basic").header("Accept", "application/json").post(body).build())
+        val token = tokenJson.optString("access_token")
+        require(token.isNotBlank()) { "SoundCloud did not return an access token" }
+        val account = RemoteAccount("soundcloud", RemoteService.SOUNDCLOUD, "SoundCloud", "https://api.soundcloud.com", username = clientId.trim(), secret = token, clientSecret = clientSecret.trim())
+        add(account)
+        account
+    }
+
+    suspend fun connectInternetArchive(): RemoteAccount = withContext(Dispatchers.IO) {
+        val account = RemoteAccount("internet-archive", RemoteService.INTERNET_ARCHIVE, "Internet Archive", "https://archive.org")
+        add(account)
+        account
+    }
+
     fun remove(id: String) {
         accounts = accounts.filterNot { it.id == id }
         saveAccounts()
@@ -109,6 +155,11 @@ class RemoteMusicRepository(context: Context) {
             RemoteService.SUBSONIC -> subsonicTracks(account, query, offset, limit)
             RemoteService.JELLYFIN -> jellyfinTracks(account, query, offset, limit)
             RemoteService.AUDIUS -> audiusTracks(account, query, offset, limit)
+            RemoteService.JAMENDO -> jamendoTracks(account, query, offset, limit)
+            RemoteService.PLEX -> plexTracks(account, query, offset, limit)
+            RemoteService.WEBDAV -> webDavTracks(account, query, offset, limit)
+            RemoteService.INTERNET_ARCHIVE -> internetArchiveTracks(account, query, offset, limit)
+            RemoteService.SOUNDCLOUD -> soundCloudTracks(account, query, offset, limit)
         }
     }
 
@@ -165,6 +216,86 @@ class RemoteMusicRepository(context: Context) {
         return RemotePage(tracks, tracks.size == limit)
     }
 
+    private fun jamendoTracks(account: RemoteAccount, query: String, offset: Int, limit: Int): RemotePage {
+        val builder = "${account.serverUrl}/tracks/".toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("client_id", account.secret).addQueryParameter("format", "json")
+            .addQueryParameter("limit", limit.toString()).addQueryParameter("offset", offset.toString())
+        if (query.isNotBlank()) builder.addQueryParameter("search", query)
+        val data = requestJson(Request.Builder().url(builder.build()).build()).optJSONArray("results")
+        val tracks = (0 until (data?.length() ?: 0)).mapNotNull { index ->
+            val item = data?.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val stream = item.optString("audio").ifBlank { item.optString("audiodownload") }.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            RemoteTrack(id, account.id, item.optString("name", "Unknown track"), item.optString("artist_name", "Unknown artist"), item.optString("album_name"), item.optLong("duration") * 1000L, item.optString("album_image").takeIf(String::isNotBlank), stream)
+        }
+        return RemotePage(tracks, tracks.size == limit)
+    }
+
+    private fun plexTracks(account: RemoteAccount, query: String, offset: Int, limit: Int): RemotePage {
+        val sections = JSONObject(requestText(Request.Builder().url("${account.serverUrl}/library/sections").header("X-Plex-Token", account.secret).header("Accept", "application/json").build()))
+            .optJSONObject("MediaContainer")?.optJSONArray("Directory")
+        val music = (0 until (sections?.length() ?: 0)).mapNotNull { sections?.optJSONObject(it) }
+            .firstOrNull { it.optString("type") == "artist" || it.optString("type") == "music" }
+            ?: return RemotePage(emptyList(), false)
+        val builder = "${account.serverUrl}${music.optString("key")}/all".toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("type", "10").addQueryParameter("X-Plex-Token", account.secret)
+            .addQueryParameter("X-Plex-Container-Start", offset.toString()).addQueryParameter("X-Plex-Container-Size", limit.toString())
+        if (query.isNotBlank()) builder.addQueryParameter("title", query)
+        val root = JSONObject(requestText(Request.Builder().url(builder.build()).header("X-Plex-Token", account.secret).header("Accept", "application/json").build())).optJSONObject("MediaContainer")
+        val metadata = root?.optJSONArray("Metadata")
+        val tracks = (0 until (metadata?.length() ?: 0)).mapNotNull { index ->
+            val item = metadata?.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("ratingKey").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            RemoteTrack(id, account.id, item.optString("title", "Unknown track"), item.optString("grandparentTitle", item.optString("parentTitle", "Unknown artist")), item.optString("parentTitle"), item.optLong("duration"), null, "${account.serverUrl}/library/metadata/$id?X-Plex-Token=${account.secret}")
+        }
+        return RemotePage(tracks, (offset + tracks.size) < (root?.optInt("totalSize", offset + tracks.size) ?: offset + tracks.size))
+    }
+
+    private fun webDavTracks(account: RemoteAccount, query: String, offset: Int, limit: Int): RemotePage {
+        val credentials = Base64.encodeToString("${account.username}:${account.secret}".toByteArray(), Base64.NO_WRAP)
+        val body = "".toRequestBody("application/xml".toMediaType())
+        val text = requestText(Request.Builder().url(account.serverUrl).header("Authorization", "Basic $credentials").header("Depth", "1").method("PROPFIND", body).build())
+        val hrefs = Regex("<d:href>(.*?)</d:href>|<href>(.*?)</href>", RegexOption.IGNORE_CASE).findAll(text).mapNotNull { it.groupValues.drop(1).firstOrNull(String::isNotBlank) }.toList()
+        val tracks = hrefs.mapNotNull { raw ->
+            val decoded = raw.replace("&amp;", "&")
+            val name = decoded.substringAfterLast('/').substringBefore('?')
+            if (name.substringAfterLast('.', "").lowercase() !in setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus")) return@mapNotNull null
+            if (query.isNotBlank() && !name.contains(query, true)) return@mapNotNull null
+            val url = if (decoded.startsWith("http")) decoded else account.serverUrl.trimEnd('/') + "/" + decoded.trimStart('/')
+            RemoteTrack(url, account.id, name.substringBeforeLast('.'), "WebDAV", streamUrl = url)
+        }.drop(offset).take(limit)
+        return RemotePage(tracks, tracks.size == limit)
+    }
+
+    private fun internetArchiveTracks(account: RemoteAccount, query: String, offset: Int, limit: Int): RemotePage {
+        val q = if (query.isBlank()) "mediatype:audio" else "mediatype:audio AND (title:(${query}) OR creator:(${query}))"
+        val search = "${account.serverUrl}/advancedsearch.php".toHttpUrlOrNull()!!.newBuilder().addQueryParameter("q", q).addQueryParameter("fl[]", "identifier,title,creator").addQueryParameter("output", "json").addQueryParameter("rows", limit.toString()).addQueryParameter("page", (offset / limit + 1).toString()).build()
+        val docs = requestJson(Request.Builder().url(search).build()).optJSONObject("response")?.optJSONArray("docs")
+        val tracks = (0 until (docs?.length() ?: 0)).mapNotNull { index ->
+            val item = docs?.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("identifier").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val meta = runCatching { requestJson(Request.Builder().url("${account.serverUrl}/metadata/$id").build()) }.getOrNull()
+            val files = meta?.optJSONArray("files") ?: return@mapNotNull null
+            val file = (0 until files.length()).mapNotNull { files.optJSONObject(it) }.firstOrNull { f -> f.optString("name").substringAfterLast('.', "").lowercase() in setOf("mp3", "flac", "ogg", "wav", "m4a") } ?: return@mapNotNull null
+            val fileName = file.optString("name")
+            RemoteTrack("$id:$fileName", account.id, item.optString("title", id), item.optString("creator", "Internet Archive"), streamUrl = "${account.serverUrl}/download/$id/${fileName.split('/').joinToString("/")}")
+        }
+        return RemotePage(tracks, tracks.size == limit)
+    }
+
+    private fun soundCloudTracks(account: RemoteAccount, query: String, offset: Int, limit: Int): RemotePage {
+        val builder = "${account.serverUrl}/tracks".toHttpUrlOrNull()!!.newBuilder().addQueryParameter("limit", limit.toString()).addQueryParameter("offset", offset.toString()).addQueryParameter("access", "playable")
+        if (query.isNotBlank()) builder.addQueryParameter("q", query)
+        val root = requestArray(Request.Builder().url(builder.build()).header("Authorization", "OAuth ${account.secret}").build())
+        val tracks = (0 until root.length()).mapNotNull { index ->
+            val item = root.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val stream = item.optString("stream_url").takeIf(String::isNotBlank) ?: "${account.serverUrl}/tracks/$id/stream"
+            RemoteTrack(id, account.id, item.optString("title", "Unknown track"), item.optJSONObject("user")?.optString("username", "Unknown artist") ?: "Unknown artist", durationMs = item.optLong("duration"), artworkUrl = item.optString("artwork_url").takeIf(String::isNotBlank), streamUrl = stream)
+        }
+        return RemotePage(tracks, tracks.size == limit)
+    }
+
     private fun subsonicResponse(account: RemoteAccount, path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val root = requestJson(Request.Builder().url(subsonicUrl(account, path, params)).build()).optJSONObject("subsonic-response")
             ?: error("Invalid OpenSubsonic response")
@@ -189,6 +320,16 @@ class RemoteMusicRepository(context: Context) {
     private fun requestJson(request: Request): JSONObject = client.newCall(request).execute().use { response ->
         if (!response.isSuccessful) error("Server returned HTTP ${response.code}")
         JSONObject(response.body?.string().orEmpty())
+    }
+
+    private fun requestText(request: Request): String = client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) error("Server returned HTTP ${response.code}")
+        response.body?.string().orEmpty()
+    }
+
+    private fun requestArray(request: Request): JSONArray = client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) error("Server returned HTTP ${response.code}")
+        JSONArray(response.body?.string().orEmpty())
     }
 
     private fun add(account: RemoteAccount) {

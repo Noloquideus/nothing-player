@@ -51,11 +51,13 @@ fun SettingsScreen(
     var protectionOpen by remember { mutableStateOf(false) }
     var progressOpen by remember { mutableStateOf(false) }
     var shazamOpen by remember { mutableStateOf(false) }
+    var comingSoonOpen by remember { mutableStateOf(false) }
     BackHandler {
         when {
             languageOpen -> languageOpen = false
             progressOpen -> progressOpen = false
             shazamOpen -> shazamOpen = false
+            comingSoonOpen -> comingSoonOpen = false
             else -> onBack()
         }
     }
@@ -66,13 +68,15 @@ fun SettingsScreen(
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(if (languageOpen) "LANGUAGE" else if (progressOpen) "PROGRESS BAR" else if (shazamOpen) "SHAZAM" else "SETTINGS", onBack = { when { languageOpen -> languageOpen = false; progressOpen -> progressOpen = false; shazamOpen -> shazamOpen = false; else -> onBack() } }) {
+        ScreenChrome(if (languageOpen) "LANGUAGE" else if (progressOpen) "PROGRESS BAR" else if (shazamOpen) "SHAZAM" else if (comingSoonOpen) "COMING SOON" else "SETTINGS", onBack = { when { languageOpen -> languageOpen = false; progressOpen -> progressOpen = false; shazamOpen -> shazamOpen = false; comingSoonOpen -> comingSoonOpen = false; else -> onBack() } }) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (shazamOpen) {
                     ShazamSettingsContent(recognitionRepository)
+                } else if (comingSoonOpen) {
+                    ComingSoonContent()
                 } else if (progressOpen) {
                     Text("GLOBAL STYLE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -116,6 +120,9 @@ fun SettingsScreen(
                     Button(onClick = { shazamOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("SHAZAM", fontWeight = FontWeight.Bold)
                     }
+                    Button(onClick = { comingSoonOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("COMING SOON", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -137,6 +144,27 @@ fun SettingsScreen(
             },
             dismissButton = { Button(onClick = { protectionOpen = false }) { Text("CLOSE") } },
         )
+    }
+}
+
+@Composable
+private fun ComingSoonContent() {
+    Text("INTEGRATIONS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text("Planned metadata, scrobbling and artwork services. No connections are active yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val services = listOf(
+        "ListenBrainz" to "Listening history, recommendations and playlists",
+        "Last.fm" to "Scrobbling, charts and music statistics",
+        "MusicBrainz" to "Artist, release, ISRC and recording identification",
+        "Cover Art Archive" to "Album artwork linked to MusicBrainz releases",
+        "Wikidata" to "Additional artist, genre and related-resource metadata",
+    )
+    services.forEach { (name, description) ->
+        Button(onClick = { }, modifier = Modifier.fillMaxWidth(), enabled = false) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(name, fontWeight = FontWeight.Bold)
+                Text(description, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
