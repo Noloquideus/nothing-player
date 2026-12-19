@@ -11,6 +11,7 @@ object EqualizerSettingsCodec {
         value.preampDb, value.bassBoostDb, value.loudnessEnabled, value.dynamicBassEnabled,
         value.clarityEnabled, value.compressorEnabled, value.compressorThresholdDb,
         value.compressorRatio, value.stereoWidth, value.limiterEnabled,
+        value.selectedEngine.storageKey,
     ).joinToString("|")
 
     fun decode(raw: String?): EqualizerSettings {
@@ -40,6 +41,8 @@ object EqualizerSettingsCodec {
             compressorThresholdDb = f(16, defaults.compressorThresholdDb).coerceIn(-36f, 0f),
             compressorRatio = f(17, defaults.compressorRatio).coerceIn(1f, 6f), stereoWidth = f(18, defaults.stereoWidth).coerceIn(.8f, 1.2f),
             limiterEnabled = b(19, defaults.limiterEnabled),
+            selectedEngine = AudioEngineType.fromStorageKey(p.getOrNull(20))
+                ?: AudioEngineType.fromLegacy(b(2, defaults.androidAudioFx), b(3, defaults.parametric)),
         )
     }
 }

@@ -47,6 +47,7 @@ import dev.noloquideus.nothingplayer.ui.player.NowPlayingScreen
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
+import dev.noloquideus.nothingplayer.ui.equalizer.DeviceProfilesScreen
 import dev.noloquideus.nothingplayer.ui.audiolab.AudioLabScreen
 import dev.noloquideus.nothingplayer.ui.mixer.MixerScreen
 import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerScreen
@@ -72,6 +73,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
+import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
 import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
@@ -101,6 +103,7 @@ private object Routes {
     const val Network = "network"
     const val Albums = "albums"
     const val Settings = "settings"
+    const val DeviceProfiles = "device_profiles"
 }
 
 private const val NAVIGATION_TRANSITION_DURATION_MS = 220
@@ -138,6 +141,7 @@ fun NothingPlayerApp(
     progressBarSettings: ProgressBarSettingsRepository,
     recognitionRepository: RecognitionRepository,
     audioDnaRepository: AudioDnaRepository,
+    audioDeviceProfiles: AudioDeviceProfileRepository,
 ) {
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
@@ -290,6 +294,7 @@ fun NothingPlayerApp(
                 onOpenAudioLab = { navController.navigate(Routes.AudioLab) },
                 onOpenMixer = { navController.navigate(Routes.Mixer) },
                 onOpenVisualizer = { navController.navigate(Routes.Visualizer) },
+                deviceProfiles = audioDeviceProfiles,
             )
         }
         composable(Routes.Glyph) {
@@ -390,8 +395,10 @@ fun NothingPlayerApp(
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 progressBarSettings = progressBarSettings,
                 recognitionRepository = recognitionRepository,
+                onOpenDeviceProfiles = { navController.navigate(Routes.DeviceProfiles) },
             )
         }
+        composable(Routes.DeviceProfiles) { DeviceProfilesScreen(audioDeviceProfiles, navController::popBackStack) }
     }
     AnimatedVisibility(
         visible = showDock,

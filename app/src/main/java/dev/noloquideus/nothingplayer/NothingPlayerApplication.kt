@@ -18,6 +18,7 @@ import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
+import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
 import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackService
 import dev.noloquideus.nothingplayer.playback.PlaybackRuntime
@@ -71,6 +72,8 @@ class NothingPlayerApplication : Application() {
         private set
     lateinit var equalizerSettings: EqualizerSettingsRepository
         private set
+    lateinit var audioDeviceProfiles: AudioDeviceProfileRepository
+        private set
     lateinit var equalizerViewModel: EqualizerViewModel
         private set
     lateinit var radioViewModel: RadioViewModel
@@ -92,6 +95,7 @@ class NothingPlayerApplication : Application() {
         glyphSettings = container.glyphSettings
         glyphPresets = container.glyphPresets
         equalizerSettings = container.equalizerSettings
+        audioDeviceProfiles = container.audioDeviceProfiles
         equalizerViewModel = EqualizerViewModel(equalizerSettings, playbackRuntime.signalMetrics, applicationScope)
         radioViewModel = RadioViewModel(
             repository = container.radioSources,
@@ -198,8 +202,8 @@ class NothingPlayerApplication : Application() {
                 glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphCustomPresetId)
                 if (track != null) glyphCoordinator.triggerTrackEvent()
             }
-        combine(effectiveTrack, equalizerSettings.settings) { track, global ->
-            track?.personalSettings()?.equalizer ?: global
+        combine(effectiveTrack, equalizerSettings.settings, audioDeviceProfiles.activeProfile) { track, global, device ->
+            track?.personalSettings()?.equalizer ?: device?.settings ?: global
         }.distinctUntilChangedBy { it }
             .collectIn(applicationScope, playbackRuntime::applyEqualizer)
     }

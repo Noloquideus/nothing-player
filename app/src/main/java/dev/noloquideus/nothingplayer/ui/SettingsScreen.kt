@@ -46,6 +46,7 @@ fun SettingsScreen(
     onOpenWrapped: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
     recognitionRepository: RecognitionRepository,
+    onOpenDeviceProfiles: () -> Unit,
 ) {
     var languageOpen by remember { mutableStateOf(false) }
     var protectionOpen by remember { mutableStateOf(false) }
@@ -119,6 +120,9 @@ fun SettingsScreen(
                     }
                     Button(onClick = { shazamOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("SHAZAM", fontWeight = FontWeight.Bold)
+                    }
+                    Button(onClick = onOpenDeviceProfiles, modifier = Modifier.fillMaxWidth()) {
+                        Text("DEVICE PROFILES", fontWeight = FontWeight.Bold)
                     }
                     Button(onClick = { comingSoonOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("COMING SOON", fontWeight = FontWeight.Bold)

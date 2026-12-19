@@ -9,6 +9,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphController
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
+import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
 import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
@@ -34,6 +35,7 @@ class AppContainer(context: Context, runtime: PlaybackRuntime) {
     val glyphSettings by lazy { GlyphSettingsRepository(appContext) }
     val glyphPresets by lazy { GlyphPresetRepository(appContext) }
     val equalizerSettings by lazy { EqualizerSettingsRepository(appContext) }
+    val audioDeviceProfiles by lazy { AudioDeviceProfileRepository(appContext) }
     val radioSources by lazy { RadioSourcesRepository(RadioBrowserRepository()) }
     val radioFavorites by lazy { RadioFavoritesRepository(appContext) }
     val remoteMusic by lazy { RemoteMusicRepository(appContext) }
