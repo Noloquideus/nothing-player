@@ -11,6 +11,7 @@ data class TrackRepositoryDependencies(
     val variantDao: TrackAudioVariantDao,
     val albumDao: AlbumDao,
     val listeningDayDao: ListeningDayDao,
+    val listeningSessionDao: ListeningSessionDao,
     val artwork: ArtworkRepository,
     val files: TrackFileManager,
     val metadata: TrackMetadataRepository,
@@ -25,7 +26,7 @@ data class TrackRepositoryDependencies(
             val trackArtistDao = database.trackArtistDao()
             val artwork = DefaultArtworkRepository()
             val files = AndroidTrackFileManager(context, artwork)
-            return TrackRepositoryDependencies(database, trackDao, artistDao, trackArtistDao, database.trackAudioVariantDao(), database.albumDao(), database.listeningDayDao(), artwork, files, files, files, RoomArtistRepository(artistDao, trackArtistDao), DefaultTrackLyricsRepository())
+            return TrackRepositoryDependencies(database, trackDao, artistDao, trackArtistDao, database.trackAudioVariantDao(), database.albumDao(), database.listeningDayDao(), database.listeningSessionDao(), artwork, files, files, files, RoomArtistRepository(artistDao, trackArtistDao), DefaultTrackLyricsRepository())
         }
     }
 }

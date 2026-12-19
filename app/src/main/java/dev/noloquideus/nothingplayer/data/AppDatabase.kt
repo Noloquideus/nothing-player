@@ -11,7 +11,7 @@ import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskDao
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskEntity
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, AudioDnaAnalysisTaskEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class], version = 20, exportSchema = true)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, AudioDnaAnalysisTaskEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class, ListeningSessionEntity::class], version = 21, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
@@ -21,6 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun trackAudioVariantDao(): TrackAudioVariantDao
     abstract fun albumDao(): AlbumDao
     abstract fun listeningDayDao(): ListeningDayDao
+    abstract fun listeningSessionDao(): ListeningSessionDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -30,7 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "nothing-player.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_21_20).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21).build().also { instance = it }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -193,11 +194,11 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE audio_dna ADD COLUMN dnaCategoryJson TEXT")
             }
         }
-        private val MIGRATION_21_20 = object : Migration(21, 20) {
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Schema 21 only added listening_events. Preserve all library data while
-                // removing the table that is unknown to the rolled-back app version.
-                db.execSQL("DROP TABLE IF EXISTS listening_events")
+                db.execSQL("CREATE TABLE IF NOT EXISTS listening_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, startedAt INTEGER NOT NULL, weekday INTEGER NOT NULL, hourOfDay INTEGER NOT NULL, trackUri TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_listening_sessions_startedAt ON listening_sessions(startedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_listening_sessions_trackUri ON listening_sessions(trackUri)")
             }
         }
     }

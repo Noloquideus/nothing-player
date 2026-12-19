@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.time.LocalDate
+import java.time.ZonedDateTime
+import java.time.ZoneId
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -39,6 +41,7 @@ class TrackRepository(
     private val variantDao = dependencies.variantDao
     private val albumDao = dependencies.albumDao
     private val listeningDayDao = dependencies.listeningDayDao
+    private val listeningSessionDao = dependencies.listeningSessionDao
     private val artworkRepository = dependencies.artwork
     private val fileManager = dependencies.files
     private val metadataRepository = dependencies.metadata
@@ -63,6 +66,7 @@ class TrackRepository(
     val neverPlayed: Flow<List<Track>> = dao.observeNeverPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val favorites: Flow<List<Track>> = dao.observeFavorites().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val listeningDays: Flow<List<ListeningDayEntity>> = listeningDayDao.observeAll()
+    val listeningSessions: Flow<List<ListeningSessionEntity>> = listeningSessionDao.observeAll()
     fun audioVariants(trackUri: String): Flow<List<TrackAudioVariant>> = variantDao.observeForTrack(trackUri)
 
     suspend fun ensureAudioVariant(trackUri: String) = withContext(Dispatchers.IO) {
@@ -96,8 +100,20 @@ class TrackRepository(
 
     suspend fun recordPlayStart(uri: String, day: Long = LocalDate.now().toEpochDay()) = withContext(Dispatchers.IO) {
         val track = dao.getByUri(uri) ?: return@withContext
-        dao.recordPlayStart(uri, System.currentTimeMillis())
+        val now = ZonedDateTime.now(ZoneId.systemDefault())
+        val startedAt = now.toInstant().toEpochMilli()
+        dao.recordPlayStart(uri, startedAt)
         listeningDayDao.recordStart(day, uri, track.title, track.artist)
+        listeningSessionDao.insert(
+            ListeningSessionEntity(
+                startedAt = startedAt,
+                weekday = now.dayOfWeek.value,
+                hourOfDay = now.hour,
+                trackUri = uri,
+                title = track.title,
+                artist = track.artist,
+            )
+        )
     }
     suspend fun recordPlayedMillis(uri: String, deltaMs: Long, day: Long = LocalDate.now().toEpochDay()) = withContext(Dispatchers.IO) {
         if (deltaMs !in 1..60_000) return@withContext

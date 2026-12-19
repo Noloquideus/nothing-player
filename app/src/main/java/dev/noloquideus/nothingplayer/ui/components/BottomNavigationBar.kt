@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ private data class BottomNavItem(
 fun NothingBottomNavigation(
     selected: String,
     onLibrary: () -> Unit,
+    onHub: () -> Unit,
     onShazam: () -> Unit,
     onStudio: () -> Unit,
     onSettings: () -> Unit,
@@ -46,7 +48,7 @@ fun NothingBottomNavigation(
 ) {
     val items = listOf(
         BottomNavItem("library", Icons.Default.MusicNote, "Library", onLibrary),
-        BottomNavItem("radio", null, "Radio", {}),
+        BottomNavItem("hub", Icons.Default.Hub, "Hub", onHub),
         BottomNavItem("identify", null, "Shazam", onShazam),
         BottomNavItem("studio", Icons.Default.Tune, "Studio", onStudio),
         BottomNavItem("settings", Icons.Default.Settings, "Settings", onSettings),
@@ -66,7 +68,7 @@ fun NothingBottomNavigation(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(enabled = item.route != "radio", onClick = item.action),
+                    .clickable(onClick = item.action),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -76,7 +78,6 @@ fun NothingBottomNavigation(
                     contentAlignment = Alignment.Center,
                 ) {
                     when (item.route) {
-                        "radio" -> Icon(painterResource(R.drawable.ic_radio_waves), item.description, tint = iconColor, modifier = Modifier.size(28.dp))
                         "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), item.description, tint = iconColor, modifier = Modifier.size(28.dp))
                         else -> Icon(item.icon!!, item.description, tint = iconColor, modifier = Modifier.size(28.dp))
                     }

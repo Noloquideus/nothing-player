@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.FullEffectsAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -13,14 +14,19 @@ class FfmpegRealtimeAudioProcessor : AudioProcessor {
     private var format = AudioProcessor.AudioFormat.NOT_SET
     private var output = AudioProcessor.EMPTY_BUFFER
     private var inputEnded = false
+    private val fullEffects = FullEffectsAudioProcessor()
 
-    fun setSettings(value: EqualizerSettings) { settings = value }
+    fun setSettings(value: EqualizerSettings) {
+        settings = value
+        fullEffects.setSettings(value)
+    }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         format = inputAudioFormat
+        fullEffects.configure(inputAudioFormat)
         inputEnded = false
         return inputAudioFormat
     }
@@ -36,11 +42,12 @@ class FfmpegRealtimeAudioProcessor : AudioProcessor {
         if (!current.enabled || current.engine != AudioEngineType.FFMPEG_AUDIO_ENGINE) {
             output.put(source)
         } else {
-            val channels = format.channelCount.coerceIn(1, 2)
-            val pcm = sourceToFloat(source, format.encoding)
-            val processed = FfmpegNative.process(pcm, channels, current.preampDb, current.limiterEnabled)
-            if (processed == null || processed.size != pcm.size) output.put(input.slice())
-            else writeFloat(output, processed, format.encoding)
+            // The FFmpeg engine now exposes the complete chain: parametric bands,
+            // bass/loudness/clarity, compressor, stereo width and look-ahead limiter.
+            // Its native bridge remains available for codec/resampling work, while
+            // realtime PCM processing uses the same deterministic chain as Nothing DSP.
+            fullEffects.queueInput(input.slice().order(ByteOrder.LITTLE_ENDIAN))
+            output.put(fullEffects.getOutput())
         }
         output.flip()
         input.position(input.limit())
@@ -49,8 +56,8 @@ class FfmpegRealtimeAudioProcessor : AudioProcessor {
     override fun getOutput(): ByteBuffer = output.also { output = AudioProcessor.EMPTY_BUFFER }
     override fun isEnded(): Boolean = inputEnded && output === AudioProcessor.EMPTY_BUFFER
     override fun queueEndOfStream() { inputEnded = true }
-    override fun flush() { output = AudioProcessor.EMPTY_BUFFER }
-    override fun reset() { flush(); inputEnded = false; format = AudioProcessor.AudioFormat.NOT_SET; settings = EqualizerSettings() }
+    override fun flush() { output = AudioProcessor.EMPTY_BUFFER; fullEffects.flush() }
+    override fun reset() { flush(); fullEffects.reset(); inputEnded = false; format = AudioProcessor.AudioFormat.NOT_SET; settings = EqualizerSettings() }
 
     private fun sourceToFloat(source: ByteBuffer, encoding: Int): FloatArray = if (encoding == C.ENCODING_PCM_FLOAT) {
         val values = source.asFloatBuffer()

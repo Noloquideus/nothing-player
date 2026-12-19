@@ -52,6 +52,7 @@ import dev.noloquideus.nothingplayer.ui.mixer.MixerScreen
 import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
+import dev.noloquideus.nothingplayer.ui.HubScreen
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicScreen
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
@@ -81,6 +82,7 @@ private object Routes {
     const val Studio = "studio"
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
+    const val Hub = "hub"
     const val Remote = "remote"
     const val Identify = "identify"
     const val Wrapped = "wrapped"
@@ -94,7 +96,7 @@ private const val NAVIGATION_TRANSITION_DURATION_MS = 220
 
 private fun navigationIndex(route: String?): Int = when (route) {
     Routes.Library -> 0
-    Routes.Radio -> 1
+    Routes.Hub -> 1
     Routes.Identify -> 2
     Routes.Studio, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.Visualizer, Routes.PlayerAudio -> 3
     Routes.Settings -> 4
@@ -136,7 +138,7 @@ fun NothingPlayerApp(
     }
     val showNowPlaying = currentTrack != null && nowPlayingRevealed
     val isMainScreen = currentRoute == Routes.Library ||
-        currentRoute == Routes.Radio ||
+        currentRoute == Routes.Hub ||
         currentRoute == Routes.Identify ||
         currentRoute == Routes.Studio ||
         currentRoute == Routes.Settings
@@ -144,7 +146,7 @@ fun NothingPlayerApp(
     // The dock is only part of the five primary navigation screens.
     val showMiniPlayer = showNowPlaying && isMainScreen
     val selectedSection = when {
-        currentRoute == Routes.Radio -> Routes.Radio
+        currentRoute == Routes.Hub -> Routes.Hub
         currentRoute == Routes.Identify -> Routes.Identify
         currentRoute == Routes.Studio || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.Visualizer || currentRoute == Routes.PlayerAudio -> Routes.Studio
         currentRoute == Routes.Settings -> Routes.Settings
@@ -286,6 +288,16 @@ fun NothingPlayerApp(
         composable(Routes.Mixer) { MixerScreen(playerViewModel, navController::popBackStack) }
         composable(Routes.Visualizer) { VisualizerScreen(glyphViewModel, playbackState.isPlaying, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
+        composable(Routes.Hub) {
+            HubScreen(
+                trackRepository = trackRepository,
+                playerViewModel = playerViewModel,
+                onBack = navController::popBackStack,
+                onOpenSettings = { navController.navigate(Routes.Settings) },
+                onOpenRemote = { navController.navigate(Routes.Remote) },
+                onOpenLibrary = { navController.navigate(Routes.Library) },
+            )
+        }
         composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, navController::popBackStack) }
         composable(Routes.Identify) {
             RecognitionScreen(
@@ -374,6 +386,7 @@ fun NothingPlayerApp(
         NothingBottomNavigation(
             selected = selectedSection,
             onLibrary = { openSection(Routes.Library) },
+            onHub = { openSection(Routes.Hub) },
             onShazam = { openSection(Routes.Identify) },
             onStudio = { openSection(Routes.Studio) },
             onSettings = { openSection(Routes.Settings) },

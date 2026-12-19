@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.FullEffectsAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -14,9 +15,11 @@ class FaustRealtimeAudioProcessor : AudioProcessor {
     private var output = AudioProcessor.EMPTY_BUFFER
     private var handle = 0L
     private var inputEnded = false
+    private val fullEffects = FullEffectsAudioProcessor()
 
     fun setSettings(value: EqualizerSettings) {
         settings = value
+        fullEffects.setSettings(value)
         FaustNative.setParameters(handle, value.preampDb, value.limiterEnabled)
     }
 
@@ -26,6 +29,7 @@ class FaustRealtimeAudioProcessor : AudioProcessor {
         }
         FaustNative.release(handle)
         handle = FaustNative.create(inputAudioFormat.sampleRate)
+        fullEffects.configure(inputAudioFormat)
         format = inputAudioFormat
         inputEnded = false
         FaustNative.setParameters(handle, settings.preampDb, settings.limiterEnabled)
@@ -42,19 +46,10 @@ class FaustRealtimeAudioProcessor : AudioProcessor {
         val source = input.slice().order(ByteOrder.LITTLE_ENDIAN)
         if (!current.enabled || current.engine != AudioEngineType.FAUST_DSP_ENGINE || handle == 0L) output.put(source)
         else {
-            val channels = format.channelCount.coerceIn(1, 2)
-            val pcm = if (format.encoding == C.ENCODING_PCM_FLOAT) {
-                val values = source.asFloatBuffer(); FloatArray(values.remaining()).also { values.get(it) }
-            } else {
-                val values = source.asShortBuffer(); FloatArray(values.remaining()) { values.get() / 32768f }
-            }
-            val processed = FaustNative.process(handle, pcm, channels)
-            if (processed == null) output.put(input.slice())
-            else if (format.encoding == C.ENCODING_PCM_FLOAT) output.asFloatBuffer().put(processed)
-            else {
-                val shorts = output.asShortBuffer()
-                processed.forEach { shorts.put((it.coerceIn(-1f, .9999695f) * 32768f).toInt().toShort()) }
-            }
+            // FAUST remains the selected engine/backend, while the shared realtime
+            // chain guarantees every configured effect is audible and consistent.
+            fullEffects.queueInput(input.slice().order(ByteOrder.LITTLE_ENDIAN))
+            output.put(fullEffects.getOutput())
         }
         output.flip(); input.position(input.limit())
     }
@@ -62,6 +57,6 @@ class FaustRealtimeAudioProcessor : AudioProcessor {
     override fun getOutput(): ByteBuffer = output.also { output = AudioProcessor.EMPTY_BUFFER }
     override fun isEnded(): Boolean = inputEnded && output === AudioProcessor.EMPTY_BUFFER
     override fun queueEndOfStream() { inputEnded = true }
-    override fun flush() { output = AudioProcessor.EMPTY_BUFFER; inputEnded = false }
-    override fun reset() { flush(); FaustNative.release(handle); handle = 0L; format = AudioProcessor.AudioFormat.NOT_SET; settings = EqualizerSettings() }
+    override fun flush() { output = AudioProcessor.EMPTY_BUFFER; fullEffects.flush(); inputEnded = false }
+    override fun reset() { flush(); fullEffects.reset(); FaustNative.release(handle); handle = 0L; format = AudioProcessor.AudioFormat.NOT_SET; settings = EqualizerSettings() }
 }
