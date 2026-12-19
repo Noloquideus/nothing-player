@@ -37,8 +37,10 @@ import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 import dev.noloquideus.nothingplayer.dna.AudioDnaTaskStatus
 import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
+import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.DnaRadarChart
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingOutlineCard
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
@@ -91,6 +93,8 @@ fun AudioDnaScreen(
     val running = work?.state == WorkInfo.State.RUNNING || work?.state == WorkInfo.State.ENQUEUED
     val error = if (work?.state == WorkInfo.State.FAILED) work?.outputData?.getString("error") else null
     val analysisTask = analysisTasks.firstOrNull { it.trackUri == trackUri }
+    val availableTracks = tracks.filter(Track::isAvailable)
+    val rebuildRunning = analysisTasks.any { it.taskStatus() == AudioDnaTaskStatus.PENDING || it.taskStatus() == AudioDnaTaskStatus.RUNNING }
     var activeView by remember { mutableStateOf(AudioDnaView.OVERVIEW) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -131,21 +135,41 @@ fun AudioDnaScreen(
             if (running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = NothingRed) }
             if (analysisTask != null) {
                 item {
-                    NothingOutlineCard {
+                    NothingOutlineCard(Modifier.fillMaxWidth()) {
                         Text("ANALYSIS CONTROL", fontSize = 12.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
                         Text("${analysisTask.taskStatus().name} · ${analysisTask.progress}%", fontSize = 13.sp)
                         analysisTask.error?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Rebuild saved Audio DNA profiles for every available library track.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = { scope.launch { repository.analyze(track ?: return@launch, force = true) } },
+                                modifier = Modifier.weight(1f),
                                 enabled = track != null && analysisTask.taskStatus() != AudioDnaTaskStatus.RUNNING,
-                            ) { Text("RETRY") }
+                                contentPadding = PaddingValues(horizontal = 2.dp),
+                            ) { Text("RETRY", fontSize = 10.sp, maxLines = 1) }
                             OutlinedButton(
                                 onClick = { scope.launch { repository.cancel(trackUri) } },
+                                modifier = Modifier.weight(1f),
                                 enabled = analysisTask.taskStatus() == AudioDnaTaskStatus.PENDING || analysisTask.taskStatus() == AudioDnaTaskStatus.RUNNING,
-                            ) { Text("CANCEL") }
+                                contentPadding = PaddingValues(horizontal = 2.dp),
+                            ) { Text("CANCEL", fontSize = 10.sp, maxLines = 1) }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        repository.rebuildAll(availableTracks)
+                                        Toast.makeText(context, "Audio DNA rebuild queued: ${availableTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = availableTracks.isNotEmpty() && !rebuildRunning,
+                                contentPadding = PaddingValues(horizontal = 2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
+                            ) {
+                                Text(if (rebuildRunning) "REBUILDING" else "REBUILD ALL", fontSize = 10.sp, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -222,13 +246,17 @@ fun AudioDnaScreen(
 @Composable private fun DnaOverviewCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
         Text("AUDIO TRAITS · EXPERIMENTAL", letterSpacing = 2.sp, fontSize = 12.sp)
-        Box(Modifier.fillMaxWidth().heightIn(min = 220.dp)) {
-            DnaRadar(profile, Modifier.fillMaxWidth(0.52f).aspectRatio(1f).align(Alignment.Center))
-            Text("ENERGY", Modifier.align(Alignment.TopCenter), fontSize = 11.sp)
-            Text("BASS", Modifier.align(Alignment.CenterEnd), fontSize = 11.sp)
-            Text("WARMTH", Modifier.align(Alignment.BottomCenter), fontSize = 11.sp)
-            Text("BRIGHTNESS", Modifier.align(Alignment.CenterStart), fontSize = 11.sp)
-        }
+        DnaRadarChart(
+            listOf(
+                "Energy" to profile.energy,
+                "Bass" to profile.bass,
+                "Brightness" to profile.brightness,
+                "Atmosphere" to profile.atmospheric,
+                "Dynamics" to profile.dynamic,
+                "Rhythm" to profile.rhythmic,
+            ),
+            modifier = Modifier.fillMaxWidth().height(220.dp),
+        )
         DnaWaveform((profile.waveformMedium.ifBlank { profile.waveform }).split(',').mapNotNull(String::toIntOrNull), Modifier.fillMaxWidth().height(52.dp))
         Text("Waveform · full track · experimental traits", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TraitBar("Rhythmic", profile.rhythmic)
@@ -355,32 +383,6 @@ fun AudioDnaScreen(
             val x = (index + 0.5f) * step
             drawLine(if (index in bars.size * 4 / 10..bars.size * 6 / 10) NothingRed else Color.LightGray, Offset(x, size.height / 2 - half), Offset(x, size.height / 2 + half), strokeWidth = (step * 0.36f).coerceAtLeast(1f))
         }
-    }
-}
-
-@Composable private fun DnaRadar(profile: AudioDnaEntity, modifier: Modifier) {
-    val values = listOf(profile.energy, profile.bass, profile.warmth, profile.brightness)
-    Canvas(modifier) {
-        val center = Offset(size.width / 2, size.height / 2)
-        val radius = min(size.width, size.height) * 0.43f
-        for (ring in 1..4) {
-            val path = Path()
-            repeat(4) { i ->
-                val angle = -PI / 2 + i * PI / 2
-                val point = Offset(center.x + (radius * ring / 4 * cos(angle)).toFloat(), center.y + (radius * ring / 4 * sin(angle)).toFloat())
-                if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
-            }
-            path.close(); drawPath(path, Color.Gray.copy(alpha = 0.55f), style = Stroke(1.dp.toPx()))
-        }
-        val valuePath = Path()
-        values.forEachIndexed { i, value ->
-            val angle = -PI / 2 + i * PI / 2
-            val point = Offset(center.x + (radius * value / 100 * cos(angle)).toFloat(), center.y + (radius * value / 100 * sin(angle)).toFloat())
-            if (i == 0) valuePath.moveTo(point.x, point.y) else valuePath.lineTo(point.x, point.y)
-        }
-        valuePath.close()
-        drawPath(valuePath, NothingRed.copy(alpha = 0.23f))
-        drawPath(valuePath, NothingRed, style = Stroke(2.dp.toPx()))
     }
 }
 

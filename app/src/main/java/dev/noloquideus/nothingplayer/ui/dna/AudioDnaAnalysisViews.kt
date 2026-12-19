@@ -46,6 +46,7 @@ import dev.noloquideus.nothingplayer.dna.DnaComparison
 import dev.noloquideus.nothingplayer.dna.compareAudioDna
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.DnaRadarChart
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingOutlineCard
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -174,52 +175,25 @@ private fun DnaComparisonCard(comparison: DnaComparison) {
 private fun DnaComparisonRadar(first: AudioDnaEntity, second: AudioDnaEntity) {
     NothingOutlineCard {
         DnaSectionTitleForViews("DNA PROFILE")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.weight(1f).height(230.dp)) { ComparisonRadar(first, second, Modifier.fillMaxSize()) }
-            Column(Modifier.weight(1f).align(Alignment.CenterVertically)) {
-                Text("A", color = NothingRed, fontWeight = FontWeight.Bold)
-                Text("Current track", fontSize = 12.sp)
-                Spacer(Modifier.height(10.dp))
-                Text("B", color = Color.LightGray, fontWeight = FontWeight.Bold)
-                Text("Selected track", fontSize = 12.sp)
-            }
-        }
-        Text("Energy · Bass · Brightness · Warmth · Dynamic · Rhythm · Atmosphere", fontSize = 10.sp, color = Color.Gray)
-    }
-}
-
-@Composable
-private fun ComparisonRadar(first: AudioDnaEntity, second: AudioDnaEntity, modifier: Modifier) {
-    val a = listOf(first.energy, first.bass, first.brightness, first.warmth, first.dynamic, first.rhythmic, first.atmospheric)
-    val b = listOf(second.energy, second.bass, second.brightness, second.warmth, second.dynamic, second.rhythmic, second.atmospheric)
-    Canvas(modifier) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val radius = min(size.width, size.height) * .38f
-        fun point(index: Int, value: Int): Offset {
-            val angle = -PI / 2 + index * 2 * PI / 7
-            return Offset(center.x + (radius * value / 100f * cos(angle)).toFloat(), center.y + (radius * value / 100f * sin(angle)).toFloat())
-        }
-        for (ring in 1..4) {
-            val path = Path()
-            repeat(7) { i ->
-                val p = point(i, ring * 25)
-                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-            }
-            path.close()
-            drawPath(path, Color.Gray.copy(alpha = .4f), style = Stroke(1.dp.toPx()))
-        }
-        fun drawProfile(values: List<Int>, color: Color) {
-            val path = Path()
-            values.forEachIndexed { i, value ->
-                val p = point(i, value)
-                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-            }
-            path.close()
-            drawPath(path, color.copy(alpha = .16f))
-            drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-        }
-        drawProfile(a, NothingRed)
-        drawProfile(b, Color.LightGray)
+        DnaRadarChart(
+            listOf(
+                "Energy" to first.energy,
+                "Bass" to first.bass,
+                "Brightness" to first.brightness,
+                "Atmosphere" to first.atmospheric,
+                "Dynamics" to first.dynamic,
+                "Rhythm" to first.rhythmic,
+            ),
+            listOf(
+                "Energy" to second.energy,
+                "Bass" to second.bass,
+                "Brightness" to second.brightness,
+                "Atmosphere" to second.atmospheric,
+                "Dynamics" to second.dynamic,
+                "Rhythm" to second.rhythmic,
+            ),
+            Modifier.fillMaxWidth().height(230.dp),
+        )
     }
 }
 

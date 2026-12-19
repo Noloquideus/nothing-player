@@ -58,6 +58,8 @@ import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
 import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
 import dev.noloquideus.nothingplayer.ui.network.NetworkScreen
+import dev.noloquideus.nothingplayer.ui.queue.QueueBuilderScreen
+import dev.noloquideus.nothingplayer.ui.queue.CustomDnaQueueScreen
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.components.NothingBottomNavigation
@@ -83,6 +85,8 @@ private object Routes {
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
     const val Hub = "hub"
+    const val QueueBuilder = "queue_builder"
+    const val CustomDnaQueue = "custom_dna_queue"
     const val Remote = "remote"
     const val Identify = "identify"
     const val Wrapped = "wrapped"
@@ -290,12 +294,26 @@ fun NothingPlayerApp(
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
         composable(Routes.Hub) {
             HubScreen(
-                trackRepository = trackRepository,
-                playerViewModel = playerViewModel,
                 onBack = navController::popBackStack,
                 onOpenSettings = { navController.navigate(Routes.Settings) },
                 onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenLibrary = { navController.navigate(Routes.Library) },
+                onOpenWrapped = { navController.navigate(Routes.Wrapped) },
+                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
+            )
+        }
+        composable(Routes.QueueBuilder) {
+            QueueBuilderScreen(
+                playback = playback,
+                playerViewModel = playerViewModel,
+                onBack = navController::popBackStack,
+                onOpenCustomDna = { navController.navigate(Routes.CustomDnaQueue) },
+            )
+        }
+        composable(Routes.CustomDnaQueue) {
+            CustomDnaQueueScreen(
+                playerViewModel = playerViewModel,
+                onBack = navController::popBackStack,
             )
         }
         composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, navController::popBackStack) }
@@ -313,6 +331,7 @@ fun NothingPlayerApp(
             WrappedScreen(
                 libraryViewModel.allTracks.collectAsStateWithLifecycle().value,
                 trackRepository.listeningDays.collectAsStateWithLifecycle(initialValue = emptyList()).value,
+                trackRepository.listeningSessions.collectAsStateWithLifecycle(initialValue = emptyList()).value,
                 navController::popBackStack,
             )
         }

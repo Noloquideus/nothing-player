@@ -83,6 +83,21 @@ class AudioDnaRepository(context: Context) {
     }
 
     /**
+     * Rebuilds every available library profile. Only the active WorkManager
+     * slots are enqueued immediately; the application scheduler fills the
+     * remaining pages as each analysis reaches a terminal state.
+     */
+    suspend fun rebuildAll(tracks: Iterable<Track>): Int {
+        preferences.edit().putBoolean(KEY_AUTOMATIC_PAUSED, false).apply()
+        return scheduleAutomatic(
+            tracks = tracks,
+            force = true,
+            maxNew = MAX_ACTIVE_WORK,
+            automatic = false,
+        )
+    }
+
+    /**
      * Adds only the currently available WorkManager slots. The next tracks are
      * scheduled when [analysisTasks] emits a terminal state, so a large library
      * never becomes a durable WorkManager queue.

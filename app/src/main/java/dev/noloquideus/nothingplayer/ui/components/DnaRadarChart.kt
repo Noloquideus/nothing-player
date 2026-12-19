@@ -1,0 +1,88 @@
+package dev.noloquideus.nothingplayer.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/** Shared Nothing-style six-axis Audio DNA radar. */
+@Composable
+fun DnaRadarChart(
+    values: List<Pair<String, Int>>,
+    secondaryValues: List<Pair<String, Int>> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
+    val axes = values.take(6)
+    if (axes.isEmpty()) return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RadarPlot(axes.map { it.second }, secondaryValues.take(6).map { it.second }, Modifier.weight(1.05f).fillMaxHeight())
+        Column(Modifier.weight(.95f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            axes.forEachIndexed { index, (label, value) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    androidx.compose.material3.Text(label, color = Color(0xFFE9E9E9), fontSize = 11.sp)
+                    val second = secondaryValues.getOrNull(index)?.second
+                    androidx.compose.material3.Text(if (second == null) "$value%" else "$value% / $second%", color = if (second == null) Color.White else NothingRed, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarPlot(primary: List<Int>, secondary: List<Int>, modifier: Modifier) {
+    Canvas(modifier.padding(2.dp)) {
+        val sides = 6
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = min(size.width, size.height) * .43f
+        fun point(index: Int, normalized: Float): Offset {
+            val angle = -PI / 2 + index * 2 * PI / sides
+            return Offset(center.x + (radius * normalized.coerceIn(0f, 1f) * cos(angle)).toFloat(), center.y + (radius * normalized.coerceIn(0f, 1f) * sin(angle)).toFloat())
+        }
+        fun polygon(values: List<Int>): Path {
+            val path = Path()
+            repeat(sides) { index ->
+                val value = values.getOrNull(index)?.coerceIn(0, 100) ?: 0
+                val p = point(index, value / 100f)
+                if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            path.close()
+            return path
+        }
+        for (ring in 1..4) {
+            val path = Path()
+            repeat(sides) { index ->
+                val p = point(index, ring / 4f)
+                if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            path.close()
+            drawPath(path, Color(0xFF3A3A3A), style = Stroke(1.dp.toPx()))
+        }
+        repeat(sides) { index -> drawLine(Color(0xFF3A3A3A), center, point(index, 1f), 1.dp.toPx()) }
+        if (secondary.isNotEmpty()) {
+            val path = polygon(secondary)
+            drawPath(path, Color.LightGray.copy(alpha = .10f))
+            drawPath(path, Color.LightGray.copy(alpha = .65f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
+        }
+        val path = polygon(primary)
+        drawPath(path, NothingRed.copy(alpha = .22f))
+        drawPath(path, NothingRed, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+    }
+}

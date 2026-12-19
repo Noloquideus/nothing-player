@@ -69,6 +69,9 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
     private val _activeAlbumId = MutableStateFlow(resumePrefs.getLong(KEY_ALBUM_ID, -1L).takeIf { it > 0L })
     val activeAlbumId: StateFlow<Long?> = _activeAlbumId.asStateFlow()
+    private val _queueTracks = MutableStateFlow<List<Track>>(emptyList())
+    /** The editable queue currently mirrored by the Media3 player. */
+    val queueTracks: StateFlow<List<Track>> = _queueTracks.asStateFlow()
     val audioSessionId = runtime.audioSessionId
     val serviceIsPlaying = runtime.isPlaying
     private var positionJob: Job? = null
@@ -184,6 +187,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
                 )
                 .build()
         }
+        _queueTracks.value = tracks.filter(Track::isAvailable)
         val existing = (0 until player.mediaItemCount).map(player::getMediaItemAt)
         if (items.map(MediaItem::mediaId).toSet() == existing.map(MediaItem::mediaId).toSet()) {
             val savedPosition = player.currentPosition.coerceAtLeast(0L)
@@ -252,6 +256,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         crossfadeController.cancel()
         val player = _controller.value ?: return
         setActiveAlbum(null)
+        _queueTracks.value = emptyList()
         val mediaId = "$RADIO_MEDIA_PREFIX${station.stationUuid}"
         val current = player.currentMediaItem
         if (current?.mediaId == mediaId && current.localConfiguration?.uri?.toString() == resolvedUrl) {
@@ -285,6 +290,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         crossfadeController.cancel()
         val player = _controller.value ?: return
         setActiveAlbum(null)
+        _queueTracks.value = emptyList()
         val items = queue.map { item ->
             MediaItem.Builder()
                 .setMediaId("$REMOTE_MEDIA_PREFIX${item.accountId}:${item.id}")
@@ -356,12 +362,17 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         val player = _controller.value ?: return
         val source = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == track.uri } ?: return
         val current = player.currentMediaItemIndex
-        if (source != current && current >= 0) player.moveMediaItem(source, (current + 1).coerceAtMost(player.mediaItemCount - 1))
+        if (source != current && current >= 0) {
+            val target = (current + 1).coerceAtMost(player.mediaItemCount - 1)
+            player.moveMediaItem(source, target)
+            _queueTracks.value = _queueTracks.value.toMutableList().apply { add(target, removeAt(indexOfFirst { it.uri == track.uri })) }
+        }
     }
     fun addToQueue(track: Track) {
         val player = _controller.value ?: return
         if ((0 until player.mediaItemCount).any { player.getMediaItemAt(it).mediaId == track.uri }) return
         player.addMediaItem(mediaItem(track))
+        _queueTracks.value = _queueTracks.value + track
     }
     fun cycleRepeatMode() {
         _controller.value?.let { player ->
@@ -385,7 +396,18 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
     fun removeMediaItem(mediaId: String) {
         val player = _controller.value ?: return
         val index = (0 until player.mediaItemCount).indexOfFirst { player.getMediaItemAt(it).mediaId == mediaId }
-        if (index >= 0) player.removeMediaItem(index)
+        if (index >= 0) {
+            player.removeMediaItem(index)
+            _queueTracks.value = _queueTracks.value.filterNot { it.uri == mediaId }
+        }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        val player = _controller.value ?: return
+        val queue = _queueTracks.value
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        player.moveMediaItem(from, to)
+        _queueTracks.value = queue.toMutableList().apply { add(to, removeAt(from)) }
     }
 
     private fun startPositionUpdates() {

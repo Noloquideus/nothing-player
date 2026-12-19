@@ -38,7 +38,7 @@ fun VisualizerScreen(viewModel: GlyphViewModel, isPlaying: Boolean, onBack: () -
     var fullscreen by remember { mutableStateOf<VisualizerStyle?>(null) }
     fullscreen?.let { style ->
         BackHandler { fullscreen = null }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
             VisualizerCanvas(style, analysis, isPlaying, Modifier.fillMaxSize().padding(24.dp))
             IconButton({ fullscreen = null }, Modifier.align(Alignment.TopStart).padding(top = 18.dp, start = 10.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Text(style.title.uppercase(), Modifier.align(Alignment.TopCenter).padding(top = 28.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)

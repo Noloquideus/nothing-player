@@ -4,6 +4,7 @@ import android.content.Context
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.data.AlbumRepository
 import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
+import kotlin.math.abs
 import dev.noloquideus.nothingplayer.lyrics.LyricDownLyricsRepository
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.lyrics.LyricsSourceSettings
@@ -221,6 +222,12 @@ class PlayerViewModel(
             queue.firstOrNull()?.let { playback.playTrack(it, queue) }
         }
     }
+    fun startOriginalQueue() {
+        scope.launch {
+            val queue = trackRepository.tracks.first().filter(Track::isAvailable).sortedBy { it.sortOrder }
+            queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+        }
+    }
     fun startDiscoveryQueue() {
         scope.launch {
             val discoveryQueue = trackRepository.tracks.first()
@@ -255,6 +262,21 @@ class PlayerViewModel(
             if (queue.size > 1) playback.playTrack(queue.first(), queue)
         }
     }
+    fun startCustomDnaQueue(target: List<Int>, targetBpm: Int?) {
+        scope.launch {
+            val tracks = trackRepository.tracks.first().filter(Track::isAvailable)
+            val profiles = audioDnaRepository.allProfiles.first().associateBy { it.trackUri }
+            if (target.size < 6) return@launch
+            val queue = tracks.mapNotNull { track ->
+                val profile = profiles[track.uri] ?: return@mapNotNull null
+                val traitDistance = listOf(profile.energy, profile.bass, profile.brightness, profile.atmospheric, profile.dynamic, profile.rhythmic)
+                    .zip(target.take(6)).sumOf { (actual, desired) -> abs(actual - desired).toDouble() } / 6.0
+                val bpmDistance = if (targetBpm == null || profile.bpm <= 0) 0.0 else abs(profile.bpm - targetBpm).toDouble() / 2.0
+                track to (traitDistance + bpmDistance)
+            }.sortedBy { it.second }.take(CUSTOM_QUEUE_LIMIT).map { it.first }
+            queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+        }
+    }
     fun fetchLyricsIfMissing(track: Track?) {
         if (track == null) return
         if (track.lyrics.isNotBlank() && track.lyricsLrc.isNotBlank()) {
@@ -282,5 +304,9 @@ class PlayerViewModel(
                 .onFailure { _lyricsError.value = it.message ?: "Lyrics unavailable" }
             _lyricsLoading.value = false
         }
+    }
+
+    private companion object {
+        const val CUSTOM_QUEUE_LIMIT = 250
     }
 }
