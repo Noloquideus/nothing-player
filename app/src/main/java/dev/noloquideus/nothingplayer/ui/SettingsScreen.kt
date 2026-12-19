@@ -47,6 +47,7 @@ fun SettingsScreen(
     progressBarSettings: ProgressBarSettingsRepository,
     recognitionRepository: RecognitionRepository,
     onOpenDeviceProfiles: () -> Unit,
+    onOpenIntegrations: () -> Unit,
 ) {
     var languageOpen by remember { mutableStateOf(false) }
     var protectionOpen by remember { mutableStateOf(false) }
@@ -124,6 +125,9 @@ fun SettingsScreen(
                     Button(onClick = onOpenDeviceProfiles, modifier = Modifier.fillMaxWidth()) {
                         Text("DEVICE PROFILES", fontWeight = FontWeight.Bold)
                     }
+                    Button(onClick = onOpenIntegrations, modifier = Modifier.fillMaxWidth()) {
+                        Text("INTEGRATIONS", fontWeight = FontWeight.Bold)
+                    }
                     Button(onClick = { comingSoonOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("COMING SOON", fontWeight = FontWeight.Bold)
                     }
@@ -167,6 +171,17 @@ private fun ComingSoonContent() {
             Column(Modifier.fillMaxWidth()) {
                 Text(name, fontWeight = FontWeight.Bold)
                 Text(description, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        ScreenChrome("SHAZAM", "Recognition providers", onBack) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShazamSettingsContent(repository)
             }
         }
     }

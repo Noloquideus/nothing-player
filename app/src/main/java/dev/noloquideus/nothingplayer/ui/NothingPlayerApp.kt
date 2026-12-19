@@ -104,6 +104,8 @@ private object Routes {
     const val Albums = "albums"
     const val Settings = "settings"
     const val DeviceProfiles = "device_profiles"
+    const val Integrations = "integrations"
+    const val Shazam = "shazam"
 }
 
 private const val NAVIGATION_TRANSITION_DURATION_MS = 220
@@ -396,9 +398,19 @@ fun NothingPlayerApp(
                 progressBarSettings = progressBarSettings,
                 recognitionRepository = recognitionRepository,
                 onOpenDeviceProfiles = { navController.navigate(Routes.DeviceProfiles) },
+                onOpenIntegrations = { navController.navigate(Routes.Integrations) },
             )
         }
         composable(Routes.DeviceProfiles) { DeviceProfilesScreen(audioDeviceProfiles, navController::popBackStack) }
+        composable(Routes.Integrations) {
+            IntegrationsScreen(
+                remoteMusicViewModel = remoteMusicViewModel,
+                onOpenShazam = { navController.navigate(Routes.Shazam) },
+                onOpenDeviceProfiles = { navController.navigate(Routes.DeviceProfiles) },
+                onBack = navController::popBackStack,
+            )
+        }
+        composable(Routes.Shazam) { ShazamSettingsScreen(recognitionRepository, navController::popBackStack) }
     }
     AnimatedVisibility(
         visible = showDock,
