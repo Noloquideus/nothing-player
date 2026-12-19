@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +48,9 @@ import dev.noloquideus.nothingplayer.data.ListeningSessionEntity
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -130,10 +136,23 @@ private fun QueueAction(title: String, subtitle: String, onClick: () -> Unit) {
 @Composable
 private fun ListeningStatisticsScreen(sessions: List<ListeningSessionEntity>, onBack: () -> Unit) {
     val weekdayNames = listOf("—", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(20.dp)) {
+    val byHour = sessions.groupingBy { it.hourOfDay }.eachCount()
+    val byDay = sessions.groupingBy { it.weekday }.eachCount()
+    val peakDay = byDay.maxByOrNull { it.value }?.key
+    val peakHour = byHour.maxByOrNull { it.value }?.key
+    val uniqueTracks = sessions.map { it.trackUri }.distinct().size
+    val maxHeat = sessions.groupingBy { it.weekday to it.hourOfDay }.eachCount().values.maxOrNull() ?: 1
+    Column(Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(20.dp)) {
         TextButton(onClick = onBack) { Text("‹  BACK", color = NothingRed) }
         Text("LISTENING SESSIONS", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+        Text("A local playback diary built from real track starts.", color = Color(0xFF8F8F8F), fontSize = 12.sp)
         Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryMetric("SESSIONS", sessions.size.toString(), Modifier.weight(1f))
+            SummaryMetric("TRACKS", uniqueTracks.toString(), Modifier.weight(1f))
+            SummaryMetric("PEAK", peakDay?.let { weekdayNames[it] }.orEmpty().ifBlank { "—" }, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
         StatPanel("BY WEEKDAY") {
             (1..7).forEach { day ->
                 val count = sessions.count { it.weekday == day }
@@ -141,10 +160,23 @@ private fun ListeningStatisticsScreen(sessions: List<ListeningSessionEntity>, on
             }
         }
         Spacer(Modifier.height(12.dp))
-        StatPanel("BY TIME") {
-            val hours = sessions.groupingBy { it.hourOfDay }.eachCount().toList().sortedBy { it.first }
-            if (hours.isEmpty()) Text("No sessions yet", color = Color(0xFF888888))
-            else hours.forEach { (hour, count) -> StatRow("${hour.toString().padStart(2, '0')}:00", count.toString()) }
+        StatPanel("WEEK / TIME HEATMAP") {
+            Text("Each cell is one hour of the local device time.", color = Color(0xFF888888), fontSize = 11.sp)
+            (1..7).forEach { day ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(weekdayNames[day], color = Color(0xFFAAAAAA), fontSize = 9.sp, modifier = Modifier.width(30.dp))
+                    (0 until 24).forEach { hour ->
+                        val count = sessions.count { it.weekday == day && it.hourOfDay == hour }
+                        Box(
+                            Modifier.padding(1.dp).size(9.dp).background(
+                                if (count == 0) Color(0xFF303030) else NothingRed.copy(alpha = (.28f + .72f * count / maxHeat).coerceIn(.28f, 1f)),
+                                RoundedCornerShape(2.dp),
+                            )
+                        )
+                    }
+                }
+            }
+            peakHour?.let { Text("Peak hour: ${it.toString().padStart(2, '0')}:00", color = Color.White, fontSize = 12.sp) }
         }
         Spacer(Modifier.height(12.dp))
         StatPanel("TRACKS PLAYED") {
@@ -155,6 +187,26 @@ private fun ListeningStatisticsScreen(sessions: List<ListeningSessionEntity>, on
                 StatRow("${row.title} · ${row.artist}", count.toString())
             }
         }
+        Spacer(Modifier.height(12.dp))
+        StatPanel("RECENT SESSIONS") {
+            val formatter = DateTimeFormatter.ofPattern("dd MMM · HH:mm")
+            sessions.take(20).forEach { session ->
+                val time = Instant.ofEpochMilli(session.startedAt).atZone(ZoneId.systemDefault()).format(formatter)
+                Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text("${session.title} · ${session.artist}", color = Color.White, maxLines = 1)
+                    Text(time, color = Color(0xFF888888), fontSize = 11.sp)
+                }
+            }
+            if (sessions.isEmpty()) Text("No sessions yet", color = Color(0xFF888888))
+        }
+    }
+}
+
+@Composable
+private fun SummaryMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.background(Color(0xFF171717), RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Text(value, color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text(label, color = Color(0xFF929292), fontSize = 10.sp)
     }
 }
 
