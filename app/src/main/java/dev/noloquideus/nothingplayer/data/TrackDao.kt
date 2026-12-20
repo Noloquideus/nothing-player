@@ -9,15 +9,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
-    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks")
+    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks WHERE deletedAt IS NULL")
     suspend fun listeningTotals(): ListeningTotals
 
-    @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
     fun observeAll(): Flow<List<TrackEntity>>
 
     @Query("""
         SELECT * FROM tracks
-        WHERE (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
+        WHERE deletedAt IS NULL
+          AND (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
           AND (:artistId IS NULL OR artistId = :artistId OR artist LIKE '%' || :artistName || '%' COLLATE NOCASE)
         ORDER BY
           CASE WHEN :sortMode = 'title' THEN lower(title) END ASC,
@@ -29,7 +30,7 @@ interface TrackDao {
     """)
     fun pagingSource(query: String, artistId: Long?, artistName: String, sortMode: String): PagingSource<Int, TrackEntity>
 
-    @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
     suspend fun getAll(): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE uri = :uri LIMIT 1")
@@ -38,7 +39,7 @@ interface TrackDao {
     @Query("SELECT localFilePath FROM tracks WHERE localFilePath IS NOT NULL")
     suspend fun referencedLocalFilePaths(): List<String>
 
-    @Query("SELECT * FROM tracks WHERE sourceUrl = :sourceUrl LIMIT 1")
+    @Query("SELECT * FROM tracks WHERE sourceUrl = :sourceUrl AND deletedAt IS NULL LIMIT 1")
     suspend fun getBySourceUrl(sourceUrl: String): TrackEntity?
 
     @Upsert
@@ -49,6 +50,15 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE uri = :uri")
     suspend fun deleteByUri(uri: String)
+
+    @Query("UPDATE tracks SET deletedAt = :at WHERE uri = :uri")
+    suspend fun softDelete(uri: String, at: Long)
+
+    @Query("UPDATE tracks SET deletedAt = NULL WHERE uri = :uri")
+    suspend fun restore(uri: String)
+
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    suspend fun getRecentlyRemoved(): List<TrackEntity>
 
     @Query("UPDATE tracks SET isAvailable = :available WHERE uri = :uri")
     suspend fun setAvailable(uri: String, available: Boolean)
@@ -80,7 +90,7 @@ interface TrackDao {
     @Query("UPDATE tracks SET sortOrder = CASE WHEN uri = :firstUri THEN :secondOrder WHEN uri = :secondUri THEN :firstOrder ELSE sortOrder END WHERE uri IN (:firstUri, :secondUri)")
     suspend fun swapSortOrder(firstUri: String, firstOrder: Long, secondUri: String, secondOrder: Long)
 
-    @Query("SELECT * FROM tracks WHERE audioHash = :audioHash LIMIT 1")
+    @Query("SELECT * FROM tracks WHERE audioHash = :audioHash AND deletedAt IS NULL LIMIT 1")
     suspend fun findByAudioHash(audioHash: String): TrackEntity?
 
     @Query("UPDATE tracks SET artist = :artist, artistId = :artistId WHERE uri = :uri")
@@ -107,13 +117,13 @@ interface TrackDao {
     @Query("UPDATE tracks SET favorite = CASE WHEN favorite = 1 THEN 0 ELSE 1 END WHERE uri = :uri")
     suspend fun toggleFavorite(uri: String)
 
-    @Query("SELECT * FROM tracks WHERE isAvailable = 1 ORDER BY playCount DESC, lastPlayedAt DESC")
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 ORDER BY playCount DESC, lastPlayedAt DESC")
     fun observeMostPlayed(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE isAvailable = 1 AND playCount = 0 ORDER BY sortOrder ASC")
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 AND playCount = 0 ORDER BY sortOrder ASC")
     fun observeNeverPlayed(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE isAvailable = 1 AND favorite = 1 ORDER BY lastPlayedAt DESC")
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 AND favorite = 1 ORDER BY lastPlayedAt DESC")
     fun observeFavorites(): Flow<List<TrackEntity>>
 }
 

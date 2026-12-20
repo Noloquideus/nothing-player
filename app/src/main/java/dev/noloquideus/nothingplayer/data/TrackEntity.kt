@@ -51,6 +51,7 @@ data class TrackEntity(
     val lastPlayedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val totalPlayedMs: Long = 0L,
     @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+    val deletedAt: Long? = null,
 ) {
     fun asExternalModel() = Track(
         uri = uri,

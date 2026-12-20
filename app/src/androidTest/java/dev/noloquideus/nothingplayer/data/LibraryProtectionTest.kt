@@ -39,7 +39,8 @@ class LibraryProtectionTest {
             assertEquals(row.lyrics, preserved.lyrics)
             assertEquals(row.lyricsLrc, preserved.lyricsLrc)
             repo.remove(uri)
-            assertNull(database.trackDao().getByUri(uri))
+            assertNotNull(database.trackDao().getByUri(uri))
+            assertNotNull(database.trackDao().getByUri(uri)!!.deletedAt)
             assertTrue(audio.isFile)
             assertArrayEquals(byteArrayOf(1, 2, 3, 4), audio.readBytes())
         } finally {

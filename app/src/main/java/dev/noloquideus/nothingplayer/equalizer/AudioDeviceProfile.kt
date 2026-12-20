@@ -73,6 +73,7 @@ data class AcousticMeasurement(
     val createdAt: Long = System.currentTimeMillis(),
     val generatorOptions: AutoEqRustNative.Options? = null,
     val generatedProfileId: String? = null,
+    val deviceKind: String = "other",
 )
 
 val AudioDeviceProfile.effectiveSettings: EqualizerSettings
@@ -141,7 +142,6 @@ class AudioDeviceProfileRepository(private val context: Context) {
         selectedProfile
             ?: all.filter { it.autoApply && it.matches(current) }
                 .maxByOrNull { it.matchScore(current) }
-            ?: all.firstOrNull { it.id == BUILTIN_SPEAKER_ID }
     }.stateIn(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default), SharingStarted.Eagerly, null)
 
     suspend fun selectProfile(id: String?) { context.deviceProfileStore.edit { preferences -> if (id == null) preferences.remove(SELECTED_ID) else preferences[SELECTED_ID] = id } }
@@ -197,6 +197,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
                 id = UUID.randomUUID().toString(), name = parsedData.name, sourceFormat = parsedData.sourceFormat,
                 frequenciesHz = parsedData.pairs.map { it.first }, responseDb = parsedData.pairs.map { it.second },
                 generatorOptions = autoEqOptions, generatedProfileId = profile.id,
+                deviceKind = deviceKind.ifBlank { "other" },
             )
             preferences[MEASUREMENTS] = encodeMeasurements(decodeMeasurements(preferences[MEASUREMENTS]) + measurement)
         }
@@ -222,6 +223,13 @@ class AudioDeviceProfileRepository(private val context: Context) {
             val current = allProfiles(preferences[PROFILES])
             preferences[PROFILES] = encodeProfiles(current.map { if (it.id == id) it.copy(autoApply = enabled) else it })
             if (!enabled && preferences[SELECTED_ID] == id) preferences.remove(SELECTED_ID)
+        }
+    }
+
+    suspend fun setCorrectionEnabled(id: String, enabled: Boolean) {
+        context.deviceProfileStore.edit { preferences ->
+            val current = allProfiles(preferences[PROFILES])
+            preferences[PROFILES] = encodeProfiles(current.map { if (it.id == id) it.copy(correctionEnabled = enabled) else it })
         }
     }
 
@@ -278,12 +286,16 @@ class AudioDeviceProfileRepository(private val context: Context) {
         context.deviceProfileStore.edit { preferences ->
             val currentMeasurement = decodeMeasurements(preferences[MEASUREMENTS]).firstOrNull { it.id == id }
                 ?: return@edit
-            if (currentMeasurement.createdAt != measurement.createdAt || currentMeasurement.frequenciesHz != measurement.frequenciesHz) return@edit
+            if (currentMeasurement.createdAt != measurement.createdAt ||
+                currentMeasurement.frequenciesHz != measurement.frequenciesHz ||
+                currentMeasurement.responseDb != measurement.responseDb ||
+                currentMeasurement.generatorOptions != measurement.generatorOptions ||
+                currentMeasurement.generatedProfileId != measurement.generatedProfileId) return@edit
             val profiles = allProfiles(preferences[PROFILES])
             val target = profiles.firstOrNull { it.id == currentMeasurement.generatedProfileId }
             result = if (target != null) target.copy(settings = settings) else AudioDeviceProfile(
                 id = UUID.randomUUID().toString(), name = currentMeasurement.name,
-                deviceKind = "bluetooth", source = DeviceProfileSource.USER,
+                deviceKind = currentMeasurement.deviceKind.ifBlank { "other" }, source = DeviceProfileSource.USER,
                 settings = settings, autoApply = false,
             )
             val savedProfiles = profiles.filterNot { it.id == result!!.id } + result!!
@@ -297,6 +309,17 @@ class AudioDeviceProfileRepository(private val context: Context) {
 
     private fun readOutput(): AudioOutputIdentity {
         val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val routedCandidates = devices.filter { it.type in setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+        ) }
+        // getDevices() reports available outputs, not the Media3 AudioTrack's
+        // actual route. If more than one candidate exists, guessing Bluetooth
+        // or wired would apply the wrong correction. Keep the route unknown
+        // until the playback layer can provide a concrete routed device.
+        if (routedCandidates.size > 1) return AudioOutputIdentity(AudioDeviceInfo.TYPE_UNKNOWN, "Unknown output")
         val preferred = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
             ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
             ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
@@ -344,18 +367,19 @@ class AudioDeviceProfileRepository(private val context: Context) {
     private fun decodeProfiles(raw: String?): List<AudioDeviceProfile> = runCatching {
         val array = JSONArray(raw ?: return emptyList())
         List(array.length()) { index -> array.getJSONObject(index).let { json ->
-            AudioDeviceProfile(json.getString("id"), json.getString("name"), json.optString("kind", "other"), json.optString("address"),
+            val legacyVirtual = json.optString("kind", "other") == "virtual"
+            AudioDeviceProfile(json.getString("id"), json.getString("name"), if (legacyVirtual) "other" else json.optString("kind", "other"), json.optString("address"),
                 runCatching { DeviceProfileSource.valueOf(json.optString("source")) }.getOrDefault(DeviceProfileSource.USER),
                 EqualizerSettingsCodec.decode(json.optString("settings")), json.optBoolean("auto", true),
                 json.optDouble("correctionStrength", 1.0).toFloat().coerceIn(0f, 1f),
-                json.optBoolean("correctionEnabled", true), json.optBoolean("virtual", false))
+                json.optBoolean("correctionEnabled", true), json.optBoolean("virtual", legacyVirtual))
         } }
     }.getOrDefault(emptyList())
 
     private fun encodeMeasurements(measurements: List<AcousticMeasurement>): String = JSONArray().apply {
         measurements.forEach { measurement -> put(JSONObject().apply {
             put("id", measurement.id); put("name", measurement.name); put("format", measurement.sourceFormat); put("createdAt", measurement.createdAt)
-            put("frequencies", JSONArray(measurement.frequenciesHz)); put("response", JSONArray(measurement.responseDb))
+            put("frequencies", JSONArray(measurement.frequenciesHz)); put("response", JSONArray(measurement.responseDb)); put("deviceKind", measurement.deviceKind)
             measurement.generatedProfileId?.let { put("profileId", it) }
             measurement.generatorOptions?.let { put("generator", encodeGeneratorOptions(it)) }
         }) }
@@ -373,6 +397,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
                 responseDb = List(count) { response.optDouble(it).toFloat() }, createdAt = json.optLong("createdAt", 0L),
                 generatorOptions = json.optJSONObject("generator")?.let(::decodeGeneratorOptions),
                 generatedProfileId = json.optString("profileId").ifBlank { null },
+                deviceKind = json.optString("deviceKind", "other"),
             )
         } }
     }.getOrDefault(emptyList())

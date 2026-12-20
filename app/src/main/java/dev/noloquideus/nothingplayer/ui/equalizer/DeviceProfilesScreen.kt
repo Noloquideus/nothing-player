@@ -86,7 +86,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                 else -> onBack()
             }
         }) {
-            if (detail != null) DeviceProfileDetail(detail, active?.id == detail.id, { scope.launch { repository.selectProfile(detail.id) } }, { scope.launch { repository.setAutoApply(detail.id, it) } }, { name, kind, strength -> scope.launch { repository.updateProfile(detail.id, name, kind, strength) } }, { scope.launch { repository.deleteProfile(detail.id); detailId = null } })
+            if (detail != null) DeviceProfileDetail(detail, active?.id == detail.id, { scope.launch { repository.selectProfile(detail.id) } }, { scope.launch { repository.setAutoApply(detail.id, it) } }, { scope.launch { repository.setCorrectionEnabled(detail.id, it) } }, { name, kind, strength -> scope.launch { repository.updateProfile(detail.id, name, kind, strength) } }, { scope.launch { repository.deleteProfile(detail.id); detailId = null } })
             else { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 error?.let { message -> Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -354,7 +354,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     }
 }
 
-@Composable private fun DeviceProfileDetail(p: AudioDeviceProfile, active: Boolean, onUse: () -> Unit, onAuto: (Boolean) -> Unit, onUpdate: (String, String, Float) -> Unit, onDelete: () -> Unit) {
+@Composable private fun DeviceProfileDetail(p: AudioDeviceProfile, active: Boolean, onUse: () -> Unit, onAuto: (Boolean) -> Unit, onCorrection: (Boolean) -> Unit, onUpdate: (String, String, Float) -> Unit, onDelete: () -> Unit) {
     var name by remember(p.id) { mutableStateOf(p.name) }
     var kind by remember(p.id) { mutableStateOf(p.deviceKind) }
     var strength by remember(p.id) { mutableFloatStateOf(p.correctionStrength) }
@@ -369,7 +369,8 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                 Text("${(strength * 100).toInt()}%", color = NothingRed)
             }
             Slider(strength, { strength = it }, valueRange = 0f..1f)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onUse) { Text("USE PROFILE") }; FilterChip(p.autoApply, { onAuto(!p.autoApply) }, label = { Text("AUTO APPLY") }) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onUse) { Text("USE PROFILE") }; FilterChip(p.correctionEnabled, { onCorrection(!p.correctionEnabled) }, label = { Text("DEVICE CORRECTION") }) }
+            if (!p.isVirtual) FilterChip(p.autoApply, { onAuto(!p.autoApply) }, label = { Text("AUTO APPLY") })
             Button(onClick = { onUpdate(name, kind, strength) }, modifier = Modifier.fillMaxWidth()) { Text("SAVE DEVICE") }
         }
         if (p.source != DeviceProfileSource.BUILTIN) OutlinedButton(onClick = onDelete, Modifier.fillMaxWidth()) { Text("REMOVE PROFILE") }

@@ -303,27 +303,47 @@ class TrackRepository(
             .map { File(it).canonicalPath }
             .toHashSet()
         val root = File(context.filesDir, "music")
-        val orphaned = if (root.isDirectory) root.walkTopDown().filter { it.isFile && it.canonicalPath !in referenced }.map { it.canonicalPath }.toList() else emptyList()
+        val supportedAudio = setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav")
+        val orphaned = if (root.isDirectory) root.walkTopDown()
+            .filter { it.isFile && it.extension.lowercase() in supportedAudio && it.canonicalPath !in referenced }
+            .map { it.canonicalPath }
+            .toList() else emptyList()
         StorageHealth(missing, orphaned)
     }
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
         val row = dao.getByUri(uri) ?: return@withContext
+        database.withTransaction { dao.softDelete(uri, System.currentTimeMillis()) }
+    }
+
+    suspend fun restore(uri: String): Boolean = withContext(Dispatchers.IO) {
+        val row = dao.getByUri(uri) ?: return@withContext false
+        if (row.deletedAt == null) return@withContext true
+        if (!fileManager.isAvailable(row.uri, row.localFilePath)) return@withContext false
+        dao.restore(uri)
+        true
+    }
+
+    suspend fun recentlyRemoved(): List<Track> = withContext(Dispatchers.IO) {
+        dao.getRecentlyRemoved().map(TrackEntity::asExternalModel)
+    }
+
+    suspend fun permanentlyDelete(uri: String): Boolean = withContext(Dispatchers.IO) {
+        val row = dao.getByUri(uri) ?: return@withContext false
+        if (row.deletedAt == null) return@withContext false
+        val variants = variantDao.getForTrack(uri)
         database.withTransaction {
             dao.deleteByUri(uri)
             database.audioDnaDao().delete(uri)
         }
-        // Removing a library entry must not destroy the user's audio. Files
-        // become orphan candidates for Library Doctor and can be cleaned
-        // explicitly there; this operation only removes the database record.
+        if (bundles.isManaged(row.localFilePath)) bundles.delete(row.localFilePath)
+        variants.forEach { if (bundles.isManaged(it.localFilePath)) bundles.delete(it.localFilePath) }
+        protection.deleteManagedLocation(row.uri)
+        variants.forEach { protection.deleteManagedLocation(it.localFilePath) }
         if (uri.startsWith("content:")) {
-            runCatching {
-                context.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(uri),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }
+            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
+        true
     }
 
     suspend fun activateAudioVariant(trackUri: String, variantId: Long): Track? = withContext(Dispatchers.IO) {

@@ -191,6 +191,7 @@ struct FilterGraph {
     int channels = 0;
     std::string filterSpec;
     std::deque<float> outputFifo;
+    static constexpr size_t kMaxFifoSamples = 384000 * 2;
 
     template <typename T> bool symbol(void* lib, const char* name, T& target) {
         target = reinterpret_cast<T>(dlsym(lib, name));
@@ -305,26 +306,60 @@ struct FilterGraph {
                 for (int i = 0; i < out->nb_samples * channels; ++i) outputFifo.push_back(samples[i]);
                 frameUnref(out);
             }
-            if (!env->ExceptionCheck() && addResult >= 0 && outputFifo.size() >= static_cast<size_t>(length)) {
-                std::vector<float> samples(static_cast<size_t>(length));
-                for (size_t i = 0; i < samples.size(); ++i) {
-                    samples[i] = outputFifo.front();
-                    outputFifo.pop_front();
+            if (!env->ExceptionCheck() && addResult >= 0) {
+                // This is a streaming boundary, not a one-input/one-output
+                // contract. Keep every available sample and let AudioProcessor
+                // drain it at its own pace. Never clear a partial FIFO: doing
+                // so loses delayed samples and makes the next block jump back
+                // to the unprocessed PCM path.
+                if (outputFifo.size() > kMaxFifoSamples) {
+                    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output FIFO overflow: %zu", outputFifo.size());
+                    // Fail closed after the stack objects are released below;
+                    // never return from this scope with AVFrames still owned.
+                    outputFifo.clear();
+                } else {
+                    const size_t count = outputFifo.size();
+                    std::vector<float> samples(count);
+                    for (size_t i = 0; i < count; ++i) {
+                        samples[i] = outputFifo.front();
+                        outputFifo.pop_front();
+                    }
+                    result = env->NewFloatArray(static_cast<jsize>(count));
+                    if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), samples.data());
                 }
-                result = env->NewFloatArray(length);
-                if (result) env->SetFloatArrayRegion(result, 0, length, samples.data());
-            } else if (!env->ExceptionCheck() && addResult >= 0) {
-                // Never synthesize silence when a filter has look-ahead or
-                // otherwise returns a partial frame. The Kotlin router treats
-                // null as a backend miss and keeps the original PCM block.
-                __android_log_print(ANDROID_LOG_WARN, kLogTag, "graph output is incomplete: have=%zu need=%d", outputFifo.size(), length);
-                outputFifo.clear();
             } else {
                 __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d frames=%d expected=%d", addResult, getResult, out->nb_samples, expectedFrames);
             }
         }
         frameFree(&in);
         frameFree(&out);
+        return result;
+    }
+
+    jfloatArray drain(JNIEnv* env) {
+        if (!graph || !source || !sink) return nullptr;
+        const int endResult = addFrame(source, nullptr);
+        if (endResult < 0) return nullptr;
+        AVFrame* out = frameAlloc();
+        if (!out) return nullptr;
+        while (true) {
+            const int getResult = getFrame(sink, out);
+            if (getResult < 0) break;
+            if (out->format == AV_SAMPLE_FMT_FLT && out->sample_rate == sampleRate &&
+                out->ch_layout.nb_channels == channels && out->data[0]) {
+                const auto* samples = reinterpret_cast<const float*>(out->data[0]);
+                for (int i = 0; i < out->nb_samples * channels; ++i) outputFifo.push_back(samples[i]);
+            }
+            frameUnref(out);
+        }
+        frameFree(&out);
+        if (outputFifo.empty()) return env->NewFloatArray(0);
+        if (outputFifo.size() > kMaxFifoSamples) return nullptr;
+        const size_t count = outputFifo.size();
+        std::vector<float> samples(count);
+        for (size_t i = 0; i < count; ++i) { samples[i] = outputFifo.front(); outputFifo.pop_front(); }
+        jfloatArray result = env->NewFloatArray(static_cast<jsize>(count));
+        if (result) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), samples.data());
         return result;
     }
 };
@@ -365,6 +400,13 @@ Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcessFi
     JNIEnv* env, jclass, jlong handle, jfloatArray input) {
     if (!handle) return nullptr;
     return reinterpret_cast<FilterGraph*>(handle)->run(env, input);
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeDrainFilterGraph(
+    JNIEnv* env, jclass, jlong handle) {
+    if (!handle) return nullptr;
+    return reinterpret_cast<FilterGraph*>(handle)->drain(env);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -101,6 +101,7 @@ fun LibraryDoctorScreen(
     var scanning by remember { mutableStateOf(false) }
     var lastScan by remember { mutableLongStateOf(0L) }
     var selectedIssue by remember { mutableStateOf<Issue?>(null) }
+    var recentlyRemoved by remember { mutableStateOf<List<Track>>(emptyList()) }
 
     val report = remember(tracks, profiles, tasks, storageHealth) {
         buildReport(tracks, profiles, tasks, storageHealth)
@@ -111,6 +112,7 @@ fun LibraryDoctorScreen(
         scanning = true
         scope.launch {
             storageHealth = runCatching { trackRepository.reconcileStorage() }.getOrDefault(storageHealth)
+            recentlyRemoved = runCatching { trackRepository.recentlyRemoved() }.getOrDefault(recentlyRemoved)
             lastScan = System.currentTimeMillis()
             scanning = false
         }
@@ -150,6 +152,23 @@ fun LibraryDoctorScreen(
         }
         item {
             DoctorSummary(report = report, scanning = scanning, onRun = ::runDiagnostics)
+        }
+        if (recentlyRemoved.isNotEmpty()) {
+            item {
+                RecentlyRemovedCard(
+                    tracks = recentlyRemoved,
+                    onRestore = { track ->
+                        scope.launch {
+                            if (trackRepository.restore(track.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == track.uri }
+                        }
+                    },
+                    onDeletePermanently = { track ->
+                        scope.launch {
+                            if (trackRepository.permanentlyDelete(track.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == track.uri }
+                        }
+                    },
+                )
+            }
         }
         item { SectionTitle("FILES & INTEGRITY") }
         item { IssueRow("Missing audio", report.missingAudio, Icons.Default.AudioFile, NothingRed, report.issueTracks["Missing audio"].orEmpty(), selectedIssue = { selectedIssue = it }) }
@@ -261,6 +280,31 @@ private fun DoctorSummary(report: DoctorReport, scanning: Boolean, onRun: () -> 
                 Spacer(Modifier.width(8.dp))
                 Text(if (scanning) "Scanning…" else "Run diagnostics")
             }
+        }
+    }
+}
+
+@Composable
+private fun RecentlyRemovedCard(
+    tracks: List<Track>,
+    onRestore: (Track) -> Unit,
+    onDeletePermanently: (Track) -> Unit,
+) {
+    Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Recently removed", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Tracks are kept with their files until you choose an action.", color = Muted, fontSize = 11.sp)
+            tracks.take(50).forEach { track ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                        Text(track.artist, color = Muted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = { onRestore(track) }) { Text("RESTORE", color = Green, fontSize = 10.sp) }
+                    TextButton(onClick = { onDeletePermanently(track) }) { Text("DELETE", color = NothingRed, fontSize = 10.sp) }
+                }
+            }
+            if (tracks.size > 50) Text("…and ${tracks.size - 50} more", color = Muted, fontSize = 10.sp)
         }
     }
 }

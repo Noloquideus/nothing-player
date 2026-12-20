@@ -11,7 +11,7 @@ import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskDao
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskEntity
 
-@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, AudioDnaAnalysisTaskEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class, ListeningSessionEntity::class], version = 21, exportSchema = true)
+@Database(entities = [TrackEntity::class, ArtistEntity::class, TrackArtistCrossRef::class, AudioDnaEntity::class, AudioDnaAnalysisTaskEntity::class, TrackAudioVariant::class, AlbumEntity::class, AlbumTrackEntity::class, ListeningDayEntity::class, ListeningSessionEntity::class], version = 22, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artistDao(): ArtistDao
@@ -39,7 +39,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-            MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
+            MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
         ) }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -207,6 +207,11 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS listening_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, startedAt INTEGER NOT NULL, weekday INTEGER NOT NULL, hourOfDay INTEGER NOT NULL, trackUri TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_listening_sessions_startedAt ON listening_sessions(startedAt)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_listening_sessions_trackUri ON listening_sessions(trackUri)")
+            }
+        }
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN deletedAt INTEGER")
             }
         }
     }
