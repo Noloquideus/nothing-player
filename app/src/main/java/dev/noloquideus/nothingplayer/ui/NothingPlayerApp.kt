@@ -368,7 +368,7 @@ fun NothingPlayerApp(
         }
         composable(Routes.Wrapped) {
             WrappedScreen(
-                libraryViewModel.allTracks.collectAsStateWithLifecycle().value,
+                trackRepository.historyTracks.collectAsStateWithLifecycle(initialValue = emptyList()).value,
                 trackRepository.listeningDays.collectAsStateWithLifecycle(initialValue = emptyList()).value,
                 trackRepository.listeningSessions.collectAsStateWithLifecycle(initialValue = emptyList()).value,
                 navController::popBackStack,

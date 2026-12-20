@@ -13,7 +13,10 @@ class NativeRealtimeAudioProcessor(
     private var output = AudioProcessor.EMPTY_BUFFER
     private var inputEnded = false
 
-    fun setSettings(settings: EqualizerSettings) { engine.setSettings(settings) }
+    fun setSettings(settings: EqualizerSettings) {
+        val sampleRate = format.sampleRate.takeIf { it > 0 } ?: 48_000
+        engine.setSettings(settings.acceptedForRuntime(sampleRate))
+    }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {

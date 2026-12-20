@@ -1,9 +1,11 @@
 package dev.noloquideus.nothingplayer.equalizer
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.Looper
 import androidx.datastore.preferences.core.edit
@@ -103,29 +105,59 @@ fun AudioDeviceProfile.applyCorrectionTo(base: EqualizerSettings): EqualizerSett
     // different filters and must both survive with their own Q/type/enabled
     // values.
     return activeBase.copy(
-        enabled = true,
+        enabled = base.enabled || correction.bandEnabled.any { it } || correction.preampDb != 0f || correction.bassBoostDb != 0f,
         gains = (activeBase.gains + correction.gains).map { it.coerceIn(-1f, 1f) },
         frequenciesHz = activeBase.frequenciesHz + correction.frequenciesHz,
         q = activeBase.q + correction.q,
         filterTypes = activeBase.filterTypes + correction.filterTypes,
         bandEnabled = activeBase.bandEnabled + correction.bandEnabled,
         preampDb = (activeBase.preampDb + correction.preampDb).coerceIn(-12f, 6f),
-        bassBoostDb = (activeBase.bassBoostDb + correction.bassBoostDb).coerceIn(0f, 6f),
-    )
+        bassBoostDb = activeBase.bassBoostDb,
+        selectedEngine = base.selectedEngine,
+        androidAudioFx = base.androidAudioFx,
+        parametric = base.parametric,
+        loudnessEnabled = base.loudnessEnabled,
+        dynamicBassEnabled = base.dynamicBassEnabled,
+        clarityEnabled = base.clarityEnabled,
+        compressorEnabled = base.compressorEnabled,
+        compressorThresholdDb = base.compressorThresholdDb,
+        compressorRatio = base.compressorRatio,
+        stereoWidth = base.stereoWidth,
+        limiterEnabled = base.limiterEnabled,
+        preset = base.preset,
+    ).let { merged ->
+        if (correction.bassBoostDb == 0f) merged
+        else merged.copy(
+            gains = merged.gains + (correction.bassBoostDb / 12f).coerceIn(-1f, 1f),
+            frequenciesHz = merged.frequenciesHz + 100f,
+            q = merged.q + .7f,
+            filterTypes = merged.filterTypes + ParametricFilterType.LOW_SHELF,
+            bandEnabled = merged.bandEnabled + true,
+        )
+    }
 }
 
 private val Context.deviceProfileStore by preferencesDataStore("audio_device_profiles")
 
 class AudioDeviceProfileRepository(private val context: Context) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
+    private var lastRouted: AudioOutputIdentity? = null
     private val output = MutableStateFlow(readOutput())
     private val handler = Handler(Looper.getMainLooper())
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { output.value = readOutput() }
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { output.value = readOutput() }
     }
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            output.value = readOutput(configs)
+        }
+    }
 
-    init { audioManager?.registerAudioDeviceCallback(callback, handler) }
+    init {
+        audioManager?.registerAudioDeviceCallback(callback, handler)
+        audioManager?.registerAudioPlaybackCallback(playbackCallback, handler)
+    }
 
     val profiles: Flow<List<AudioDeviceProfile>> = context.deviceProfileStore.data.map { preferences ->
         allProfiles(preferences[PROFILES])
@@ -307,7 +339,25 @@ class AudioDeviceProfileRepository(private val context: Context) {
         return result
     }
 
-    private fun readOutput(): AudioOutputIdentity {
+    private fun readOutput(configs: List<AudioPlaybackConfiguration> = audioManager?.activePlaybackConfigurations.orEmpty()): AudioOutputIdentity {
+        val mediaConfigs = configs.filter { config ->
+            runCatching { config.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }.getOrDefault(false)
+        }.ifEmpty { configs }
+        val routed = mediaConfigs.mapNotNull { config ->
+            runCatching { config.audioDeviceInfo }.getOrNull()
+        }.firstOrNull { device ->
+            device.type in setOf(
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            )
+        }
+        if (routed != null) {
+            return AudioOutputIdentity(routed.type, routed.productName?.toString().orEmpty().ifBlank { "Audio output" }, routed.address).also { lastRouted = it }
+        }
+        lastRouted?.let { return it }
         val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
         val routedCandidates = devices.filter { it.type in setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
@@ -315,10 +365,6 @@ class AudioDeviceProfileRepository(private val context: Context) {
             AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
         ) }
-        // getDevices() reports available outputs, not the Media3 AudioTrack's
-        // actual route. If more than one candidate exists, guessing Bluetooth
-        // or wired would apply the wrong correction. Keep the route unknown
-        // until the playback layer can provide a concrete routed device.
         if (routedCandidates.size > 1) return AudioOutputIdentity(AudioDeviceInfo.TYPE_UNKNOWN, "Unknown output")
         val preferred = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
             ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }

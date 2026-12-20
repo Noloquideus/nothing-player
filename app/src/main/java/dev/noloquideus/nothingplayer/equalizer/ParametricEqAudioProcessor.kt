@@ -57,7 +57,10 @@ class ParametricEqAudioProcessor : AudioProcessor {
     @Volatile private var standaloneMode = false
     private var reportedProcessing: Boolean? = null
 
-    fun setSettings(value: EqualizerSettings) { settings = value }
+    fun setSettings(value: EqualizerSettings) {
+        val sampleRate = format.sampleRate.takeIf { it > 0 } ?: 48_000
+        settings = value.acceptedForRuntime(sampleRate)
+    }
 
     fun setStandaloneMode(value: Boolean) { standaloneMode = value }
 
@@ -66,6 +69,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         format = inputAudioFormat
+        settings = settings.acceptedForRuntime(inputAudioFormat.sampleRate)
         filters = emptyArray()
         filterConfig = null
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)

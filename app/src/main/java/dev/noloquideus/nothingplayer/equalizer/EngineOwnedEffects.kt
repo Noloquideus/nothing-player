@@ -19,12 +19,30 @@ internal class EngineOwnedEffects(
     private var limiterGain = 1f
     private var dynamicBassEnvelope = 0f
     private var dynamicBassState = FloatArray(0)
+    private var limiterDelay = emptyArray<FloatArray>()
+    private var limiterDelayPosition = 0
+    private var limiterDelaySamples = 0
+    private var delayedSamples = FloatArray(0)
+    private var limiterPeakRing = FloatArray(0)
+    private var limiterDequeIndices = IntArray(0)
+    private var limiterDequeValues = FloatArray(0)
+    private var limiterDequeHead = 0
+    private var limiterDequeTail = 0
+    private var limiterDequeCount = 0
+    private var limiterAbsolutePosition = 0
 
 
     fun configure(sampleRate: Int, channels: Int) {
         this.sampleRate = sampleRate.coerceAtLeast(8_000)
         this.channels = channels.coerceIn(1, 2)
         dynamicBassState = FloatArray(this.channels)
+        limiterDelaySamples = (this.sampleRate * .004f).toInt().coerceAtLeast(1)
+        limiterDelay = Array(this.channels) { FloatArray(limiterDelaySamples) }
+        delayedSamples = FloatArray(this.channels)
+        limiterPeakRing = FloatArray(limiterDelaySamples)
+        val dequeCapacity = limiterDelaySamples + 1
+        limiterDequeIndices = IntArray(dequeCapacity)
+        limiterDequeValues = FloatArray(dequeCapacity)
         filters = emptyArray()
         filterKey = null
         reset()
@@ -52,6 +70,22 @@ internal class EngineOwnedEffects(
     }
 
 
+    fun drain(): FloatArray {
+        if (limiterDelaySamples <= 0 || !settings.limiterEnabled) return floatArrayOf()
+        val output = FloatArray(limiterDelaySamples * channels)
+        val frame = FloatArray(channels)
+        repeat(limiterDelaySamples) { index ->
+            frame.fill(0f)
+            applyLimiter(frame)
+            for (channel in 0 until channels) output[index * channels + channel] = frame[channel]
+        }
+        return output
+    }
+
+
+    fun latencySamples(): Int = if (settings.limiterEnabled) limiterDelaySamples else 0
+
+
     fun reset() {
         filters.forEach { channel -> channel.forEach { it.reset() } }
         compressorEnvelope = 0f
@@ -59,6 +93,14 @@ internal class EngineOwnedEffects(
         limiterGain = 1f
         dynamicBassEnvelope = 0f
         dynamicBassState.fill(0f)
+        limiterDelay.forEach { it.fill(0f) }
+        delayedSamples.fill(0f)
+        limiterPeakRing.fill(0f)
+        limiterDequeHead = 0
+        limiterDequeTail = 0
+        limiterDequeCount = 0
+        limiterAbsolutePosition = 0
+        limiterDelayPosition = 0
     }
 
 
@@ -119,13 +161,39 @@ internal class EngineOwnedEffects(
 
 
     private fun applyLimiter(frame: FloatArray) {
+        if (limiterDelay.isEmpty()) return
         val peak = frame.maxOfOrNull { abs(it) } ?: 0f
+        for (channel in limiterDelay.indices) {
+            delayedSamples[channel] = limiterDelay[channel][limiterDelayPosition]
+            limiterDelay[channel][limiterDelayPosition] = frame[channel]
+        }
+        limiterPeakRing[limiterDelayPosition] = peak
+        while (limiterDequeCount > 0 && limiterDequeIndices[limiterDequeHead] <= limiterAbsolutePosition - limiterDelaySamples) {
+            limiterDequeHead = (limiterDequeHead + 1) % limiterDequeIndices.size
+            limiterDequeCount--
+        }
+        while (limiterDequeCount > 0) {
+            val last = (limiterDequeTail - 1 + limiterDequeIndices.size) % limiterDequeIndices.size
+            if (limiterDequeValues[last] >= peak) break
+            limiterDequeTail = last
+            limiterDequeCount--
+        }
+        limiterDequeIndices[limiterDequeTail] = limiterAbsolutePosition
+        limiterDequeValues[limiterDequeTail] = peak
+        limiterDequeTail = (limiterDequeTail + 1) % limiterDequeIndices.size
+        limiterDequeCount++
+        val windowPeak = if (limiterDequeCount > 0) limiterDequeValues[limiterDequeHead] else peak
         val ceiling = 10f.pow(-1f / 20f)
-        val targetGain = if (peak > ceiling) ceiling / peak else 1f
+        val targetGain = if (windowPeak > ceiling) ceiling / windowPeak else 1f
         val attack = (1f - exp(-1f / (sampleRate * .001f))).coerceIn(.05f, 1f)
         val release = (1f - exp(-1f / (sampleRate * .100f))).coerceIn(.0001f, 1f)
         limiterGain += (targetGain - limiterGain) * if (targetGain < limiterGain) attack else release
-        for (channel in frame.indices) frame[channel] *= limiterGain
+        if (targetGain < limiterGain) limiterGain = targetGain
+        val delayedPeak = delayedSamples.maxOfOrNull { abs(it) } ?: 0f
+        if (delayedPeak * limiterGain > ceiling) limiterGain = ceiling / delayedPeak
+        for (channel in frame.indices) frame[channel] = delayedSamples[channel] * limiterGain
+        limiterDelayPosition = (limiterDelayPosition + 1) % limiterDelaySamples
+        limiterAbsolutePosition++
     }
 
 

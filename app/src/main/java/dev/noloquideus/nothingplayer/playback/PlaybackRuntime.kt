@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.playback
 
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.acceptedForRuntime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +34,7 @@ class PlaybackRuntime {
 
     fun setAudioSessionId(id: Int) { _audioSessionId.value = id.takeIf { it > 0 } ?: 0 }
     fun setPlaying(playing: Boolean) { _isPlaying.value = playing }
-    fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings }
+    fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings.acceptedForRuntime(48_000) }
     fun setBaseEqualizer(settings: EqualizerSettings) { _baseEqualizerSettings.value = settings }
     fun setGlobalEqualizer(settings: EqualizerSettings) { _globalEqualizerSettings.value = settings }
     fun setPauseAtEnd(value: Boolean) { _pauseAtEnd.value = value }

@@ -1,5 +1,8 @@
 package dev.noloquideus.nothingplayer.equalizer.ffmpeg
 
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.toFfmpegFilterSpec
+
 /**
  * JNI access to FFmpegKit's native libswresample and realtime libavfilter graph.
  * This does not invoke FFmpegKit's command runner or yt-dlp.
@@ -41,6 +44,12 @@ object FfmpegNative {
     fun drainFilterGraph(handle: Long): FloatArray? =
         if (libraryLoaded && handle != 0L) runCatching { nativeDrainFilterGraph(handle) }.getOrNull() else null
 
+    fun updateFilterGraph(handle: Long, settings: EqualizerSettings, channels: Int): Boolean {
+        if (!libraryLoaded || handle == 0L) return false
+        val spec = settings.toFfmpegFilterSpec(channels)
+        return runCatching { nativeUpdateFilterGraph(handle, spec) }.getOrDefault(false)
+    }
+
     fun releaseFilterGraph(handle: Long) {
         if (libraryLoaded && handle != 0L) runCatching { nativeReleaseFilterGraph(handle) }
     }
@@ -52,6 +61,7 @@ object FfmpegNative {
     private external fun nativeCreateFilterGraph(sampleRate: Int, channels: Int, filterSpec: String): Long
     private external fun nativeProcessFilterGraph(handle: Long, pcm: FloatArray): FloatArray?
     private external fun nativeDrainFilterGraph(handle: Long): FloatArray?
+    private external fun nativeUpdateFilterGraph(handle: Long, filterSpec: String): Boolean
     private external fun nativeReleaseFilterGraph(handle: Long)
     private external fun nativeResetFilterGraph(handle: Long)
 

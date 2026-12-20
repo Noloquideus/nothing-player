@@ -17,6 +17,7 @@
 #include "libavfilter/buffersink.h"
 #include "libavutil/frame.h"
 #include "libavutil/channel_layout.h"
+#include "libavutil/error.h"
 
 namespace {
 constexpr char kLogTag[] = "NothingFfmpeg";
@@ -156,6 +157,8 @@ jfloatArray process(JNIEnv* env, jfloatArray input, jint channels, jfloat preamp
                 const float over = magnitude - 0.8912509f;
                 sample = sign * (0.8912509f + over / (1.f + over * 8.f));
             }
+            if (sample > 0.8912509f) sample = 0.8912509f;
+            if (sample < -0.8912509f) sample = -0.8912509f;
         }
         output[static_cast<size_t>(i)] = sample;
     }
@@ -180,6 +183,7 @@ struct FilterGraph {
     int (*createFilter)(AVFilterContext**, const AVFilter*, const char*, const char*, void*, AVFilterGraph*) = nullptr;
     int (*link)(AVFilterContext*, unsigned, AVFilterContext*, unsigned) = nullptr;
     int (*configureGraph)(AVFilterGraph*, void*) = nullptr;
+    int (*sendCommand)(AVFilterGraph*, const char*, const char*, const char*, char*, int, int) = nullptr;
     int (*addFrame)(AVFilterContext*, AVFrame*) = nullptr;
     int (*getFrame)(AVFilterContext*, AVFrame*) = nullptr;
     AVFrame* (*frameAlloc)() = nullptr;
@@ -190,6 +194,8 @@ struct FilterGraph {
     int sampleRate = 0;
     int channels = 0;
     std::string filterSpec;
+    std::vector<std::string> stageNames;
+    std::vector<std::string> stageFilters;
     std::deque<float> outputFifo;
     static constexpr size_t kMaxFifoSamples = 384000 * 2;
 
@@ -208,6 +214,7 @@ struct FilterGraph {
             !symbol(filterLib, "avfilter_graph_create_filter", createFilter) ||
             !symbol(filterLib, "avfilter_link", link) ||
             !symbol(filterLib, "avfilter_graph_config", configureGraph) ||
+            !symbol(filterLib, "avfilter_graph_send_command", sendCommand) ||
             !symbol(filterLib, "av_buffersrc_add_frame", addFrame) ||
             !symbol(filterLib, "av_buffersink_get_frame", getFrame) ||
             !symbol(utilLib, "av_frame_alloc", frameAlloc) ||
@@ -225,6 +232,8 @@ struct FilterGraph {
         std::stringstream stages(filterSpec);
         std::string stage;
         int stageIndex = 0;
+        stageNames.clear();
+        stageFilters.clear();
         while (std::getline(stages, stage, ';')) {
             if (stage.empty()) continue;
             const auto openParen = stage.find('(');
@@ -247,6 +256,8 @@ struct FilterGraph {
                 __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Filter failed: %s args=%s result=%d", filterName.c_str(), filterArgs.c_str(), createResult);
                 return false;
             }
+            stageNames.push_back(instanceName);
+            stageFilters.push_back(filterName);
             previous = next;
         }
         if (createFilter(&sink, getFilter("abuffersink"), "sink", nullptr, nullptr, graph) < 0 ||
@@ -296,6 +307,7 @@ struct FilterGraph {
             // Media3 processor always receives exactly one PCM block back.
             while (addResult >= 0 && getResult >= 0) {
                 getResult = getFrame(sink, out);
+                if (getResult == AVERROR(EAGAIN) || getResult == AVERROR_EOF) break;
                 if (getResult < 0) break;
                 if (out->format != AV_SAMPLE_FMT_FLT || out->sample_rate != sampleRate ||
                     out->ch_layout.nb_channels != channels || !out->data[0]) {
@@ -344,6 +356,7 @@ struct FilterGraph {
         if (!out) return nullptr;
         while (true) {
             const int getResult = getFrame(sink, out);
+            if (getResult == AVERROR(EAGAIN) || getResult == AVERROR_EOF) break;
             if (getResult < 0) break;
             if (out->format == AV_SAMPLE_FMT_FLT && out->sample_rate == sampleRate &&
                 out->ch_layout.nb_channels == channels && out->data[0]) {
@@ -361,6 +374,51 @@ struct FilterGraph {
         jfloatArray result = env->NewFloatArray(static_cast<jsize>(count));
         if (result) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), samples.data());
         return result;
+    }
+
+    bool update(const std::string& nextSpec) {
+        if (!graph || !sendCommand) return false;
+        std::vector<std::string> nextStages;
+        std::stringstream stages(nextSpec);
+        std::string stage;
+        while (std::getline(stages, stage, ';')) if (!stage.empty()) nextStages.push_back(stage);
+        if (nextStages.size() != stageFilters.size()) return false;
+        for (size_t i = 0; i < nextStages.size(); ++i) {
+            const auto openParen = nextStages[i].find('(');
+            const auto closeParen = nextStages[i].rfind(')');
+            if (openParen == std::string::npos || closeParen <= openParen) return false;
+            const std::string filterName = nextStages[i].substr(0, openParen);
+            const std::string filterArgs = nextStages[i].substr(openParen + 1, closeParen - openParen - 1);
+            if (filterName != stageFilters[i]) return false;
+            if (!applyStage(stageNames[i], filterName, filterArgs)) return false;
+        }
+        filterSpec = nextSpec;
+        return true;
+    }
+
+    bool applyStage(const std::string& target, const std::string& filterName, const std::string& args) {
+        auto send = [&](const char* cmd, const std::string& arg) {
+            return sendCommand(graph, target.c_str(), cmd, arg.c_str(), nullptr, 0, 0) >= 0;
+        };
+        auto valueAfter = [&](const std::string& key) -> std::string {
+            const auto pos = args.find(key);
+            if (pos == std::string::npos) return {};
+            const auto start = pos + key.size();
+            const auto end = args.find(':', start);
+            return args.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        };
+        if (filterName == "volume") return send("volume", valueAfter("volume="));
+        if (filterName == "equalizer") return send("g", valueAfter("g=")) && send("f", valueAfter("f=")) && send("width", valueAfter("width="));
+        if (filterName == "bass" || filterName == "treble") {
+            const std::string width = valueAfter("w=");
+            return send("g", valueAfter("g=")) && send("f", valueAfter("f=")) && (width.empty() || send("w", width));
+        }
+        if (filterName == "lowpass" || filterName == "highpass") return send("f", valueAfter("f=")) && send("width", valueAfter("width="));
+        if (filterName == "bandreject") return send("f", valueAfter("f=")) && send("w", valueAfter("w="));
+        if (filterName == "acompressor") return send("threshold", valueAfter("threshold=")) && send("ratio", valueAfter("ratio="));
+        if (filterName == "extrastereo") return send("m", valueAfter("m="));
+        if (filterName == "alimiter" || filterName == "aformat" || filterName == "adynamicequalizer") return true;
+        return send("g", valueAfter("g="));
     }
 };
 }  // namespace
@@ -407,6 +465,17 @@ Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeDrainFilt
     JNIEnv* env, jclass, jlong handle) {
     if (!handle) return nullptr;
     return reinterpret_cast<FilterGraph*>(handle)->drain(env);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeUpdateFilterGraph(
+    JNIEnv* env, jclass, jlong handle, jstring filter_spec) {
+    if (!handle || filter_spec == nullptr) return JNI_FALSE;
+    const char* chars = env->GetStringUTFChars(filter_spec, nullptr);
+    if (chars == nullptr) return JNI_FALSE;
+    const std::string spec(chars);
+    env->ReleaseStringUTFChars(filter_spec, chars);
+    return reinterpret_cast<FilterGraph*>(handle)->update(spec) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

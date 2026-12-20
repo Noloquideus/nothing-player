@@ -53,6 +53,7 @@ class TrackRepository(
     private val protection = LibraryProtection(context)
     private val bundles = TrackBundleManager(context)
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    val historyTracks: Flow<List<Track>> = dao.observeHistory().map { rows -> rows.map(TrackEntity::asExternalModel) }
     fun pagedTracks(query: String, artistId: Long?, artistName: String, sortMode: String = "default"): Flow<PagingData<Track>> =
         Pager(
             config = PagingConfig(
@@ -244,7 +245,9 @@ class TrackRepository(
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val metadata = readMetadata(uri)
                 val hash = hashUri(uri)
-                val alreadyImported = dao.getByUri(uri.toString()) != null || (hash != null && dao.findByAudioHash(hash) != null)
+                val existingByUri = dao.getByUri(uri.toString())
+                val existingByHash = hash?.let { dao.findByAudioHashIncludingDeleted(it) }
+                val alreadyImported = (existingByUri != null && existingByUri.deletedAt == null) || (existingByHash != null && existingByHash.deletedAt == null)
                 val artwork = metadata.artwork ?: if (alreadyImported) null else artworkRepository.find(metadata.artist, metadata.title)
                 val foundLyrics = if (alreadyImported) "" to "" else lookupLyrics(metadata.artist, metadata.title, metadata.durationMs)
                 var duplicate = false
@@ -254,7 +257,7 @@ class TrackRepository(
                     if (duplicate) {
                         errors += "Duplicate track: ${metadata.title}"
                     } else {
-                        val existing = dao.getByUri(uri.toString())
+                        val existing = dao.getByUri(uri.toString()) ?: hash?.let { dao.findByAudioHashIncludingDeleted(it) }
                         if (existing == null) {
                             val extension = DocumentFile.fromSingleUri(context, uri)?.name?.substringAfterLast('.', "mp3") ?: "mp3"
                             val managedAudio = bundles.create(uri, extension, artwork, foundLyrics.first, foundLyrics.second)
@@ -267,6 +270,7 @@ class TrackRepository(
                             ))
                             linkArtists(uri.toString(), metadata.artist)
                         } else {
+                            if (existing.deletedAt != null) dao.restore(existing.uri)
                             dao.refreshImportedFile(existing.uri, metadata.durationMs)
                             hash?.let { dao.updateAudioHash(existing.uri, it) }
                             linkArtists(existing.uri, metadata.artist)
@@ -332,18 +336,71 @@ class TrackRepository(
         val row = dao.getByUri(uri) ?: return@withContext false
         if (row.deletedAt == null) return@withContext false
         val variants = variantDao.getForTrack(uri)
+        val ownedPaths = buildList {
+            row.localFilePath?.let(::add)
+            add(row.uri)
+            variants.forEach { variant -> variant.localFilePath?.let(::add) }
+        }.distinct()
         database.withTransaction {
             dao.deleteByUri(uri)
             database.audioDnaDao().delete(uri)
         }
-        if (bundles.isManaged(row.localFilePath)) bundles.delete(row.localFilePath)
-        variants.forEach { if (bundles.isManaged(it.localFilePath)) bundles.delete(it.localFilePath) }
-        protection.deleteManagedLocation(row.uri)
-        variants.forEach { protection.deleteManagedLocation(it.localFilePath) }
-        if (uri.startsWith("content:")) {
+        val referenced = referencedLocations()
+        ownedPaths.forEach { path ->
+            if (isReferenced(path, referenced)) return@forEach
+            if (bundles.isManaged(path)) bundles.delete(path)
+            protection.deleteManagedLocation(path)
+        }
+        if (uri.startsWith("content:") && !isReferenced(uri, referenced)) {
             runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
         true
+    }
+
+
+    suspend fun deleteOrphanedManagedFiles(): Int = withContext(Dispatchers.IO) {
+        val health = reconcileStorage()
+        health.orphanedManagedFiles.count { path ->
+            val file = File(path)
+            file.isFile && file.delete()
+        }
+    }
+
+
+    suspend fun repairMissingLyrics(): Int = withContext(Dispatchers.IO) {
+        var repaired = 0
+        dao.getAll().filter { it.lyrics.isBlank() && it.lyricsLrc.isBlank() }.forEach { row ->
+            val found = lookupLyrics(row.artist, row.title, row.durationMs)
+            if (found.first.isNotBlank() || found.second.isNotBlank()) {
+                fillMissingLyrics(row.uri, dev.noloquideus.nothingplayer.lyrics.LyricsMatch(row.title, row.artist, dev.noloquideus.nothingplayer.lyrics.LyricsSource.LRCLIB, found.first, found.second))
+                repaired++
+            }
+        }
+        repaired
+    }
+
+
+    suspend fun repairMissingArtwork(): Int = withContext(Dispatchers.IO) {
+        var repaired = 0
+        dao.getAll().filter { it.artwork == null }.forEach { row ->
+            val artwork = artworkRepository.find(row.artist, row.title) ?: return@forEach
+            dao.updateMetadata(row.uri, row.title, row.artist, row.lyrics, artwork)
+            repaired++
+        }
+        repaired
+    }
+
+
+    private suspend fun referencedLocations(): Set<String> =
+        (dao.referencedLocalFilePaths() + variantDao.referencedLocalFilePaths() + dao.allTrackUris()).toHashSet()
+
+
+    private fun isReferenced(path: String, referenced: Set<String>): Boolean {
+        if (path in referenced) return true
+        val canonical = runCatching { File(path).canonicalPath }.getOrNull() ?: return false
+        return referenced.any { candidate ->
+            candidate == canonical || runCatching { File(candidate).canonicalPath }.getOrNull() == canonical
+        }
     }
 
     suspend fun activateAudioVariant(trackUri: String, variantId: Long): Track? = withContext(Dispatchers.IO) {
@@ -554,16 +611,24 @@ class TrackRepository(
         artwork: ByteArray?,
         downloadLyrics: Boolean,
     ): Track = withContext(Dispatchers.IO) {
-        val existing = dao.getBySourceUrl(sourceUrl)
-        if (existing != null && fileManager.isAvailable(existing.uri, existing.localFilePath)) {
+        val existing = dao.getBySourceUrlIncludingDeleted(sourceUrl)
+        if (existing != null && existing.deletedAt == null && fileManager.isAvailable(existing.uri, existing.localFilePath)) {
             return@withContext existing.asExternalModel()
+        }
+        if (existing?.deletedAt != null && fileManager.isAvailable(existing.uri, existing.localFilePath)) {
+            dao.restore(existing.uri)
+            return@withContext existing.copy(deletedAt = null).asExternalModel()
         }
         val metadata = readMetadata(Uri.fromFile(file))
         require(metadata.durationMs > 0) { "Invalid audio" }
         val audioHash = requireNotNull(hashFile(file)) { "Cannot hash audio" }
-        val duplicate = dao.findByAudioHash(audioHash)
-        if (duplicate != null && fileManager.isAvailable(duplicate.uri, duplicate.localFilePath)) {
+        val duplicate = dao.findByAudioHashIncludingDeleted(audioHash)
+        if (duplicate != null && duplicate.deletedAt == null && fileManager.isAvailable(duplicate.uri, duplicate.localFilePath)) {
             return@withContext duplicate.asExternalModel()
+        }
+        if (duplicate?.deletedAt != null && fileManager.isAvailable(duplicate.uri, duplicate.localFilePath)) {
+            dao.restore(duplicate.uri)
+            return@withContext duplicate.copy(deletedAt = null).asExternalModel()
         }
         val cleanTitle = title.trim().ifBlank { metadata.title }
         val cleanArtist = artist.trim().ifBlank { metadata.artist }
@@ -587,11 +652,12 @@ class TrackRepository(
         val extension = file.extension.lowercase().ifBlank { "audio" }
         val managedAudio = bundles.create(Uri.fromFile(file), extension, resolvedArtwork, foundLyrics.first, foundLyrics.second)
         val row = database.withTransaction {
-            val latest = dao.getBySourceUrl(sourceUrl) ?: dao.findByAudioHash(audioHash)
+            val latest = dao.getBySourceUrlIncludingDeleted(sourceUrl) ?: dao.findByAudioHashIncludingDeleted(audioHash)
             if (latest != null) {
+                if (latest.deletedAt != null) dao.restore(latest.uri)
                 if (fileManager.isAvailable(latest.uri, latest.localFilePath)) {
                     bundles.delete(managedAudio)
-                    return@withTransaction latest
+                    return@withTransaction latest.copy(deletedAt = null)
                 }
                 val repaired = latest.copy(
                     localFilePath = managedAudio,
@@ -782,8 +848,11 @@ class TrackRepository(
             val name = file.name.orEmpty()
             try {
                 val hash = protection.hash(file.uri)
-                val existing = dao.getByUri(file.uri.toString()) ?: dao.findByAudioHash(hash)
-                if (existing != null || variantDao.findByAudioHash(hash) != null) {
+                val existing = dao.getByUri(file.uri.toString()) ?: dao.findByAudioHashIncludingDeleted(hash)
+                if (existing?.deletedAt != null) {
+                    dao.restore(existing.uri)
+                    imported++
+                } else if (existing != null || variantDao.findByAudioHash(hash) != null) {
                     skipped++
                 } else {
                     val metadata = readMetadata(file.uri)

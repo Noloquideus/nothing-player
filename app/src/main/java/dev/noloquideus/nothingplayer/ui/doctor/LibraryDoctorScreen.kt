@@ -102,6 +102,7 @@ fun LibraryDoctorScreen(
     var lastScan by remember { mutableLongStateOf(0L) }
     var selectedIssue by remember { mutableStateOf<Issue?>(null) }
     var recentlyRemoved by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var pendingPermanentDelete by remember { mutableStateOf<Track?>(null) }
 
     val report = remember(tracks, profiles, tasks, storageHealth) {
         buildReport(tracks, profiles, tasks, storageHealth)
@@ -120,6 +121,24 @@ fun LibraryDoctorScreen(
 
     LaunchedEffect(Unit) { runDiagnostics() }
 
+    pendingPermanentDelete?.let { track ->
+        AlertDialog(
+            onDismissRequest = { pendingPermanentDelete = null },
+            title = { Text("Delete permanently?") },
+            text = { Text("“${track.title}” and its unused managed files will be removed. Shared files used by other tracks stay on disk.", color = Muted, fontSize = 12.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = track
+                    pendingPermanentDelete = null
+                    scope.launch {
+                        if (trackRepository.permanentlyDelete(target.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == target.uri }
+                    }
+                }) { Text("DELETE", color = NothingRed) }
+            },
+            dismissButton = { TextButton(onClick = { pendingPermanentDelete = null }) { Text("CANCEL") } },
+        )
+    }
+
     selectedIssue?.let { issue ->
         AlertDialog(
             onDismissRequest = { selectedIssue = null },
@@ -130,10 +149,32 @@ fun LibraryDoctorScreen(
                     issue.tracks.take(60).forEach { track ->
                         Text("• ${track.title} — ${track.artist}", fontSize = 11.sp)
                     }
+                    issue.files.take(60).forEach { path ->
+                        Text("• $path", fontSize = 11.sp)
+                    }
                     if (issue.tracks.size > 60) Text("…and ${issue.tracks.size - 60} more", color = Muted, fontSize = 11.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = { selectedIssue = null }) { Text("CLOSE") } },
+            confirmButton = {
+                if (issue.repairLabel != null) {
+                    TextButton(onClick = {
+                        val action = issue.repairLabel
+                        selectedIssue = null
+                        scope.launch {
+                            when (action) {
+                                "REPAIR LYRICS" -> trackRepository.repairMissingLyrics()
+                                "REPAIR ARTWORK" -> trackRepository.repairMissingArtwork()
+                                "DELETE ORPHANS" -> trackRepository.deleteOrphanedManagedFiles()
+                                "RESCAN" -> trackRepository.reconcileStorage()
+                            }
+                            runDiagnostics()
+                        }
+                    }) { Text(issue.repairLabel, color = NothingRed) }
+                } else {
+                    TextButton(onClick = { selectedIssue = null }) { Text("CLOSE") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selectedIssue = null }) { Text("CLOSE") } },
         )
     }
 
@@ -162,22 +203,18 @@ fun LibraryDoctorScreen(
                             if (trackRepository.restore(track.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == track.uri }
                         }
                     },
-                    onDeletePermanently = { track ->
-                        scope.launch {
-                            if (trackRepository.permanentlyDelete(track.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == track.uri }
-                        }
-                    },
+                    onDeletePermanently = { track -> pendingPermanentDelete = track },
                 )
             }
         }
         item { SectionTitle("FILES & INTEGRITY") }
-        item { IssueRow("Missing audio", report.missingAudio, Icons.Default.AudioFile, NothingRed, report.issueTracks["Missing audio"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Missing audio", report.missingAudio, Icons.Default.AudioFile, NothingRed, report.issueTracks["Missing audio"].orEmpty(), repairLabel = "RESCAN", selectedIssue = { selectedIssue = it }) }
         item { IssueRow("Exact duplicates", report.exactDuplicates, Icons.Default.ContentCopy, Amber, report.issueTracks["Exact duplicates"].orEmpty(), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow("Orphaned files", report.orphanedFiles, Icons.Default.FolderOff, Amber, emptyList(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Orphaned files", report.orphanedFiles, Icons.Default.FolderOff, Amber, emptyList(), files = report.orphanedFilePaths, repairLabel = "DELETE ORPHANS", selectedIssue = { selectedIssue = it }) }
         item { IssueRow("Corrupted audio", report.corruptedAudio, Icons.Default.BrokenImage, Green, report.issueTracks["Corrupted audio"].orEmpty(), selectedIssue = { selectedIssue = it }) }
         item { SectionTitle("METADATA & ANALYSIS") }
-        item { IssueRow("Missing artwork", report.missingArtwork, Icons.Default.ImageNotSupported, Color.LightGray, report.issueTracks["Missing artwork"].orEmpty(), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow("Missing lyrics", report.missingLyrics, Icons.Default.Lyrics, Color.LightGray, report.issueTracks["Missing lyrics"].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Missing artwork", report.missingArtwork, Icons.Default.ImageNotSupported, Color.LightGray, report.issueTracks["Missing artwork"].orEmpty(), repairLabel = "REPAIR ARTWORK", selectedIssue = { selectedIssue = it }) }
+        item { IssueRow("Missing lyrics", report.missingLyrics, Icons.Default.Lyrics, Color.LightGray, report.issueTracks["Missing lyrics"].orEmpty(), repairLabel = "REPAIR LYRICS", selectedIssue = { selectedIssue = it }) }
         item { IssueRow("Unknown artists", report.unknownArtists, Icons.Default.HelpOutline, Color.LightGray, report.issueTracks["Unknown artists"].orEmpty(), selectedIssue = { selectedIssue = it }) }
         item { IssueRow("Audio DNA pending", report.dnaPending, Icons.Default.GraphicEq, Amber, report.issueTracks["Audio DNA pending"].orEmpty(), selectedIssue = { selectedIssue = it }) }
         item { AudioDnaCard(report, tracks, audioDnaRepository, scope) }
@@ -191,7 +228,7 @@ fun LibraryDoctorScreen(
     }
 }
 
-private data class Issue(val title: String, val description: String, val tracks: List<Track>)
+private data class Issue(val title: String, val description: String, val tracks: List<Track>, val files: List<String> = emptyList(), val repairLabel: String? = null)
 
 private data class DoctorReport(
     val total: Int,
@@ -199,6 +236,7 @@ private data class DoctorReport(
     val missingAudio: Int,
     val exactDuplicates: Int,
     val orphanedFiles: Int,
+    val orphanedFilePaths: List<String>,
     val corruptedAudio: Int,
     val missingArtwork: Int,
     val missingLyrics: Int,
@@ -256,7 +294,7 @@ private fun buildReport(
     )
     return DoctorReport(
         total = tracks.size, available = tracks.count { it.isAvailable }, missingAudio = missing.size,
-        exactDuplicates = duplicateUris.size, orphanedFiles = health.orphanedManagedFiles.size, corruptedAudio = corrupt.size,
+        exactDuplicates = duplicateUris.size, orphanedFiles = health.orphanedManagedFiles.size, orphanedFilePaths = health.orphanedManagedFiles, corruptedAudio = corrupt.size,
         missingArtwork = missingArtwork.size, missingLyrics = missingLyrics.size, unknownArtists = unknown.size,
         dnaPending = pending.size, dnaAnalyzed = validProfiles.size, dnaAnalyzing = running.size, dnaFailed = failed.size,
         dnaOutdated = outdated.size, dnaPendingTracks = dnaPendingTracks, storage = storage, issueTracks = issueTracks,
@@ -324,9 +362,9 @@ private fun CoverageRing(available: Int, total: Int) {
 private fun SectionTitle(text: String) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
 
 @Composable
-private fun IssueRow(title: String, count: Int, icon: ImageVector, tint: Color, tracks: List<Track>, selectedIssue: (Issue) -> Unit) {
+private fun IssueRow(title: String, count: Int, icon: ImageVector, tint: Color, tracks: List<Track>, files: List<String> = emptyList(), repairLabel: String? = null, selectedIssue: (Issue) -> Unit) {
     Surface(
-        color = Card, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { selectedIssue(Issue(title, "Tracks matching this diagnostic", tracks)) },
+        color = Card, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { selectedIssue(Issue(title, "Tracks matching this diagnostic", tracks, files, repairLabel)) },
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, title, tint = tint, modifier = Modifier.size(19.dp))

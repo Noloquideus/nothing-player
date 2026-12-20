@@ -23,9 +23,10 @@ class EqualizerController {
     }
 
     @Synchronized fun apply(settings: EqualizerSettings) {
-        current = settings
-        parametricProcessor?.setSettings(settings)
-        if (sessionId > 0) androidAudioFx.attach(sessionId, settings)
+        val validated = settings.acceptedForRuntime(48_000)
+        current = validated
+        parametricProcessor?.setSettings(validated)
+        if (sessionId > 0) androidAudioFx.attach(sessionId, validated)
     }
 
     @Synchronized fun release() {

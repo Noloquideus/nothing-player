@@ -11,6 +11,7 @@ struct UI {
     virtual void closeBox() {}
     virtual void addCheckButton(const char*, float*) {}
     virtual void addHorizontalSlider(const char*, float*, float, float, float, float) {}
+    virtual void addNumEntry(const char*, float*, float, float, float, float) {}
 };
 
 struct dsp {

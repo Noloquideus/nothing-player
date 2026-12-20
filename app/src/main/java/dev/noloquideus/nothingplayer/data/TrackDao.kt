@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
-    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks WHERE deletedAt IS NULL")
+    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks")
     suspend fun listeningTotals(): ListeningTotals
 
     @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
@@ -39,8 +39,14 @@ interface TrackDao {
     @Query("SELECT localFilePath FROM tracks WHERE localFilePath IS NOT NULL")
     suspend fun referencedLocalFilePaths(): List<String>
 
+    @Query("SELECT uri FROM tracks")
+    suspend fun allTrackUris(): List<String>
+
     @Query("SELECT * FROM tracks WHERE sourceUrl = :sourceUrl AND deletedAt IS NULL LIMIT 1")
     suspend fun getBySourceUrl(sourceUrl: String): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE sourceUrl = :sourceUrl LIMIT 1")
+    suspend fun getBySourceUrlIncludingDeleted(sourceUrl: String): TrackEntity?
 
     @Upsert
     suspend fun upsert(track: TrackEntity)
@@ -92,6 +98,12 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks WHERE audioHash = :audioHash AND deletedAt IS NULL LIMIT 1")
     suspend fun findByAudioHash(audioHash: String): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE audioHash = :audioHash LIMIT 1")
+    suspend fun findByAudioHashIncludingDeleted(audioHash: String): TrackEntity?
+
+    @Query("SELECT * FROM tracks ORDER BY sortOrder ASC, importedAt ASC")
+    fun observeHistory(): Flow<List<TrackEntity>>
 
     @Query("UPDATE tracks SET artist = :artist, artistId = :artistId WHERE uri = :uri")
     suspend fun updateArtist(uri: String, artist: String, artistId: Long?)

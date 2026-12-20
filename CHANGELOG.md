@@ -11,6 +11,13 @@ All notable changes to Nothing Player are documented here.
 - Keep the FFmpeg engine available when loudness or notch filters are requested, and report FIR/FFmpeg runtime readiness instead of leaving those engines marked unavailable.
 - Keep a pending DSP engine switch alive across seek and re-prepare it when the active instance no longer matches the selected configuration.
 - Apply live EQ gain, preamp and coefficient updates on the current engine, and debounce heavy FIR or engine rebuilds so slider motion does not recreate DSP on every change.
+- Catch sharp limiter peaks with look-ahead on the FIR, Faust and SotF fallback chains, keep a hard -1 dBFS ceiling, and drain delayed samples at end of stream.
+- Update FFmpeg graph parameters in place, keep Q for pass and shelf filters, distinguish EAGAIN from hard graph errors, and return the native tail instead of dropping it.
+- Compare FIR and FFmpeg rebuilds against the actually applied configuration so a pending frequency change cannot be treated as already live.
+- Run the full Faust effect chain from the Faust program, including the look-ahead limiter and hard ceiling.
+- Keep SotF configuration errors visible after later successful audio blocks, wait for the DSP prepare worker outside the router lock, and require confirmation before permanent deletion of shared library files.
+- Keep Global EQ independent from device correction, follow the actual playback route, restore deleted tracks on reimport, and keep listening history after a track is removed.
+- Make Library Doctor repair missing metadata and remove orphaned managed files, publish runtime status from the active DSP instance, and validate EQ settings through one runtime contract.
 
 ### Changed
 

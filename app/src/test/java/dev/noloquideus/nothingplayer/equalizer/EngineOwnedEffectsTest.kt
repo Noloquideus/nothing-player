@@ -6,6 +6,27 @@ import org.junit.Test
 
 class EngineOwnedEffectsTest {
     @Test
+    fun limiterCatchesSharpImpulseAfterPreamp() {
+        val effects = EngineOwnedEffects(applyEqBands = true)
+        effects.configure(48_000, 2)
+        effects.setSettings(
+            EqualizerSettings(
+                enabled = true,
+                preampDb = 6f,
+                limiterEnabled = true,
+            ),
+        )
+        val input = FloatArray(4_800) { 0.05f }
+        input[400] = 1.4f
+        input[401] = -1.4f
+        val output = effects.process(input) + effects.drain()
+        val peak = output.maxOf { kotlin.math.abs(it) }
+        val ceiling = Math.pow(10.0, -1.0 / 20.0).toFloat()
+        assertTrue("Look-ahead limiter missed a sharp impulse: peak=$peak", peak <= ceiling + 0.001f)
+    }
+
+
+    @Test
     fun firPreampChangesOutputWithoutNothingDsp() {
         val engine = FirRealtimeDspEngine()
         try {
