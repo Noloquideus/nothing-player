@@ -27,7 +27,7 @@ interface RealtimeDspEngine : AutoCloseable {
  * selectable native backend instead of letting each backend silently implement
  * only preamp/limiter.
  */
-private class FullEffectsRealtimeDspEngine : RealtimeDspEngine {
+internal class FullEffectsRealtimeDspEngine : RealtimeDspEngine {
     override val name: String = "Shared effects chain"
     private val processor = ParametricEqAudioProcessor()
     private var format = AudioProcessor.AudioFormat.NOT_SET
@@ -70,46 +70,90 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     override val name: String = "FIR / Convolution Engine"
     private var channels = 2
     private var taps = floatArrayOf(1f)
-    private var history = FloatArray(0)
+    private var history = emptyArray<FloatArray>()
     private var historyIndex = 0
+    private var settings = EqualizerSettings()
+    private var sampleRate = 48_000
+    private val sharedEffects = FullEffectsRealtimeDspEngine()
 
     override fun configure(sampleRate: Int, channels: Int) {
+        this.sampleRate = sampleRate
         this.channels = channels.coerceIn(1, 2)
-        history = FloatArray((taps.size - 1) * this.channels)
+        taps = FirDesigner.design(settings, this.sampleRate)
+        history = Array(this.channels) { FloatArray(taps.size) }
         historyIndex = 0
+        sharedEffects.configure(this.sampleRate, this.channels)
     }
 
     override fun setSettings(settings: EqualizerSettings) {
-        // A neutral impulse is deliberately safe until an imported FIR profile
-        // is selected. The engine is still a real streaming convolution path.
-        taps = floatArrayOf(1f)
-        history = FloatArray((taps.size - 1) * channels)
+        this.settings = settings
+        taps = FirDesigner.design(settings, sampleRate)
+        history = Array(channels) { FloatArray(taps.size) }
         historyIndex = 0
+        sharedEffects.setSettings(settings.copy(gains = List(settings.gains.size) { 0f }, bandEnabled = List(settings.bandEnabled.size) { false }))
     }
 
     override fun process(input: FloatArray): FloatArray {
         if (taps.size == 1) return input.copyOf()
         val output = FloatArray(input.size)
-        for (i in input.indices) {
-            var value = input[i] * taps[0]
-            for (tap in 1 until taps.size) {
-                val frame = i / channels - tap
-                val source = if (frame >= 0) input[frame * channels + (i % channels)]
-                else history[(historyIndex + history.size + frame * channels + (i % channels)) % history.size]
-                value += source * taps[tap]
+        val frames = input.size / channels
+        for (frame in 0 until frames) {
+            for (channel in 0 until channels) {
+                val value = input[frame * channels + channel]
+                val channelHistory = history[channel]
+                channelHistory[historyIndex] = value
+                var sum = 0f
+                for (tap in taps.indices) {
+                    sum += taps[tap] * channelHistory[(historyIndex - tap + channelHistory.size) % channelHistory.size]
+                }
+                output[frame * channels + channel] = sum.coerceIn(-1f, 1f)
             }
-            output[i] = value.coerceIn(-1f, 1f)
+            historyIndex = (historyIndex + 1) % taps.size
         }
-        if (history.isNotEmpty()) {
-            val copy = input.takeLast(history.size).toFloatArray()
-            copy.copyInto(history)
-        }
-        return output
+        return sharedEffects.process(output)
     }
 
     override fun reset() {
-        history.fill(0f)
+        history.forEach { it.fill(0f) }
         historyIndex = 0
+        sharedEffects.reset()
+    }
+
+    override fun close() { reset(); sharedEffects.close() }
+}
+
+private object FirDesigner {
+    fun design(settings: EqualizerSettings, sampleRate: Int): FloatArray {
+        val length = 257
+        val bins = 256
+        val nyquist = sampleRate.coerceAtLeast(8_000) / 2f
+        val response = FloatArray(bins / 2 + 1) { bin ->
+            val hz = bin * sampleRate.toFloat() / bins
+            val gainDb = settings.gains.indices.sumOf { index ->
+                if (!settings.bandEnabled.getOrElse(index) { true }) return@sumOf 0.0
+                val center = settings.frequenciesHz.getOrElse(index) { DEFAULT_FREQUENCIES_HZ[index] }.coerceIn(20f, nyquist)
+                val q = settings.q.getOrElse(index) { 1f }.coerceIn(.1f, 10f)
+                val distance = kotlin.math.ln((hz.coerceAtLeast(20f) / center).toDouble())
+                val width = 1.0 / q
+                settings.gains[index].coerceIn(-1f, 1f).toDouble() * 12.0 * kotlin.math.exp(-(distance * distance) / (2.0 * width * width))
+            }.toFloat()
+            kotlin.math.exp(gainDb * 0.11512925465f)
+        }
+        val taps = FloatArray(length)
+        val center = length / 2
+        for (n in taps.indices) {
+            val offset = n - center
+            var value = 0.0
+            for (k in 0 until response.size) {
+                val angle = 2.0 * Math.PI * k * offset / bins
+                val weight = if (k == 0 || k == response.lastIndex) 1.0 else 2.0
+                value += weight * response[k] * kotlin.math.cos(angle)
+            }
+            val window = 0.5 * (1.0 - kotlin.math.cos(2.0 * Math.PI * n / (length - 1)))
+            taps[n] = (value / bins * window).toFloat()
+        }
+        val dc = taps.sum().takeIf { kotlin.math.abs(it) > .0001f } ?: 1f
+        return taps.map { it / dc }.toFloatArray()
     }
 }
 
@@ -118,23 +162,22 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var settings = EqualizerSettings()
     private var sampleRate = 48_000
     private var channels = 2
-    private val sharedEffects = FullEffectsRealtimeDspEngine()
     private val engines = mapOf(
-        AudioEngineType.FFMPEG_AUDIO_ENGINE to sharedEffects,
-        AudioEngineType.FIR_CONVOLUTION_ENGINE to sharedEffects,
-        AudioEngineType.FAUST_DSP_ENGINE to sharedEffects,
-        AudioEngineType.SOTF_DSP_ENGINE to sharedEffects,
+        AudioEngineType.FFMPEG_AUDIO_ENGINE to FfmpegNativeDspEngine(),
+        AudioEngineType.FIR_CONVOLUTION_ENGINE to FirRealtimeDspEngine(),
+        AudioEngineType.FAUST_DSP_ENGINE to FaustNativeDspEngine(),
+        AudioEngineType.SOTF_DSP_ENGINE to SotfNativeDspEngine(),
     )
 
     override fun configure(sampleRate: Int, channels: Int) {
         this.sampleRate = sampleRate
         this.channels = channels
-        sharedEffects.configure(sampleRate, channels)
+        engines.values.forEach { it.configure(sampleRate, channels) }
     }
 
     override fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
-        sharedEffects.setSettings(settings)
+        engines.values.forEach { it.setSettings(settings) }
     }
 
     override fun process(input: FloatArray): FloatArray {
@@ -142,20 +185,23 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         return engines[settings.engine]?.process(input) ?: input.copyOf()
     }
 
-    override fun reset() = sharedEffects.reset()
-    override fun close() = sharedEffects.close()
+    override fun reset() = engines.values.forEach { it.reset() }
+    override fun close() = engines.values.forEach { it.close() }
 }
 
 private class FfmpegNativeDspEngine : RealtimeDspEngine {
     override val name = "FFmpeg Audio Engine"
     private var settings = EqualizerSettings()
     private var channels = 2
-    override fun configure(sampleRate: Int, channels: Int) { this.channels = channels.coerceIn(1, 2) }
-    override fun setSettings(settings: EqualizerSettings) { this.settings = settings }
-    override fun process(input: FloatArray): FloatArray = FfmpegNative.process(
-        input, channels, settings.preampDb, settings.limiterEnabled,
-    ) ?: input.copyOf()
-    override fun reset() = Unit
+    private val sharedEffects = FullEffectsRealtimeDspEngine()
+    override fun configure(sampleRate: Int, channels: Int) { this.channels = channels.coerceIn(1, 2); sharedEffects.configure(sampleRate, this.channels) }
+    override fun setSettings(settings: EqualizerSettings) { this.settings = settings; sharedEffects.setSettings(settings.copy(preampDb = 0f, limiterEnabled = false)) }
+    override fun process(input: FloatArray): FloatArray {
+        val effected = sharedEffects.process(input)
+        return FfmpegNative.process(effected, channels, settings.preampDb, settings.limiterEnabled) ?: effected
+    }
+    override fun reset() { sharedEffects.reset() }
+    override fun close() { sharedEffects.close() }
 }
 
 private class FaustNativeDspEngine : RealtimeDspEngine {
@@ -163,30 +209,37 @@ private class FaustNativeDspEngine : RealtimeDspEngine {
     private var settings = EqualizerSettings()
     private var handle = 0L
     private var channels = 2
+    private val sharedEffects = FullEffectsRealtimeDspEngine()
     override fun configure(sampleRate: Int, channels: Int) {
         this.channels = channels.coerceIn(1, 2)
         FaustNative.release(handle)
         handle = FaustNative.create(sampleRate)
+        sharedEffects.configure(sampleRate, this.channels)
     }
     override fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
+        sharedEffects.setSettings(settings.copy(preampDb = 0f, limiterEnabled = false))
         FaustNative.setParameters(handle, settings.preampDb, settings.limiterEnabled)
     }
-    override fun process(input: FloatArray): FloatArray = FaustNative.process(handle, input, channels) ?: input.copyOf()
-    override fun reset() { FaustNative.release(handle); handle = 0L }
+    override fun process(input: FloatArray): FloatArray {
+        val effected = sharedEffects.process(input)
+        return FaustNative.process(handle, effected, channels) ?: effected
+    }
+    override fun reset() { sharedEffects.reset(); FaustNative.release(handle); handle = 0L }
+    override fun close() { reset(); sharedEffects.close() }
 }
 
 private class SotfNativeDspEngine : RealtimeDspEngine {
     override val name = "SotF DSP Engine"
     private var settings = EqualizerSettings()
     private var channels = 2
-    override fun configure(sampleRate: Int, channels: Int) { this.channels = channels.coerceIn(1, 2); SotfNative.configure(sampleRate, this.channels) }
-    override fun setSettings(settings: EqualizerSettings) { this.settings = settings }
-    override fun process(input: FloatArray): FloatArray = SotfNative.process(
-        input, channels, settings.preampDb, settings.limiterEnabled,
-        settings.stereoWidth, settings.bassBoostDb, settings.loudnessEnabled,
-        settings.dynamicBassEnabled, settings.clarityEnabled,
-        settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio,
-    ) ?: input.copyOf()
-    override fun reset() = SotfNative.reset()
+    private val sharedEq = FullEffectsRealtimeDspEngine()
+    override fun configure(sampleRate: Int, channels: Int) { this.channels = channels.coerceIn(1, 2); SotfNative.configure(sampleRate, this.channels); sharedEq.configure(sampleRate, this.channels) }
+    override fun setSettings(settings: EqualizerSettings) { this.settings = settings; sharedEq.setSettings(settings.copy(preampDb = 0f, bassBoostDb = 0f, loudnessEnabled = false, dynamicBassEnabled = false, clarityEnabled = false, compressorEnabled = false, stereoWidth = 1f, limiterEnabled = false)) }
+    override fun process(input: FloatArray): FloatArray {
+        val effected = SotfNative.process(input, channels, settings.preampDb, settings.limiterEnabled, settings.stereoWidth, settings.bassBoostDb, settings.loudnessEnabled, settings.dynamicBassEnabled, settings.clarityEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio) ?: input.copyOf()
+        return sharedEq.process(effected)
+    }
+    override fun reset() { SotfNative.reset(); sharedEq.reset() }
+    override fun close() { reset(); sharedEq.close() }
 }
