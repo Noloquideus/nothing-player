@@ -42,9 +42,14 @@ object FfmpegNative {
         if (libraryLoaded && handle != 0L) runCatching { nativeReleaseFilterGraph(handle) }
     }
 
+    fun resetFilterGraph(handle: Long) {
+        if (libraryLoaded && handle != 0L) runCatching { nativeResetFilterGraph(handle) }
+    }
+
     private external fun nativeCreateFilterGraph(sampleRate: Int, channels: Int, filterSpec: String): Long
     private external fun nativeProcessFilterGraph(handle: Long, pcm: FloatArray): FloatArray?
     private external fun nativeReleaseFilterGraph(handle: Long)
+    private external fun nativeResetFilterGraph(handle: Long)
 
     private external fun nativeIsAvailable(): Boolean
 

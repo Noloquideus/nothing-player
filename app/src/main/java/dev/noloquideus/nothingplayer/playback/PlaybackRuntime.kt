@@ -16,6 +16,10 @@ class PlaybackRuntime {
     private val _equalizerSettings = MutableStateFlow(EqualizerSettings())
     val equalizerSettings = _equalizerSettings.asStateFlow()
 
+    /** Raw global/track settings before the selected output correction layer. */
+    private val _baseEqualizerSettings = MutableStateFlow(EqualizerSettings())
+    val baseEqualizerSettings = _baseEqualizerSettings.asStateFlow()
+
     private val _pauseAtEnd = MutableStateFlow(false)
     val pauseAtEnd = _pauseAtEnd.asStateFlow()
 
@@ -26,6 +30,7 @@ class PlaybackRuntime {
     fun setAudioSessionId(id: Int) { _audioSessionId.value = id.takeIf { it > 0 } ?: 0 }
     fun setPlaying(playing: Boolean) { _isPlaying.value = playing }
     fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings }
+    fun setBaseEqualizer(settings: EqualizerSettings) { _baseEqualizerSettings.value = settings }
     fun setPauseAtEnd(value: Boolean) { _pauseAtEnd.value = value }
 
     /**

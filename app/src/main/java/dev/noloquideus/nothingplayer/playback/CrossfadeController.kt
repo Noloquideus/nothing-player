@@ -46,6 +46,7 @@ internal class CrossfadeController(
     private val presetProvider: () -> CrossfadePreset,
     private val equalizerProvider: () -> Map<String, EqualizerSettings?>,
     private val deviceProfileProvider: () -> AudioDeviceProfile?,
+    private val baseEqualizerProvider: () -> EqualizerSettings,
     private val baseVolumeProvider: (String?) -> Float,
 ) : AutoCloseable {
     private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
@@ -105,7 +106,10 @@ internal class CrossfadeController(
             // Playlist/member settings have already been applied to the queue
             // Track. Apply that profile only to the incoming player; the main
             // service independently owns the current player's profile.
-            val baseSettings = equalizerProvider()[nextItem.mediaId] ?: runtime.equalizerSettings.value
+            // runtime.equalizerSettings already contains device correction for
+            // the current track. Use the raw global settings for a track with
+            // no personal override, then apply correction exactly once below.
+            val baseSettings = equalizerProvider()[nextItem.mediaId] ?: baseEqualizerProvider()
             // The overlap player is a separate ExoPlayer, so resolve the same
             // device-correction layer as the primary playback path. Track EQ
             // must not bypass the active headphone/speaker correction.

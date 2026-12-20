@@ -45,7 +45,15 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     var pendingOptions by remember { mutableStateOf(AutoEqRustNative.Options()) }
     var generatorBusy by remember { mutableStateOf(false) }
     var generatorError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(query) { if (query.trim().length < 2) { results = emptyList(); return@LaunchedEffect }; loading = true; runCatching { catalog.search(query) }.onSuccess { results = it }.onFailure { error = it.message }; loading = false }
+    LaunchedEffect(output?.name, output?.kind) {
+        if (query.isBlank() && output != null && output?.kind != "speaker" && output?.name?.isNotBlank() == true) query = output!!.name
+    }
+    LaunchedEffect(query) {
+        if (query.trim().length < 2) { results = emptyList(); return@LaunchedEffect }
+        loading = true; error = null
+        runCatching { catalog.search(query) }.onSuccess { results = it }.onFailure { error = it.message }
+        loading = false
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch {
         runCatching {
             val raw = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }
@@ -102,7 +110,13 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                     generatorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
                 AcousticLabTab.TARGET_CURVES -> TargetCurves(generatorOptions, { options -> generatorOptions = options; scope.launch { repository.saveGeneratorOptions(options) } })
-                AcousticLabTab.MEASUREMENTS -> MeasurementLibrary(profiles, measurements)
+                AcousticLabTab.MEASUREMENTS -> MeasurementLibrary(
+                    profiles = profiles,
+                    measurements = measurements,
+                    onRename = { id, name -> scope.launch { repository.renameMeasurement(id, name) } },
+                    onDelete = { id -> scope.launch { repository.deleteMeasurement(id) } },
+                    onRegenerate = { id -> scope.launch { runCatching { repository.regenerateMeasurement(id) }.onFailure { error = it.message } } },
+                )
                 AcousticLabTab.COMPARE -> ProfileCompare(profiles)
                 AcousticLabTab.CONVOLUTION -> ConvolutionInfo()
                 }
@@ -165,9 +179,9 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 
 @Composable private fun TargetCurves(options: AutoEqRustNative.Options, onOptions: (AutoEqRustNative.Options) -> Unit) {
     val targets = listOf(
-        "Headphone flat" to AutoEqRustNative.Target.HEADPHONES,
-        "Speaker flat" to AutoEqRustNative.Target.SPEAKER,
-        "Asymmetric speaker" to AutoEqRustNative.Target.ROOM,
+        "Harman over-ear" to AutoEqRustNative.Target.HEADPHONES,
+        "Flat speaker" to AutoEqRustNative.Target.SPEAKER,
+        "Asymmetric in-room" to AutoEqRustNative.Target.ROOM,
     )
     CardColumn {
         Text("TARGET CURVES", style = MaterialTheme.typography.headlineSmall)
@@ -178,15 +192,28 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     }
 }
 
-@Composable private fun MeasurementLibrary(profiles: List<AudioDeviceProfile>, measurements: List<AcousticMeasurement>) {
+@Composable private fun MeasurementLibrary(
+    profiles: List<AudioDeviceProfile>,
+    measurements: List<AcousticMeasurement>,
+    onRename: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
+    onRegenerate: (String) -> Unit,
+) {
     CardColumn {
         Text("MEASUREMENTS", style = MaterialTheme.typography.headlineSmall)
         Text("Original responses are stored separately and can be used to regenerate a profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         if (measurements.isEmpty()) Text("No imported measurements yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
         measurements.forEach { measurement ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) { Text(measurement.name); Text("${measurement.sourceFormat} · ${measurement.frequenciesHz.size} points", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Text("STORED", color = Color(0xFF61D69B), style = MaterialTheme.typography.labelSmall)
+            var editName by remember(measurement.id, measurement.name) { mutableStateOf(measurement.name) }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(editName, { editName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Measurement name") })
+                Text("${measurement.sourceFormat} · ${measurement.frequenciesHz.size} points", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ProfileCurve(EqualizerSettings(gains = measurement.responseDb.map { (it / 12f).coerceIn(-1f, 1f) }, frequenciesHz = measurement.frequenciesHz, q = List(measurement.frequenciesHz.size) { 1f }, filterTypes = List(measurement.frequenciesHz.size) { ParametricFilterType.BELL }, bandEnabled = List(measurement.frequenciesHz.size) { true }))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { onRename(measurement.id, editName) }, modifier = Modifier.weight(1f)) { Text("RENAME") }
+                    OutlinedButton(onClick = { onRegenerate(measurement.id) }, modifier = Modifier.weight(1f)) { Text("REGENERATE") }
+                    TextButton(onClick = { onDelete(measurement.id) }) { Text("DELETE") }
+                }
             }
         }
         HorizontalDivider()

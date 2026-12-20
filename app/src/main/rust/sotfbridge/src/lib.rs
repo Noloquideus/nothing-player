@@ -107,7 +107,10 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
     if handle == 0 { return; }
     let engine = unsafe { &mut *(handle as *mut Engine) };
     let Ok(count) = env.get_array_length(&bands) else { return; };
-    if count < 0 || count % 5 != 0 || count > 100 { return; }
+    // Five values describe one band. Keep the native limit aligned with the
+    // Android settings model (up to 64 filters), rather than silently
+    // rejecting a valid 21+ band device correction plus global EQ chain.
+    if count < 0 || count % 5 != 0 || count > 320 { return; }
     let mut values = vec![0f32; count as usize];
     if env.get_float_array_region(&bands, 0, &mut values).is_err() { return; }
     let mut filters = Vec::new();

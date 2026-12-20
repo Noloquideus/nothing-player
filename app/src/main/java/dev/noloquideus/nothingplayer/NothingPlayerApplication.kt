@@ -205,6 +205,7 @@ class NothingPlayerApplication : Application() {
             }
         combine(effectiveTrack, equalizerSettings.settings, audioDeviceProfiles.activeProfile) { track, global, device ->
             val base = track?.personalSettings()?.equalizer ?: global
+            playbackRuntime.setBaseEqualizer(base)
             device?.applyCorrectionTo(base) ?: base
         }.distinctUntilChangedBy { it }
             .collectIn(applicationScope, playbackRuntime::applyEqualizer)

@@ -134,7 +134,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         sharedEffects.setSettings(settings.copy(gains = List(settings.gains.size) { 0f }, bandEnabled = List(settings.bandEnabled.size) { false }))
     }
 
-    override fun process(input: FloatArray): FloatArray {
+    @Synchronized override fun process(input: FloatArray): FloatArray {
         // A neutral FIR still has to run the rest of the selected chain
         // (preamp, compressor, limiter, etc.).  Returning the input here
         // silently disabled every non-convolution effect whenever the FIR
@@ -297,6 +297,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Volatile private var generation = 0L
     @Volatile private var closed = false
     @Volatile private var formatConfigured = false
+    private var hasProcessedAudio = false
 
     private fun newEngine(type: AudioEngineType): RealtimeDspEngine? = when (type) {
         AudioEngineType.FFMPEG_AUDIO_ENGINE -> FfmpegNativeDspEngine()
@@ -312,16 +313,62 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         this.sampleRate = sampleRate
         this.channels = channels
         formatConfigured = true
-        schedulePreparation(settings)
+        hasProcessedAudio = false
+        // Media3 calls configure before it starts delivering PCM. Build the
+        // first instance here so the first audio block is never unprocessed;
+        // only subsequent engine switches are staged asynchronously.
+        if (active == null) {
+            val initial = newEngine(settings.engine)
+            runCatching {
+                initial?.configure(sampleRate, channels)
+                initial?.setSettings(settings)
+                active = Prepared(initial, settings, ++generation)
+            }.onFailure {
+                initial?.close()
+                DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
+            }
+        } else {
+            schedulePreparation(settings)
+        }
     }
 
-    override fun setSettings(settings: EqualizerSettings) {
+    @Synchronized override fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
-        if (formatConfigured) schedulePreparation(settings)
+        if (!formatConfigured || closed) return
+        if (!hasProcessedAudio && active?.settings?.engine != settings.engine) {
+            // The selected engine is normally changed before playback starts.
+            // Finish that initial hand-off synchronously, before any PCM can
+            // enter the old default engine; runtime switches remain staged.
+            val replacement = newEngine(settings.engine)
+            runCatching {
+                replacement?.configure(sampleRate, channels)
+                replacement?.setSettings(settings)
+                val old = active
+                active = Prepared(replacement, settings, ++generation)
+                prepared?.engine?.close()
+                prepared = null
+                old?.engine?.close()
+            }.onFailure {
+                replacement?.close()
+                DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
+            }
+            return
+        }
+        // Parameter edits do not require a new native instance. Keeping the
+        // current engine avoids clicks and prevents a gain slider from
+        // scheduling a full DSP rebuild for every emitted value.
+        val current = active
+        if (current != null && current.settings.engine == settings.engine) {
+            current.engine?.setSettings(settings)
+            active = current.copy(settings = settings)
+            return
+        }
+        schedulePreparation(settings)
     }
 
     @Synchronized private fun schedulePreparation(settings: EqualizerSettings) {
         if (closed) return
+        preparation?.cancel(false)
         val revision = ++generation
         prepared?.let { stale -> prepareExecutor.execute { stale.engine?.close() } }
         prepared = null
@@ -349,15 +396,16 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
     }
 
-    override fun process(input: FloatArray): FloatArray {
+    @Synchronized override fun process(input: FloatArray): FloatArray {
         // Only a reference swap happens at the PCM boundary. Engine creation,
         // FIR design and native configuration run on the preparation thread.
-        if (active == null && prepared?.generation != generation) {
-            // Initial playback must not leak an unprocessed block while the
-            // first native instance is being created. Subsequent switches
-            // continue with the old engine until the new one is ready.
-            runCatching { preparation?.get(2, java.util.concurrent.TimeUnit.SECONDS) }
+        // Do not wait for an engine switch. Only the very first block gets a
+        // short bounded warm-up window, so startup cannot stall for seconds;
+        // later switches keep the old instance during preparation.
+        if (!hasProcessedAudio && prepared?.generation != generation) {
+            runCatching { preparation?.get(100, java.util.concurrent.TimeUnit.MILLISECONDS) }
         }
+        hasProcessedAudio = true
         val next = synchronized(this) { prepared?.takeIf { it.generation == generation }.also { prepared = null } }
         if (next != null) {
             val previous = active
@@ -427,33 +475,34 @@ private class FfmpegNativeDspEngine : RealtimeDspEngine {
         }
         return result ?: FfmpegNative.process(input, channels, if (settings.enabled) settings.preampDb else 0f, settings.limiterEnabled) ?: input
     }
-    override fun reset() { }
+    override fun reset() { FfmpegNative.resetFilterGraph(graph) }
     override fun close() { FfmpegNative.releaseFilterGraph(graph); graph = 0L }
 }
 
-private fun EqualizerSettings.toFfmpegFilterSpec(channels: Int): String = buildList {
-    add("volume(volume=${preampDb.coerceIn(-12f, 6f)}dB:precision=float)")
-    if (bassBoostDb != 0f) add("bass=g=${bassBoostDb.coerceIn(-12f, 12f)}:f=120:p=1")
+internal fun EqualizerSettings.toFfmpegFilterSpec(channels: Int): String = buildList {
+    fun stage(name: String, arguments: String) = add("$name($arguments)")
+    stage("volume", "volume=${preampDb.coerceIn(-12f, 6f)}dB:precision=float")
+    if (bassBoostDb != 0f) stage("bass", "g=${bassBoostDb.coerceIn(-12f, 12f)}:f=120:p=1")
     gains.indices.forEach { index ->
         if (!bandEnabled.getOrElse(index) { true }) return@forEach
         val frequency = frequenciesHz.getOrElse(index) { DEFAULT_FREQUENCIES_HZ[index] }.coerceIn(20f, 20_000f)
         val gain = (gains[index] * 12f).coerceIn(-12f, 12f)
         val qFactor = q.getOrElse(index) { 1f }.coerceIn(.1f, 10f)
         when (filterTypes.getOrElse(index) { ParametricFilterType.BELL }) {
-            ParametricFilterType.LOW_SHELF -> add("bass=g=$gain:f=$frequency:p=1")
-            ParametricFilterType.HIGH_SHELF -> add("treble=g=$gain:f=$frequency:p=1")
-            ParametricFilterType.LOW_PASS -> add("lowpass=f=$frequency")
-            ParametricFilterType.HIGH_PASS -> add("highpass=f=$frequency")
-            else -> add("equalizer=f=$frequency:width_type=q:width=$qFactor:g=$gain")
+            ParametricFilterType.LOW_SHELF -> stage("bass", "g=$gain:f=$frequency:p=1")
+            ParametricFilterType.HIGH_SHELF -> stage("treble", "g=$gain:f=$frequency:p=1")
+            ParametricFilterType.LOW_PASS -> stage("lowpass", "f=$frequency")
+            ParametricFilterType.HIGH_PASS -> stage("highpass", "f=$frequency")
+            else -> stage("equalizer", "f=$frequency:width_type=q:width=$qFactor:g=$gain")
         }
     }
-    if (dynamicBassEnabled) add("adynamicequalizer=threshold=0.1:dfrequency=120:dqfactor=1:tfrequency=120:tqfactor=1:attack=20:release=200:ratio=1.5:range=6:mode=boostbelow:tftype=lowshelf")
-    if (loudnessEnabled) add("volume=volume=1.08")
-    if (clarityEnabled) add("treble=g=2.5:f=4000:p=1")
-    if (compressorEnabled) add("acompressor=threshold=${10.0.pow(compressorThresholdDb.toDouble() / 20.0)}:ratio=${compressorRatio.coerceIn(1f, 20f)}:attack=5:release=80:makeup=1")
-    if (channels == 2 && stereoWidth != 1f) add("extrastereo=m=${stereoWidth.coerceIn(0f, 2f)}:c=1")
-    if (limiterEnabled) add("alimiter=limit=0.891:attack=5:release=50:latency=0")
-    add("aformat(sample_fmts=flt)")
+    if (dynamicBassEnabled) stage("adynamicequalizer", "threshold=0.1:dfrequency=120:dqfactor=1:tfrequency=120:tqfactor=1:attack=20:release=200:ratio=1.5:range=6:mode=boostbelow:tftype=lowshelf")
+    if (loudnessEnabled) stage("volume", "volume=1.08")
+    if (clarityEnabled) stage("treble", "g=2.5:f=4000:p=1")
+    if (compressorEnabled) stage("acompressor", "threshold=${10.0.pow(compressorThresholdDb.toDouble() / 20.0)}:ratio=${compressorRatio.coerceIn(1f, 20f)}:attack=5:release=80:makeup=1")
+    if (channels == 2 && stereoWidth != 1f) stage("extrastereo", "m=${stereoWidth.coerceIn(0f, 2f)}:c=1")
+    if (limiterEnabled) stage("alimiter", "limit=0.891:attack=5:release=50:latency=0")
+    stage("aformat", "sample_fmts=flt")
 }.joinToString(";")
 
 private class FaustNativeDspEngine : RealtimeDspEngine {

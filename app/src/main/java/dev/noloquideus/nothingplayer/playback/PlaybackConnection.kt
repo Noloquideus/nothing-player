@@ -63,6 +63,7 @@ class PlaybackConnection(
     context: Context,
     private val runtime: PlaybackRuntime,
     private val deviceProfileProvider: () -> dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile? = { null },
+    private val baseEqualizerProvider: () -> EqualizerSettings = { runtime.baseEqualizerSettings.value },
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val resumePrefs = appContext.getSharedPreferences("playback_resume", Context.MODE_PRIVATE)
@@ -107,6 +108,7 @@ class PlaybackConnection(
         presetProvider = { crossfadePreset },
         equalizerProvider = { trackEqualizers },
         deviceProfileProvider = deviceProfileProvider,
+        baseEqualizerProvider = baseEqualizerProvider,
         baseVolumeProvider = ::baseVolume,
     )
 

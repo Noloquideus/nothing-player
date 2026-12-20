@@ -57,6 +57,8 @@ data class AudioDeviceProfile(
     val autoApply: Boolean = true,
     /** 0 disables the imported correction, 1 applies it at full strength. */
     val correctionStrength: Float = 1f,
+    /** Device correction is independent from the user's global EQ switch. */
+    val correctionEnabled: Boolean = true,
 )
 
 data class AcousticMeasurement(
@@ -77,17 +79,20 @@ val AudioDeviceProfile.effectiveSettings: EqualizerSettings
             gains = settings.gains.map { it * strength },
             preampDb = settings.preampDb * strength,
             bassBoostDb = settings.bassBoostDb * strength,
+            bandEnabled = settings.bandEnabled.map { it && strength > 0f },
         )
     }
 
 /** Applies only the device correction layer over the selected track/global DSP profile. */
 fun AudioDeviceProfile.applyCorrectionTo(base: EqualizerSettings): EqualizerSettings {
+    if (!correctionEnabled || correctionStrength <= 0f) return base
     val correction = effectiveSettings
     // Device correction is an independent DSP layer.  Do not merge bands by
     // their position: a track/global 31 Hz band and a device 80 Hz band are
     // different filters and must both survive with their own Q/type/enabled
     // values.
     return base.copy(
+        enabled = base.enabled || correctionEnabled,
         gains = (base.gains + correction.gains).map { it.coerceIn(-1f, 1f) },
         frequenciesHz = base.frequenciesHz + correction.frequenciesHz,
         q = base.q + correction.q,
@@ -112,7 +117,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
     init { audioManager?.registerAudioDeviceCallback(callback, handler) }
 
     val profiles: Flow<List<AudioDeviceProfile>> = context.deviceProfileStore.data.map { preferences ->
-        decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+        allProfiles(preferences[PROFILES])
     }
     val measurements: Flow<List<AcousticMeasurement>> = context.deviceProfileStore.data.map { decodeMeasurements(it[MEASUREMENTS]) }
     val generatorOptions: Flow<AutoEqRustNative.Options> = context.deviceProfileStore.data.map { preferences ->
@@ -121,9 +126,11 @@ class AudioDeviceProfileRepository(private val context: Context) {
     val selectedProfileId: Flow<String?> = context.deviceProfileStore.data.map { it[SELECTED_ID] }
     val currentOutput: Flow<AudioOutputIdentity> = output
     val activeProfile: StateFlow<AudioDeviceProfile?> = combine(profiles, selectedProfileId, currentOutput) { all, selected, current ->
-        selected?.let { id -> all.firstOrNull { it.id == id } }
-            ?: all.firstOrNull { it.autoApply && (it.deviceKind == current.kind || it.deviceKind == current.category) &&
-                (it.deviceAddress.isBlank() || it.deviceAddress == current.address) }
+        val selectedProfile = selected?.let { id -> all.firstOrNull { it.id == id } }
+            ?.takeIf { it.deviceKind == "virtual" || it.matches(current) }
+        selectedProfile
+            ?: all.filter { it.autoApply && it.matches(current) }
+                .maxByOrNull { it.matchScore(current) }
             ?: all.firstOrNull { it.id == BUILTIN_SPEAKER_ID }
     }.stateIn(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default), SharingStarted.Eagerly, null)
 
@@ -148,7 +155,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
             autoApply = autoApply,
         )
         context.deviceProfileStore.edit { preferences ->
-            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            val current = allProfiles(preferences[PROFILES])
             preferences[PROFILES] = encodeProfiles(current.filterNot { it.id == profile.id } + profile)
         }
         return profile
@@ -174,7 +181,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
         val parsed = parsedData.profile
         val profile = AudioDeviceProfile(UUID.randomUUID().toString(), parsed.name, deviceKind, source = DeviceProfileSource.USER, settings = parsed.settings, autoApply = autoApply)
         context.deviceProfileStore.edit { preferences ->
-            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            val current = allProfiles(preferences[PROFILES])
             preferences[PROFILES] = encodeProfiles(current + profile)
             val measurement = AcousticMeasurement(
                 id = UUID.randomUUID().toString(), name = parsedData.name, sourceFormat = parsedData.sourceFormat,
@@ -189,11 +196,11 @@ class AudioDeviceProfileRepository(private val context: Context) {
     suspend fun createVirtualProfile(name: String, deviceKind: String): AudioDeviceProfile {
         val profile = AudioDeviceProfile(
             id = UUID.randomUUID().toString(), name = name.trim().ifBlank { "Virtual device" },
-            deviceKind = deviceKind, source = DeviceProfileSource.USER,
+            deviceKind = "virtual", source = DeviceProfileSource.USER,
             settings = EqualizerSettings(), autoApply = false,
         )
         context.deviceProfileStore.edit { preferences ->
-            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            val current = allProfiles(preferences[PROFILES])
             preferences[PROFILES] = encodeProfiles(current + profile)
         }
         return profile
@@ -201,7 +208,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
 
     suspend fun setAutoApply(id: String, enabled: Boolean) {
         context.deviceProfileStore.edit { preferences ->
-            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            val current = allProfiles(preferences[PROFILES])
             preferences[PROFILES] = encodeProfiles(current.map { if (it.id == id) it.copy(autoApply = enabled) else it })
             if (!enabled && preferences[SELECTED_ID] == id) preferences.remove(SELECTED_ID)
         }
@@ -209,7 +216,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
 
     suspend fun updateProfile(id: String, name: String, deviceKind: String, correctionStrength: Float) {
         context.deviceProfileStore.edit { preferences ->
-            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            val current = allProfiles(preferences[PROFILES])
             preferences[PROFILES] = encodeProfiles(current.map {
                 if (it.id == id) it.copy(
                     name = name.trim().ifBlank { it.name },
@@ -226,6 +233,46 @@ class AudioDeviceProfileRepository(private val context: Context) {
             preferences[PROFILES] = encodeProfiles(decodeProfiles(preferences[PROFILES]).filterNot { it.id == id })
             if (preferences[SELECTED_ID] == id) preferences.remove(SELECTED_ID)
         }
+    }
+
+    suspend fun deleteMeasurement(id: String, deleteGeneratedProfile: Boolean = false) {
+        context.deviceProfileStore.edit { preferences ->
+            val measurement = decodeMeasurements(preferences[MEASUREMENTS]).firstOrNull { it.id == id }
+            preferences[MEASUREMENTS] = encodeMeasurements(decodeMeasurements(preferences[MEASUREMENTS]).filterNot { it.id == id })
+            if (deleteGeneratedProfile && measurement?.generatedProfileId != null) {
+                val profileId = measurement.generatedProfileId
+                preferences[PROFILES] = encodeProfiles(decodeProfiles(preferences[PROFILES]).filterNot { it.id == profileId })
+                if (preferences[SELECTED_ID] == profileId) preferences.remove(SELECTED_ID)
+            }
+        }
+    }
+
+    suspend fun renameMeasurement(id: String, name: String) {
+        val safeName = name.trim().ifBlank { return }
+        context.deviceProfileStore.edit { preferences ->
+            preferences[MEASUREMENTS] = encodeMeasurements(decodeMeasurements(preferences[MEASUREMENTS]).map {
+                if (it.id == id) it.copy(name = safeName) else it
+            })
+        }
+    }
+
+    suspend fun regenerateMeasurement(id: String): AudioDeviceProfile? {
+        var updated: AudioDeviceProfile? = null
+        context.deviceProfileStore.edit { preferences ->
+            val measurement = decodeMeasurements(preferences[MEASUREMENTS]).firstOrNull { it.id == id } ?: return@edit
+            val options = measurement.generatorOptions ?: AutoEqRustNative.Options()
+            val settings = withContext(Dispatchers.Default) {
+                DeviceProfileImporter.optimizeMeasurement(measurement.frequenciesHz, measurement.responseDb, options)
+            }
+            val profileId = measurement.generatedProfileId
+            val profiles = allProfiles(preferences[PROFILES])
+            val target = profiles.firstOrNull { it.id == profileId }
+            if (target != null) {
+                updated = target.copy(settings = settings)
+                preferences[PROFILES] = encodeProfiles(profiles.map { if (it.id == target.id) updated!! else it })
+            }
+        }
+        return updated
     }
 
     private fun readOutput(): AudioOutputIdentity {
@@ -245,12 +292,29 @@ class AudioDeviceProfileRepository(private val context: Context) {
         AudioDeviceProfile(BUILTIN_USB_ID, "USB DAC", "usb", source = DeviceProfileSource.BUILTIN, settings = EqualizerSettings(preset = EqualizerPreset.USB_DAC)),
     )
 
+    private fun allProfiles(raw: String?): List<AudioDeviceProfile> =
+        builtins() + decodeProfiles(raw).filterNot { profile -> builtins().any { it.id == profile.id } }
+
+    private fun AudioDeviceProfile.matches(output: AudioOutputIdentity): Boolean =
+        deviceKind == "virtual" ||
+            (deviceKind == output.kind || deviceKind == output.category) &&
+            (deviceAddress.isBlank() || deviceAddress == output.address)
+
+    private fun AudioDeviceProfile.matchScore(output: AudioOutputIdentity): Int = when {
+        id.startsWith("builtin-") && deviceKind == output.kind -> 10
+        deviceAddress.isNotBlank() && deviceAddress == output.address -> 100
+        deviceKind == output.kind -> 50
+        deviceKind == output.category -> 40
+        else -> 0
+    }
+
     private fun encodeProfiles(profiles: List<AudioDeviceProfile>): String = JSONArray().apply {
         profiles.forEach { profile -> put(JSONObject().apply {
             put("id", profile.id); put("name", profile.name); put("kind", profile.deviceKind)
             put("address", profile.deviceAddress); put("source", profile.source.name); put("auto", profile.autoApply)
             put("settings", EqualizerSettingsCodec.encode(profile.settings))
             put("correctionStrength", profile.correctionStrength)
+            put("correctionEnabled", profile.correctionEnabled)
         }) }
     }.toString()
 
@@ -260,7 +324,8 @@ class AudioDeviceProfileRepository(private val context: Context) {
             AudioDeviceProfile(json.getString("id"), json.getString("name"), json.optString("kind", "other"), json.optString("address"),
                 runCatching { DeviceProfileSource.valueOf(json.optString("source")) }.getOrDefault(DeviceProfileSource.USER),
                 EqualizerSettingsCodec.decode(json.optString("settings")), json.optBoolean("auto", true),
-                json.optDouble("correctionStrength", 1.0).toFloat().coerceIn(0f, 1f))
+                json.optDouble("correctionStrength", 1.0).toFloat().coerceIn(0f, 1f),
+                json.optBoolean("correctionEnabled", true))
         } }
     }.getOrDefault(emptyList())
 
@@ -350,99 +415,46 @@ object DeviceProfileImporter {
         }
         val name = Regex("(?im)^(?:name|model|headphone):\\s*(.+)$").find(raw)?.groupValues?.get(1)?.trim()
             ?: displayName.substringBeforeLast('.').ifBlank { "Imported device" }
-        val settings = if (source == DeviceProfileSource.AUTO_EQ || source == DeviceProfileSource.OPRA) parseAutoEq(raw) else parseMeasurement(raw, autoEqOptions)
+        val settings = when (source) {
+            DeviceProfileSource.AUTO_EQ, DeviceProfileSource.OPRA -> parseAutoEq(raw)
+            DeviceProfileSource.SPINORAMA -> parseMeasurement(raw, autoEqOptions, strict = true)
+            else -> error("Unsupported preset format. Import an AutoEQ preset or a measured frequency-response file.")
+        }
         return ImportedDeviceProfile(name, "bluetooth", source = source, settings = settings.copy(enabled = true, parametric = true, selectedEngine = AudioEngineType.NOTHING_DSP))
     }
 
     private fun parseAutoEq(raw: String): EqualizerSettings {
         if (raw.trimStart().startsWith("{")) {
-            val bandsText = Regex("\\\"bands\\\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL).find(raw)?.groupValues?.get(1).orEmpty()
-            val parsed = Regex("\\{([^{}]*)}").findAll(bandsText).mapNotNull { match ->
-                val band = match.groupValues[1]
-                fun number(key: String) = Regex("\\\"$key\\\"\\s*:\\s*(-?[0-9.]+)").find(band)?.groupValues?.get(1)?.toFloatOrNull()
-                val frequency = number("frequency") ?: return@mapNotNull null
-                val gain = number("gain_db") ?: return@mapNotNull null
+            // Keep this parser platform-neutral: importing a preset is also used
+            // by local JVM tests, where Android's JSONObject methods are stubs.
+            val bandsText = Regex("\\\"bands\\\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL).find(raw)?.groupValues?.get(1)
+                ?: error("JSON preset has no bands array")
+            val bandObjects = Regex("\\{([^{}]*)}").findAll(bandsText).map { it.groupValues[1] }.toList()
+            require(bandObjects.size in 1..64) { "Preset must contain between 1 and 64 filters" }
+            val parsed = bandObjects.mapIndexed { index, band ->
+                fun number(key: String) = Regex("\\\"$key\\\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)").find(band)?.groupValues?.get(1)?.toFloatOrNull()
+                val frequency = number("frequency") ?: error("Filter ${index + 1} has no frequency")
+                val gain = number("gain_db") ?: error("Filter ${index + 1} has no gain")
                 val q = number("q") ?: 1f
-                if (frequency !in 20f..20_000f || !gain.isFinite() || q <= 0f) return@mapNotNull null
-                Triple(frequency, gain, q) to when (Regex("\\\"type\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(band)?.groupValues?.get(1)?.lowercase()) {
-                    "low_shelf", "lowshelf" -> ParametricFilterType.LOW_SHELF
-                    "high_shelf", "highshelf" -> ParametricFilterType.HIGH_SHELF
-                    else -> ParametricFilterType.BELL
-                }
-            }.toList()
-            require(parsed.isNotEmpty()) { "No valid parametric filters in preset" }
-            require(parsed.size <= 32) { "Preset contains too many filters" }
-            val preamp = Regex("\\\"gain_db\\\"\\s*:\\s*(-?[0-9.]+)").find(raw.substringBefore("\"bands\""))?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-            validateImportedPeq(preamp, parsed.map { it.first })
-            return EqualizerSettings(preampDb = preamp.coerceIn(-12f, 6f), gains = parsed.map { (band, _) -> (band.second / 12f).coerceIn(-1f, 1f) }, frequenciesHz = parsed.map { it.first.first }, q = parsed.map { it.first.third.coerceIn(.1f, 10f) }, filterTypes = parsed.map { it.second }, bandEnabled = List(parsed.size) { true }, preset = EqualizerPreset.CUSTOM)
-        }
-        val json = if (raw.trimStart().startsWith("{")) runCatching { JSONObject(raw) }.getOrNull() else null
-        if (json != null) {
-            val parameters = json.optJSONObject("parameters") ?: json
-            val bands = parameters.optJSONArray("bands") ?: JSONArray()
-            val parsed = (0 until bands.length()).mapNotNull { index ->
-                val band = bands.optJSONObject(index) ?: return@mapNotNull null
-                val frequency = band.optDouble("frequency", Double.NaN).toFloat()
-                val gain = band.optDouble("gain_db", Double.NaN).toFloat()
-                val q = band.optDouble("q", 1.0).toFloat()
-                if (!frequency.isFinite() || frequency !in 20f..20_000f || !gain.isFinite() || !q.isFinite()) return@mapNotNull null
-                Triple(frequency, gain, q) to when (band.optString("type").lowercase()) {
-                    "low_shelf", "lowshelf" -> ParametricFilterType.LOW_SHELF
-                    "high_shelf", "highshelf" -> ParametricFilterType.HIGH_SHELF
-                    else -> ParametricFilterType.BELL
-                }
+                require(frequency in 20f..20_000f && gain.isFinite() && q.isFinite()) { "Filter ${index + 1} has invalid frequency, gain or Q" }
+                val type = Regex("\\\"type\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(band)?.groupValues?.get(1)
+                    ?: error("Filter ${index + 1} has no type")
+                Triple(frequency, gain, q) to parseFilterType(type, index + 1)
             }
-            require(parsed.isNotEmpty()) { "No valid parametric filters in preset" }
-            require(parsed.size <= 32) { "Preset contains too many filters" }
+            val preamp = Regex("\\\"(?:gain_db|preamp_db)\\\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)").find(raw.substringBefore("\"bands\""))?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+            validateImportedPeq(preamp, parsed.map { it.first })
             return EqualizerSettings(
-                preampDb = parameters.optDouble("gain_db", 0.0).toFloat().coerceIn(-12f, 6f),
+                preampDb = preamp.coerceIn(-12f, 6f),
                 gains = parsed.map { (band, _) -> (band.second / 12f).coerceIn(-1f, 1f) },
                 frequenciesHz = parsed.map { it.first.first }, q = parsed.map { it.first.third.coerceIn(.1f, 10f) },
                 filterTypes = parsed.map { it.second }, bandEnabled = List(parsed.size) { true }, preset = EqualizerPreset.CUSTOM,
             )
         }
-        if (raw.trimStart().startsWith("{")) {
-            val gains = MutableList(10) { 0f }
-            val frequencies = DEFAULT_FREQUENCIES_HZ.toMutableList()
-            val qFactors = MutableList(10) { 1f }
-            val filterTypes = MutableList(10) { ParametricFilterType.BELL }
-            val parameters = Regex("\\\"parameters\\\"\\s*:\\s*\\{(.*)\\}\\s*}\\s*$", RegexOption.DOT_MATCHES_ALL)
-                .find(raw)?.groupValues?.getOrNull(1).orEmpty()
-            val preamp = Regex("\\\"gain_db\\\"\\s*:\\s*(-?[0-9.]+)").find(parameters)
-                ?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-            val bands = Regex("\\{([^{}]*)}").findAll(
-                Regex("\\\"bands\\\"\\s*:\\s*\\[(.*)]", RegexOption.DOT_MATCHES_ALL)
-                    .find(parameters)?.groupValues?.getOrNull(1).orEmpty(),
-            )
-            for (match in bands) {
-                val band = match.groupValues[1]
-                val frequency = Regex("\\\"frequency\\\"\\s*:\\s*([0-9.]+)").find(band)
-                    ?.groupValues?.get(1)?.toFloatOrNull()?.coerceIn(20f, 20_000f) ?: continue
-                val target = DEFAULT_FREQUENCIES_HZ.indices.minByOrNull {
-                    kotlin.math.abs(kotlin.math.ln(DEFAULT_FREQUENCIES_HZ[it] / frequency))
-                } ?: continue
-                frequencies[target] = frequency
-                gains[target] = Regex("\\\"gain_db\\\"\\s*:\\s*(-?[0-9.]+)").find(band)
-                    ?.groupValues?.get(1)?.toFloatOrNull()?.coerceIn(-12f, 12f) ?: 0f
-                qFactors[target] = Regex("\\\"q\\\"\\s*:\\s*([0-9.]+)").find(band)
-                    ?.groupValues?.get(1)?.toFloatOrNull()?.coerceIn(.1f, 10f) ?: 1f
-                filterTypes[target] = when (Regex("\\\"type\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(band)
-                    ?.groupValues?.get(1)?.lowercase()) {
-                    "low_shelf", "lowshelf" -> ParametricFilterType.LOW_SHELF
-                    "high_shelf", "highshelf" -> ParametricFilterType.HIGH_SHELF
-                    else -> ParametricFilterType.BELL
-                }
-            }
-            return EqualizerSettings(
-                preampDb = preamp.coerceIn(-12f, 6f),
-                gains = gains.map { it / 12f },
-                frequenciesHz = frequencies,
-                q = qFactors,
-                filterTypes = filterTypes,
-                preset = EqualizerPreset.CUSTOM,
-            )
-        }
         val preamp = Regex("(?im)^preamp\\s*:\\s*(-?[0-9.]+)").find(raw)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        Regex("(?im)^filter\\s+\\d+\\s*:\\s*(?:on|off)\\s+([^\\s]+)").findAll(raw).forEach { match ->
+            val type = match.groupValues[1].lowercase()
+            require(type in setOf("pk", "peaking", "lsc", "hsc", "ls", "hs")) { "Unsupported AutoEQ filter type: ${match.groupValues[1]}" }
+        }
         val peq = Regex("(?im)^filter\\s+\\d+\\s*:\\s*(on|off)\\s+(pk|peaking|lsc|hsc|ls|hs)\\s+fc\\s+([0-9.]+)\\s+hz\\s+gain\\s+(-?[0-9.]+)\\s+db\\s+q\\s+([0-9.]+)").findAll(raw).mapNotNull { match ->
             val frequency = match.groupValues[3].toFloatOrNull() ?: return@mapNotNull null
             val gain = match.groupValues[4].toFloatOrNull() ?: return@mapNotNull null
@@ -482,6 +494,13 @@ object DeviceProfileImporter {
         return EqualizerSettings(preampDb = preamp.coerceIn(-12f, 6f), gains = gains.map { it / 12f }, preset = EqualizerPreset.CUSTOM)
     }
 
+    private fun parseFilterType(raw: String, index: Int): ParametricFilterType = when (raw.trim().lowercase()) {
+        "low_shelf", "lowshelf", "lsc", "ls" -> ParametricFilterType.LOW_SHELF
+        "high_shelf", "highshelf", "hsc", "hs" -> ParametricFilterType.HIGH_SHELF
+        "bell", "peak", "peaking", "pk", "peak_dip" -> ParametricFilterType.BELL
+        else -> error("Unsupported filter type at position $index: $raw")
+    }
+
     private fun validateImportedPeq(preamp: Float, bands: List<Triple<Float, Float, Float>>) {
         require(preamp.isFinite() && preamp in -12f..6f) { "Preset preamp is outside the supported -12 to +6 dB range" }
         require(bands.all { (_, gain, q) -> gain.isFinite() && gain in -12f..12f && q.isFinite() && q in .1f..10f }) {
@@ -493,18 +512,7 @@ object DeviceProfileImporter {
         val pairs = extractMeasurementPairs(raw)
         if (strict) require(pairs.size >= 10) { "Measurement needs at least 10 frequency points" }
         if (pairs.size >= 10) {
-            val fitted = AutoEqRustNative.optimize(pairs.map { it.first }.toFloatArray(), pairs.map { it.second }.toFloatArray(), options)
-            if (fitted != null && fitted.size == options.filterCount.coerceIn(1, 16) * 3) {
-                val bands = fitted.toList().chunked(3)
-                val fittedSettings = EqualizerSettings(
-                    gains = bands.map { (it[1] / 12f).coerceIn(-1f, 1f) },
-                    frequenciesHz = bands.map { it[0].coerceIn(20f, 20_000f) },
-                    q = bands.map { it[2].coerceIn(.1f, 10f) },
-                    filterTypes = List(bands.size) { ParametricFilterType.BELL },
-                    preset = EqualizerPreset.CUSTOM,
-                )
-                return fittedSettings.copy(preampDb = estimatedPreamp(fittedSettings))
-            }
+            return optimizeMeasurement(pairs.map { it.first }, pairs.map { it.second }, options)
         }
         if (strict) error("AutoEQ optimization failed; measurement was not saved as a preset")
         val gains = MutableList(10) { 0f }
@@ -513,6 +521,22 @@ object DeviceProfileImporter {
             gains[index] = g.coerceIn(-12f, 12f)
         }
         return EqualizerSettings(gains = gains.map { it / 12f }, preset = EqualizerPreset.CUSTOM)
+    }
+
+    fun optimizeMeasurement(frequenciesHz: List<Float>, responseDb: List<Float>, options: AutoEqRustNative.Options): EqualizerSettings {
+        require(frequenciesHz.size == responseDb.size && frequenciesHz.size >= 10) { "Measurement needs at least 10 frequency points" }
+        val fitted = AutoEqRustNative.optimize(frequenciesHz.toFloatArray(), responseDb.toFloatArray(), options)
+            ?: error("AutoEQ optimization failed; no correction was generated")
+        require(fitted.size == options.filterCount.coerceIn(1, 16) * 3) { "AutoEQ returned an invalid filter set" }
+        val bands = fitted.toList().chunked(3)
+        val fittedSettings = EqualizerSettings(
+            gains = bands.map { (it[1] / 12f).coerceIn(-1f, 1f) },
+            frequenciesHz = bands.map { it[0].coerceIn(20f, 20_000f) },
+            q = bands.map { it[2].coerceIn(.1f, 10f) },
+            filterTypes = List(bands.size) { ParametricFilterType.BELL },
+            preset = EqualizerPreset.CUSTOM,
+        )
+        return fittedSettings.copy(preampDb = estimatedPreamp(fittedSettings))
     }
 
     fun extractMeasurementPairs(raw: String): List<Pair<Float, Float>> {

@@ -7,6 +7,7 @@
 #include <memory>
 #include <new>
 #include <vector>
+#include <deque>
 #include <string>
 #include <sstream>
 #include <algorithm>
@@ -188,6 +189,8 @@ struct FilterGraph {
     void (*layoutDefault)(AVChannelLayout*, int) = nullptr;
     int sampleRate = 0;
     int channels = 0;
+    std::string filterSpec;
+    std::deque<float> outputFifo;
 
     template <typename T> bool symbol(void* lib, const char* name, T& target) {
         target = reinterpret_cast<T>(dlsym(lib, name));
@@ -249,7 +252,20 @@ struct FilterGraph {
             link(previous, 0, sink, 0) < 0 || configureGraph(graph, nullptr) < 0) return false;
         sampleRate = rate;
         channels = count;
+        this->filterSpec = filterSpec;
         return true;
+    }
+    void reset() {
+        outputFifo.clear();
+        if (graph && graphFree) graphFree(&graph);
+        graph = nullptr;
+        source = nullptr;
+        sink = nullptr;
+        if (filterLib) dlclose(filterLib);
+        if (utilLib) dlclose(utilLib);
+        filterLib = nullptr;
+        utilLib = nullptr;
+        if (sampleRate > 0 && channels > 0) open(sampleRate, channels, filterSpec);
     }
     ~FilterGraph() {
         if (graph && graphFree) graphFree(&graph);
@@ -272,14 +288,34 @@ struct FilterGraph {
         if (frameGetBuffer(in, 0) >= 0) {
             env->GetFloatArrayRegion(input, 0, length, reinterpret_cast<jfloat*>(in->data[0]));
             const int addResult = addFrame(source, in);
-            const int getResult = addResult >= 0 ? getFrame(sink, out) : -1;
-            if (!env->ExceptionCheck() && addResult >= 0 && getResult >= 0 &&
-                out->format == AV_SAMPLE_FMT_FLT && out->sample_rate == sampleRate &&
-                out->ch_layout.nb_channels == channels && out->nb_samples == expectedFrames && out->data[0]) {
+            int getResult = addResult >= 0 ? 0 : -1;
+            // A filter graph is allowed to return fewer or more samples than
+            // the input frame (look-ahead, resampling, and drain behavior).
+            // Keep a small interleaved FIFO at the JNI boundary so the
+            // Media3 processor always receives exactly one PCM block back.
+            while (addResult >= 0 && getResult >= 0) {
+                getResult = getFrame(sink, out);
+                if (getResult < 0) break;
+                if (out->format != AV_SAMPLE_FMT_FLT || out->sample_rate != sampleRate ||
+                    out->ch_layout.nb_channels != channels || !out->data[0]) {
+                    frameUnref(out);
+                    break;
+                }
+                const auto* samples = reinterpret_cast<const float*>(out->data[0]);
+                for (int i = 0; i < out->nb_samples * channels; ++i) outputFifo.push_back(samples[i]);
+                frameUnref(out);
+            }
+            if (!env->ExceptionCheck() && addResult >= 0) {
+                std::vector<float> samples(static_cast<size_t>(length), 0.f);
+                const size_t available = std::min(samples.size(), outputFifo.size());
+                for (size_t i = 0; i < available; ++i) {
+                    samples[i] = outputFifo.front();
+                    outputFifo.pop_front();
+                }
                 result = env->NewFloatArray(length);
-                if (result) env->SetFloatArrayRegion(result, 0, length, reinterpret_cast<jfloat*>(out->data[0]));
+                if (result) env->SetFloatArrayRegion(result, 0, length, samples.data());
             } else {
-                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d fmt=%d rate=%d ch=%d frames=%d expected=%d data=%p", addResult, getResult, out->format, out->sample_rate, out->ch_layout.nb_channels, out->nb_samples, expectedFrames, out->data[0]);
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d frames=%d expected=%d", addResult, getResult, out->nb_samples, expectedFrames);
             }
         }
         frameFree(&in);
@@ -330,4 +366,10 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeReleaseFilterGraph(
     JNIEnv*, jclass, jlong handle) {
     delete reinterpret_cast<FilterGraph*>(handle);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeResetFilterGraph(
+    JNIEnv*, jclass, jlong handle) {
+    if (handle) reinterpret_cast<FilterGraph*>(handle)->reset();
 }

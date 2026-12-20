@@ -31,7 +31,14 @@ class AppContainer(context: Context, runtime: PlaybackRuntime) {
     val glyphDevice by lazy { GlyphController(appContext) }
     val albumRepository by lazy { AlbumRepository(appContext) }
     val downloadCoordinator by lazy { DownloadCoordinator(appContext) }
-    val playback by lazy { PlaybackConnection(appContext, runtime) { audioDeviceProfiles.activeProfile.value } }
+    val playback by lazy {
+        PlaybackConnection(
+            appContext,
+            runtime,
+            deviceProfileProvider = { audioDeviceProfiles.activeProfile.value },
+            baseEqualizerProvider = { runtime.baseEqualizerSettings.value },
+        )
+    }
     val glyphSettings by lazy { GlyphSettingsRepository(appContext) }
     val glyphPresets by lazy { GlyphPresetRepository(appContext) }
     val equalizerSettings by lazy { EqualizerSettingsRepository(appContext) }

@@ -21,11 +21,10 @@ class DeviceProfileImporterTest {
     }
 
     @Test
-    fun parsesSpinoramaLikeMeasurements() {
-        val profile = DeviceProfileImporter.parse("spinorama.frd", "31,3\n1000,-2\n16000,1")
-        assertEquals(DeviceProfileSource.SPINORAMA, profile.source)
-        assertEquals(3f / 12f, profile.settings.gains[0], .001f)
-        assertEquals(-2f / 12f, profile.settings.gains[5], .001f)
+    fun rejectsSpinoramaWithoutNativeOptimization() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceProfileImporter.parse("spinorama.frd", "31,3\n1000,-2\n16000,1")
+        }
     }
 
     @Test
@@ -69,6 +68,14 @@ class DeviceProfileImporterTest {
         assertEquals(ParametricFilterType.LOW_SHELF, result.filterTypes[1])
     }
 
+    @Test fun deviceCorrectionHasItsOwnEnabledState() {
+        val base = EqualizerSettings(enabled = false, gains = listOf(0f), frequenciesHz = listOf(31f), q = listOf(1f), filterTypes = listOf(ParametricFilterType.BELL), bandEnabled = listOf(true))
+        val correction = AudioDeviceProfile("test", "Headphones", "wired", settings = EqualizerSettings(gains = listOf(.5f), frequenciesHz = listOf(80f), q = listOf(.7f), filterTypes = listOf(ParametricFilterType.LOW_SHELF), bandEnabled = listOf(true)))
+        assertTrue(correction.applyCorrectionTo(base).enabled)
+        assertEquals(base, correction.copy(correctionEnabled = false).applyCorrectionTo(base))
+        assertEquals(base, correction.copy(correctionStrength = 0f).applyCorrectionTo(base))
+    }
+
     @Test fun generatedSixteenBandProfileSurvivesPersistenceCodec() {
         val settings = EqualizerSettings(
             gains = List(16) { (it - 8) / 24f },
@@ -88,6 +95,12 @@ class DeviceProfileImporterTest {
     @Test fun importRejectsUnrepresentableAutoEqGain() {
         assertThrows(IllegalArgumentException::class.java) {
             DeviceProfileImporter.parse("headphones.txt", "Preamp: -6 dB\nFilter 1: ON PK Fc 80 Hz Gain 24 dB Q 1")
+        }
+    }
+
+    @Test fun importRejectsUnknownFilterTypeInsteadOfGuessingBell() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceProfileImporter.parse("headphones.txt", "Preamp: -3 dB\nFilter 1: ON Notch Fc 80 Hz Gain -2 dB Q 1")
         }
     }
 }
