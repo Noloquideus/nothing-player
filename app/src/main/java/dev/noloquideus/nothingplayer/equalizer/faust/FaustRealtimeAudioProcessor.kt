@@ -58,5 +58,5 @@ class FaustRealtimeAudioProcessor : AudioProcessor {
     override fun isEnded(): Boolean = inputEnded && output === AudioProcessor.EMPTY_BUFFER
     override fun queueEndOfStream() { inputEnded = true }
     override fun flush() { output = AudioProcessor.EMPTY_BUFFER; fullEffects.flush(); inputEnded = false }
-    override fun reset() { flush(); fullEffects.reset(); FaustNative.release(handle); handle = 0L; format = AudioProcessor.AudioFormat.NOT_SET; settings = EqualizerSettings() }
+    override fun reset() { flush(); fullEffects.reset(); FaustNative.reset(handle); FaustNative.release(handle); handle = 0L; format = AudioProcessor.AudioFormat.NOT_SET; settings = EqualizerSettings() }
 }

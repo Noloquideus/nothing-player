@@ -48,8 +48,17 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private var loudnessMeter: NativeLoudnessMeter? = null
     private var inputEnded = false
     private var processingKey: ProcessingKey? = null
+    /**
+     * The processor normally belongs to the Nothing DSP Media3 path and gates
+     * itself by [AudioEngineType.NOTHING_DSP]. Standalone native engines use
+     * this same effect graph as an explicit effect stage, so they must opt in
+     * without rewriting the selected engine in the settings object.
+     */
+    @Volatile private var standaloneMode = false
 
     fun setSettings(value: EqualizerSettings) { settings = value }
+
+    fun setStandaloneMode(value: Boolean) { standaloneMode = value }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
@@ -88,7 +97,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         ensureProcessingState(current)
         val bytes = input.remaining()
         output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (!current.enabled || current.engine != AudioEngineType.NOTHING_DSP) {
+        if (!current.enabled || (!standaloneMode && current.engine != AudioEngineType.NOTHING_DSP)) {
             observeBypassedInput(input)
             output.put(input.slice())
             output.flip()
@@ -358,7 +367,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         if (inputEnded) return
         inputEnded = true
         val current = settings
-        if (!current.enabled || current.engine != AudioEngineType.NOTHING_DSP || !current.parametric || !current.limiterEnabled || limiterDelaySamples <= 0) return
+        if (!current.enabled || (!standaloneMode && current.engine != AudioEngineType.NOTHING_DSP) || !current.parametric || !current.limiterEnabled || limiterDelaySamples <= 0) return
         val channels = format.channelCount.coerceAtLeast(1)
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val bytes = limiterDelaySamples * channels * bytesPerSample

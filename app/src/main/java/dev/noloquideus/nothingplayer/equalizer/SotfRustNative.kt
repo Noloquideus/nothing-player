@@ -4,6 +4,8 @@ package dev.noloquideus.nothingplayer.equalizer
 internal object SotfRustNative {
     private val loaded = runCatching { System.loadLibrary("nothing_sotf_bridge"); true }.getOrDefault(false)
 
+    fun isLoaded(): Boolean = loaded
+
     @Synchronized fun create(sampleRate: Int, channels: Int): Long =
         if (loaded) runCatching { nativeCreate(sampleRate, channels) }.getOrDefault(0L) else 0L
 

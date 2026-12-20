@@ -12,10 +12,12 @@ class FullEffectsAudioProcessor : AudioProcessor {
     private val delegate = ParametricEqAudioProcessor()
     private var active = false
 
+    init { delegate.setStandaloneMode(true) }
+
     fun setSettings(value: EqualizerSettings) {
         // ParametricEqAudioProcessor owns the complete chain; the outer engine
         // determines whether this processor is fed or bypassed.
-        delegate.setSettings(value.withEngine(AudioEngineType.NOTHING_DSP))
+        delegate.setSettings(value)
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {

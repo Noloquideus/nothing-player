@@ -201,6 +201,7 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_AutoEqRustNative_nativeOptimize(
     env: JNIEnv, _class: JClass, frequencies: JFloatArray, measured_db: JFloatArray,
+    filter_count: jint, max_boost_db: jfloat, sample_rate: jint, target: jint, max_evaluations: jint,
 ) -> jni::sys::jfloatArray {
     use autoeq_optim::{OptimParams, OptimizationConfig, PeqModel, ObjectiveDataBuilder};
     use autoeq_optim::optim::{optimize_filters, setup::{initial_guess, setup_bounds}};
@@ -218,20 +219,28 @@ pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_AutoEqRustNa
         || *f < 20.0 || *f > 20_000.0 || i > 0 && *f <= hz[i - 1]) {
         return std::ptr::null_mut();
     }
+    let filter_count = (filter_count as usize).clamp(1, 16);
+    let max_boost_db = (max_boost_db as f64).clamp(1.0, 24.0);
+    let sample_rate = (sample_rate as f64).clamp(8_000.0, 192_000.0);
+    let loss = match target {
+        0 => autoeq_optim::LossType::HeadphoneFlat,
+        2 => autoeq_optim::LossType::SpeakerFlatAsymmetric,
+        _ => autoeq_optim::LossType::SpeakerFlat,
+    };
     let mut config = OptimizationConfig::default();
-    config.num_filters = 10;
+    config.num_filters = filter_count;
     config.peq_model = PeqModel::Pk;
-    config.loss = autoeq_optim::LossType::SpeakerFlat;
-    config.sample_rate = 48_000.0;
-    config.maxeval = 1000;
+    config.loss = loss;
+    config.sample_rate = sample_rate;
+    config.maxeval = (max_evaluations as usize).clamp(100, 10_000);
     config.no_parallel = true;
     let params = OptimParams::from(&config);
     let freqs = ndarray::Array1::from_vec(hz.iter().map(|v| *v as f64).collect());
     let measured = ndarray::Array1::from_vec(db.iter().map(|v| *v as f64).collect());
     let objective = match ObjectiveDataBuilder::new(
-        freqs, ndarray::Array1::zeros(count as usize), measured, 48_000.0,
-        PeqModel::Pk, autoeq_optim::LossType::SpeakerFlat,
-    ).min_spacing_oct(0.1).max_db(12.0).min_db(-12.0).freq_range(20.0, 20_000.0)
+        freqs, ndarray::Array1::zeros(count as usize), measured, sample_rate,
+        PeqModel::Pk, loss,
+    ).min_spacing_oct(0.1).max_db(max_boost_db).min_db(-12.0).freq_range(20.0, 20_000.0)
         .smoothing(false, 3).build() {
         Ok(v) => v,
         Err(_) => return std::ptr::null_mut(),
@@ -241,7 +250,7 @@ pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_AutoEqRustNa
     if optimize_filters(&mut x, &lower, &upper, objective, &params).is_err() {
         return std::ptr::null_mut();
     }
-    let mut bands = (0..10).map(|i| {
+    let mut bands = (0..filter_count).map(|i| {
         let p = autoeq_optim::core::param_utils::get_filter_params(&x, i, PeqModel::Pk);
         [10f64.powf(p.freq) as f32, p.gain as f32, p.q as f32]
     }).collect::<Vec<_>>();

@@ -84,6 +84,13 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeProcess(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeReset(JNIEnv*, jclass, jlong handle) {
+    auto* value = instance(handle);
+    if (value == nullptr) return;
+    value->dsp.instanceClear();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeRelease(JNIEnv*, jclass, jlong handle) {
     delete instance(handle);
 }

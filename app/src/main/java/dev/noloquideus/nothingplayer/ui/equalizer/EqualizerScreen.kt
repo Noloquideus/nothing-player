@@ -58,6 +58,8 @@ import dev.noloquideus.nothingplayer.equalizer.AndroidAudioFxController
 import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
 import dev.noloquideus.nothingplayer.equalizer.FrequencyResponseCalculator
 import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
+import dev.noloquideus.nothingplayer.equalizer.DspRuntimeState
+import dev.noloquideus.nothingplayer.equalizer.DspRuntimeStatusRegistry
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
@@ -69,6 +71,7 @@ import kotlin.math.pow
 @Composable
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val runtimeStatuses by DspRuntimeStatusRegistry.statuses.collectAsStateWithLifecycle()
     var effectsTab by remember { mutableStateOf(false) }
     var presetMenu by remember { mutableStateOf(false) }
     var selectedBand by remember { mutableStateOf(0) }
@@ -130,6 +133,22 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                                 },
                             )
                         }
+                    }
+                }
+                runtimeStatuses[settings.engine]?.let { runtime ->
+                    val tint = when (runtime.state) {
+                        DspRuntimeState.ACTIVE -> Color(0xFF49C68A)
+                        DspRuntimeState.FALLBACK -> Color(0xFFFFA52F)
+                        DspRuntimeState.ERROR, DspRuntimeState.UNAVAILABLE -> NothingRed
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(7.dp).height(7.dp).background(tint, RoundedCornerShape(8.dp)))
+                        Text(
+                            "${runtime.state.name} · ${runtime.message}",
+                            Modifier.padding(start = 8.dp),
+                            color = tint,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
