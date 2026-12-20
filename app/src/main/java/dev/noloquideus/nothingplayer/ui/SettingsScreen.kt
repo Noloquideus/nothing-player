@@ -123,7 +123,7 @@ fun SettingsScreen(
                         Text("SHAZAM", fontWeight = FontWeight.Bold)
                     }
                     Button(onClick = onOpenDeviceProfiles, modifier = Modifier.fillMaxWidth()) {
-                        Text("DEVICE PROFILES", fontWeight = FontWeight.Bold)
+                        Text("ACOUSTIC LAB", fontWeight = FontWeight.Bold)
                     }
                     Button(onClick = onOpenIntegrations, modifier = Modifier.fillMaxWidth()) {
                         Text("INTEGRATIONS", fontWeight = FontWeight.Bold)

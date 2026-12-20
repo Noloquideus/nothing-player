@@ -296,7 +296,6 @@ fun NothingPlayerApp(
                 onOpenAudioLab = { navController.navigate(Routes.AudioLab) },
                 onOpenMixer = { navController.navigate(Routes.Mixer) },
                 onOpenVisualizer = { navController.navigate(Routes.Visualizer) },
-                deviceProfiles = audioDeviceProfiles,
             )
         }
         composable(Routes.Glyph) {
@@ -318,6 +317,7 @@ fun NothingPlayerApp(
                 onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
                 onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
                 onOpenSmartSearch = { navController.navigate(Routes.SmartSearch) },
+                onOpenAcousticLab = { navController.navigate(Routes.DeviceProfiles) },
             )
         }
         composable(Routes.SmartSearch) {

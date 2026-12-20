@@ -37,7 +37,6 @@ import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
-import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import dev.noloquideus.nothingplayer.playback.CrossfadePreset
 import dev.noloquideus.nothingplayer.playback.PlaybackState
@@ -94,7 +93,6 @@ fun StudioScreen(
     onOpenAudioLab: () -> Unit,
     onOpenMixer: () -> Unit,
     onOpenVisualizer: () -> Unit,
-    deviceProfiles: AudioDeviceProfileRepository,
 ) {
     val effectiveStudioStateFlow = remember(playerViewModel, glyphViewModel, equalizerViewModel) {
         combine(
@@ -125,16 +123,14 @@ fun StudioScreen(
     val studioState by effectiveStudioStateFlow.collectAsStateWithLifecycle(
         initialValue = EffectiveStudioState(),
     )
-    val activeDeviceProfile by deviceProfiles.activeProfile.collectAsStateWithLifecycle(initialValue = null)
     val staticFrame = remember(studioState.glyphSettings.mode, studioState.selectedPreset) {
         studioState.selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
             ?: staticGlyphFrame(studioState.glyphSettings.mode)
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("SOUND STUDIO", "Make music feel different", onBack) {
+        ScreenChrome("STUDIO", "Make music feel different", onBack) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StudioDeviceProfileCard(activeDeviceProfile?.name, activeDeviceProfile?.source?.name)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioGlyphTile(
                         frame = if (studioState.glyphIsLive) studioState.glyphFrame else staticFrame,
@@ -169,23 +165,6 @@ fun StudioScreen(
                 }
                 Spacer(Modifier.height(20.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun StudioDeviceProfileCard(name: String?, source: String?) {
-    Surface(color = NothingSurface, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("DEVICE PROFILE", color = Color(0xFFAAAAAA), style = MaterialTheme.typography.labelSmall)
-                Text(name ?: "Global EQ", color = Color.White, style = MaterialTheme.typography.titleSmall)
-            }
-            Text(source ?: "GLOBAL", color = NothingRed, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

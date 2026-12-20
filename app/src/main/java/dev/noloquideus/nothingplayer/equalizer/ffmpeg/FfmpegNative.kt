@@ -7,7 +7,7 @@ package dev.noloquideus.nothingplayer.equalizer.ffmpeg
  * wrapper. The native implementation resolves libswresample and calls its PCM
  * API directly.
  */
-internal object FfmpegNative {
+object FfmpegNative {
     private val libraryLoaded = runCatching {
         System.loadLibrary("nothing_ffmpeg")
         true

@@ -1,6 +1,9 @@
 package dev.noloquideus.nothingplayer.equalizer
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.BufferedReader
@@ -21,6 +24,12 @@ data class RemoteDeviceProfile(
 class DeviceProfileCatalogRepository {
     private var autoEqTree: List<String>? = null
     private var opraTree: List<String>? = null
+
+    suspend fun search(query: String): List<RemoteDeviceProfile> = coroutineScope {
+        DeviceCatalogSource.entries.map { source ->
+            async { runCatching { search(source, query) }.getOrDefault(emptyList()) }
+        }.awaitAll().flatten().distinctBy { it.url }.take(60)
+    }
 
     suspend fun search(source: DeviceCatalogSource, query: String): List<RemoteDeviceProfile> = withContext(Dispatchers.IO) {
         val needle = query.trim().lowercase()

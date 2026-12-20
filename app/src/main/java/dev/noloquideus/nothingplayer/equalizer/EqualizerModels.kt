@@ -22,6 +22,7 @@ enum class AudioEngineType(
     FFMPEG_AUDIO_ENGINE("ffmpeg_audio_engine", true, "FFmpeg Audio Engine"),
     FIR_CONVOLUTION_ENGINE("fir_convolution_engine", true, "FIR / Convolution Engine"),
     FAUST_DSP_ENGINE("faust_dsp_engine", true, "FAUST DSP Engine"),
+    SOTF_DSP_ENGINE("sotf_dsp_engine", true, "SotF DSP Engine"),
     ;
 
     companion object {
@@ -68,6 +69,7 @@ data class EqualizerSettings(
         AudioEngineType.FFMPEG_AUDIO_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
         AudioEngineType.FIR_CONVOLUTION_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
         AudioEngineType.FAUST_DSP_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
+        AudioEngineType.SOTF_DSP_ENGINE -> copy(androidAudioFx = false, parametric = false, selectedEngine = value)
         else -> this
     }
 }

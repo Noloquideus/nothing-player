@@ -75,9 +75,9 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 18.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                NothingDotTitle("NETWORK", compact = false)
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
+                Text("NETWORK", color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF050505)).padding(8.dp)) {

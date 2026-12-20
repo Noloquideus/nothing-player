@@ -143,10 +143,9 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                     Modifier.clickable { renameOpen = true }, 48.dp)
                 Spacer(Modifier.width(10.dp))
             }
-            Column(Modifier.weight(1f)) {
-                Text(if (selected == null) "${albums.size} ${if (albums.size == 1) "playlist" else "playlists"} · local library" else selected.title,
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Spacer(Modifier.weight(1f))
+            Text(if (selected == null) "PLAYLISTS" else selected.title,
+                style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (selected == null) {
                 IconButton(onClick = { createOpen = true }) { Icon(Icons.Default.Add, "Create playlist", tint = NothingRed) }
             } else {

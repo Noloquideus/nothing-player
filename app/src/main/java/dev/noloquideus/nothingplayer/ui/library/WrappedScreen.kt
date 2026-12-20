@@ -114,8 +114,8 @@ fun WrappedScreen(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
-            Text("Listening activity", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.weight(1f))
+            Text("Listening activity", color = Color.White, style = MaterialTheme.typography.titleLarge)
             Text("••", color = Muted, fontSize = 16.sp)
         }
         Text(dateRangeLabel(today, selectedPeriod, selectedYear), color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 4.dp))

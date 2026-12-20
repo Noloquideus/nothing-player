@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,10 +79,8 @@ fun CustomDnaQueueScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
-                Column {
-                    Text("Custom DNA", color = Color.White, fontSize = 22.sp)
-                    Text("Shape the sound profile for your next queue", color = Muted, fontSize = 11.sp)
-                }
+                Spacer(Modifier.weight(1f))
+                Text("Custom DNA", color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
         }
         item {

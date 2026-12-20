@@ -10,6 +10,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
+import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,6 +46,7 @@ internal class CrossfadeController(
     private val baseVolumeProvider: (String?) -> Float,
 ) : AutoCloseable {
     private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
+    private val overlapNativeDsp = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
     private var overlapPlayer: ExoPlayer? = null
     private var overlapMediaId: String? = null
     private var overlapJob: Job? = null
@@ -71,7 +74,7 @@ internal class CrossfadeController(
         if (remaining !in 1..config.durationMs) return
         val nextItem = player.getMediaItemAt(nextIndex)
         val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext)
-            .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapParametricEq))
+            .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapParametricEq, overlapNativeDsp))
             .build().also { created ->
                 created.setAudioAttributes(
                     AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -99,9 +102,9 @@ internal class CrossfadeController(
             // Playlist/member settings have already been applied to the queue
             // Track. Apply that profile only to the incoming player; the main
             // service independently owns the current player's profile.
-            overlapParametricEq.setSettings(
-                equalizerProvider()[nextItem.mediaId] ?: runtime.equalizerSettings.value,
-            )
+            val nextSettings = equalizerProvider()[nextItem.mediaId] ?: runtime.equalizerSettings.value
+            overlapParametricEq.setSettings(nextSettings)
+            overlapNativeDsp.setSettings(nextSettings)
             secondary.volume = 0f
             secondary.prepare()
             secondary.play()
@@ -186,6 +189,7 @@ internal class CrossfadeController(
         cancel()
         overlapPlayer?.release()
         overlapPlayer = null
+        overlapNativeDsp.reset()
     }
 
     private fun crossfadeGains(preset: CrossfadePreset, progress: Float): Triple<Float, Float, Float> {

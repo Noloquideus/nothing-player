@@ -72,3 +72,10 @@ target_include_directories(nothing_faust_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR
 target_compile_features(nothing_faust_dsp PRIVATE cxx_std_17)
 target_compile_options(nothing_faust_dsp PRIVATE -O3 -Wall -Wextra)
 target_link_libraries(nothing_faust_dsp PRIVATE log m)
+
+# Standalone realtime plugin graph used by SotF DSP engine. The Kotlin/Media3
+# layer only transports PCM; the effect chain is owned by this native library.
+add_library(nothing_sotf_dsp SHARED SotfDspJni.cpp)
+target_compile_features(nothing_sotf_dsp PRIVATE cxx_std_17)
+target_compile_options(nothing_sotf_dsp PRIVATE -O3 -Wall -Wextra -Werror)
+target_link_libraries(nothing_sotf_dsp PRIVATE log m)

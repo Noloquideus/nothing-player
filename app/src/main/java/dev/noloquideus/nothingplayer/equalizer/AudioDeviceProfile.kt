@@ -73,12 +73,13 @@ class AudioDeviceProfileRepository(private val context: Context) {
 
     suspend fun selectProfile(id: String?) { context.deviceProfileStore.edit { preferences -> if (id == null) preferences.remove(SELECTED_ID) else preferences[SELECTED_ID] = id } }
 
-    suspend fun importProfile(displayName: String, raw: String): AudioDeviceProfile {
+    suspend fun importProfile(displayName: String, raw: String, deviceKind: String = "bluetooth", autoApply: Boolean = false): AudioDeviceProfile {
         val parsed = DeviceProfileImporter.parse(displayName, raw)
         val profile = AudioDeviceProfile(
             id = UUID.randomUUID().toString(), name = parsed.name,
-            deviceKind = parsed.deviceKind, deviceAddress = parsed.deviceAddress,
+            deviceKind = deviceKind.ifBlank { parsed.deviceKind }, deviceAddress = parsed.deviceAddress,
             source = parsed.source, settings = parsed.settings,
+            autoApply = autoApply,
         )
         context.deviceProfileStore.edit { preferences ->
             val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
@@ -86,6 +87,27 @@ class AudioDeviceProfileRepository(private val context: Context) {
             preferences[SELECTED_ID] = profile.id
         }
         return profile
+    }
+
+    suspend fun createVirtualProfile(name: String, deviceKind: String): AudioDeviceProfile {
+        val profile = AudioDeviceProfile(
+            id = UUID.randomUUID().toString(), name = name.trim().ifBlank { "Virtual device" },
+            deviceKind = deviceKind, source = DeviceProfileSource.USER,
+            settings = EqualizerSettings(), autoApply = false,
+        )
+        context.deviceProfileStore.edit { preferences ->
+            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            preferences[PROFILES] = encodeProfiles(current + profile)
+        }
+        return profile
+    }
+
+    suspend fun setAutoApply(id: String, enabled: Boolean) {
+        context.deviceProfileStore.edit { preferences ->
+            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            preferences[PROFILES] = encodeProfiles(current.map { if (it.id == id) it.copy(autoApply = enabled) else it })
+            if (!enabled && preferences[SELECTED_ID] == id) preferences.remove(SELECTED_ID)
+        }
     }
 
     suspend fun deleteProfile(id: String) {

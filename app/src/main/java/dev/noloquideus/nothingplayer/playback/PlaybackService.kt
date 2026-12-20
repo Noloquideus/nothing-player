@@ -20,7 +20,8 @@ import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import dev.noloquideus.nothingplayer.MainActivity
 import dev.noloquideus.nothingplayer.equalizer.EqualizerController
 import dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor
-import dev.noloquideus.nothingplayer.equalizer.ffmpeg.FfmpegRealtimeAudioProcessor
+import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
+import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,7 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
     private val parametricEq = ParametricEqAudioProcessor()
-    private val ffmpegDsp = FfmpegRealtimeAudioProcessor()
+    private val nativeDsp = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
     private val runtime get() = (application as NothingPlayerApplication).playbackRuntime
     private lateinit var audioManager: AudioManager
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -56,9 +57,8 @@ class PlaybackService : MediaLibraryService() {
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         parametricEq.onMetrics = runtime::publishSignalMetrics
         equalizer.setParametricProcessor(parametricEq)
-        equalizer.setFfmpegProcessor(ffmpegDsp)
         player = ExoPlayer.Builder(this)
-            .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, ffmpegDsp))
+            .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, nativeDsp))
             .build().also { exoPlayer ->
             exoPlayer.pauseAtEndOfMediaItems = false
             exoPlayer.skipSilenceEnabled = false
@@ -168,7 +168,7 @@ class PlaybackService : MediaLibraryService() {
             .setId("nothing-player-wear")
             .build()
         widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
-        widgetScope.launch { runtime.equalizerSettings.collect { equalizer.apply(it) } }
+        widgetScope.launch { runtime.equalizerSettings.collect { nativeDsp.setSettings(it); equalizer.apply(it) } }
         widgetJob = widgetScope.launch {
             while (isActive) {
                 delay(2_000L)
@@ -185,6 +185,7 @@ class PlaybackService : MediaLibraryService() {
         WidgetUpdater.stopped(this)
         runtime.serviceStopped()
         equalizer.release()
+        nativeDsp.reset()
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         mediaSession?.release()
         mediaSession = null

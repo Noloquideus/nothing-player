@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +62,7 @@ fun HubScreen(
     onOpenDoctor: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenSmartSearch: () -> Unit,
+    onOpenAcousticLab: () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing),
@@ -92,13 +94,19 @@ fun HubScreen(
                 HubTile("SMART SEARCH", "Search the whole library", Icons.Default.Search, Modifier.weight(1f), onOpenSmartSearch)
             }
         }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HubTile("ACOUSTIC LAB", "Device profiles and correction", Icons.Default.Tune, Modifier.weight(1f).aspectRatio(1f), onOpenAcousticLab)
+                Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
 
 @Composable
 private fun HubTile(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.background(Color(0xFF171717), RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(16.dp).then(modifier),
+        modifier.background(Color(0xFF171717), RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(16.dp).then(modifier).aspectRatio(1f),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(icon, title, tint = NothingRed, modifier = Modifier.size(28.dp))

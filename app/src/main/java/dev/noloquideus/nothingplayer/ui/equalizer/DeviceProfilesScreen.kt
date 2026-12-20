@@ -2,41 +2,27 @@ package dev.noloquideus.nothingplayer.ui.equalizer
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile
-import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
-import dev.noloquideus.nothingplayer.equalizer.DeviceCatalogSource
-import dev.noloquideus.nothingplayer.equalizer.DeviceProfileCatalogRepository
-import dev.noloquideus.nothingplayer.equalizer.RemoteDeviceProfile
+import dev.noloquideus.nothingplayer.equalizer.*
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlinx.coroutines.launch
+
+private enum class AcousticLabTab { DEVICES, DISCOVER, PRESETS }
 
 @Composable
 fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () -> Unit) {
@@ -44,113 +30,40 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     val profiles by repository.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedProfileId.collectAsStateWithLifecycle(initialValue = null)
     val output by repository.currentOutput.collectAsStateWithLifecycle(initialValue = null)
-    val scope = rememberCoroutineScope()
-    val catalog = remember { DeviceProfileCatalogRepository() }
-    var query by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf(DeviceCatalogSource.AUTO_EQ) }
-    var remoteResults by remember { mutableStateOf<List<RemoteDeviceProfile>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(query, source) {
-        if (query.trim().length < 2) {
-            remoteResults = emptyList()
-            error = null
-        } else {
-            loading = true
-            error = null
-            runCatching { catalog.search(source, query) }
-                .onSuccess { remoteResults = it }
-                .onFailure { error = it.message ?: "Catalog unavailable"; remoteResults = emptyList() }
-            loading = false
-        }
-    }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Imported profile"
-            val content = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
-            if (!content.isNullOrBlank()) repository.importProfile(name, content)
-        }
-    }
+    val active by repository.activeProfile.collectAsStateWithLifecycle(initialValue = null)
+    val scope = rememberCoroutineScope(); val catalog = remember { DeviceProfileCatalogRepository() }
+    var tab by remember { mutableStateOf(AcousticLabTab.DEVICES) }; var detailId by remember { mutableStateOf<String?>(null) }; var createOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }; var results by remember { mutableStateOf<List<RemoteDeviceProfile>>(emptyList()) }; var loading by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<String?>(null) }; var importing by remember { mutableStateOf<String?>(null) }; var saveTarget by remember { mutableStateOf<RemoteDeviceProfile?>(null) }; var saveName by remember { mutableStateOf("") }
+    LaunchedEffect(query) { if (query.trim().length < 2) { results = emptyList(); return@LaunchedEffect }; loading = true; runCatching { catalog.search(query) }.onSuccess { results = it }.onFailure { error = it.message }; loading = false }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch { val raw = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull(); if (!raw.isNullOrBlank()) repository.importProfile(uri.lastPathSegment?.substringAfterLast('/') ?: "Imported profile", raw) } }
+    val detail = profiles.firstOrNull { it.id == detailId }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("DEVICE PROFILES", "EQ / DSP OUTPUT PRESETS", onBack) {
-            LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = MaterialTheme.shapes.large) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("CURRENT OUTPUT", style = MaterialTheme.typography.labelMedium, color = NothingRed)
-                            Text(output?.name ?: "Detecting…", style = MaterialTheme.typography.titleMedium)
-                            Text(output?.kind?.uppercase() ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = selectedId == null, onClick = { scope.launch { repository.selectProfile(null) } }, label = { Text("AUTO") })
-                                Button(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) { Text("IMPORT PROFILE") }
-                            }
-                        }
-                    }
-                }
-                item {
-                    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = MaterialTheme.shapes.large) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("ONLINE CATALOGS", style = MaterialTheme.typography.titleMedium)
-                            Text("Search and import a device profile from AutoEQ, OPRA or Spinorama.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                            OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search device") })
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                DeviceCatalogSource.entries.forEach { item ->
-                                    FilterChip(selected = source == item, onClick = { source = item }, label = { Text(item.label) })
-                                }
-                            }
-                            if (loading) CircularProgressIndicator(color = NothingRed)
-                            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                            remoteResults.forEach { result ->
-                                RemoteProfileRow(result, importing == result.url, onImport = {
-                                    scope.launch {
-                                        importing = result.url
-                                        val label = "${result.source.label} · ${result.name}" + if (result.source == DeviceCatalogSource.SPINORAMA) ".frd" else ""
-                                        runCatching { repository.importProfile(label, catalog.download(result)) }
-                                            .onFailure { error = it.message ?: "Profile download failed" }
-                                        importing = null
-                                    }
-                                })
-                            }
-                        }
-                    }
-                }
-                item { Text("PROFILES", style = MaterialTheme.typography.titleMedium) }
-                items(profiles, key = { it.id }, contentType = { "device-profile" }) { profile ->
-                    DeviceProfileRow(profile, profile.id == selectedId, onSelect = { scope.launch { repository.selectProfile(profile.id) } }, onDelete = { scope.launch { repository.deleteProfile(profile.id) } })
-                }
-                item { Text("Supported imports: AutoEQ and OPRA parametric filters; Spinorama frequency measurements are converted to a conservative 10-band profile.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-            }
+        ScreenChrome(if (detail == null) "ACOUSTIC LAB" else "DEVICE PROFILE", "STUDIO · OUTPUT PROFILES", onBack = { if (detail != null) detailId = null else onBack() }) {
+            if (detail != null) DeviceProfileDetail(detail, active?.id == detail.id, { scope.launch { repository.selectProfile(detail.id) } }, { scope.launch { repository.setAutoApply(detail.id, it) } }, { scope.launch { repository.deleteProfile(detail.id); detailId = null } })
+            else { DetectedOutput(output?.name ?: "Phone speaker", output?.kind ?: "speaker", active?.name ?: "Phone speaker"); Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { AcousticLabTab.entries.forEach { FilterChip(tab == it, { tab = it }, label = { Text(it.name) }) } }; when (tab) {
+                AcousticLabTab.DEVICES, AcousticLabTab.PRESETS -> DeviceList(profiles, selectedId, { createOpen = true }, { launcher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }, { detailId = it.id }, { scope.launch { repository.selectProfile(it.id) } }, { scope.launch { repository.deleteProfile(it) } })
+                AcousticLabTab.DISCOVER -> Discover(query, { query = it }, results, loading, error, importing, onSave = { result -> saveTarget = result; saveName = result.name })
+            } }
         }
+    }
+    if (createOpen) CreateVirtualDeviceDialog({ createOpen = false }, { name, kind -> scope.launch { val p = repository.createVirtualProfile(name, kind); createOpen = false; detailId = p.id } })
+    saveTarget?.let { result ->
+        AlertDialog(onDismissRequest = { saveTarget = null }, title = { Text("SAVE DEVICE") }, text = { OutlinedTextField(saveName, { saveName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Device name") }) }, confirmButton = { Button(enabled = saveName.isNotBlank(), onClick = { scope.launch { importing = result.url; runCatching { repository.importProfile(saveName.trim(), catalog.download(result), result.kind) }.onFailure { error = it.message }; importing = null; saveTarget = null } }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = { saveTarget = null }) { Text("CANCEL") } })
     }
 }
 
-@Composable
-private fun RemoteProfileRow(profile: RemoteDeviceProfile, importing: Boolean, onImport: () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text(profile.name, style = MaterialTheme.typography.bodyMedium)
-                Text(profile.source.label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            }
-            Button(onClick = onImport, enabled = !importing) { Text(if (importing) "…" else "IMPORT") }
-        }
-    }
-}
+@Composable private fun DetectedOutput(name: String, kind: String, active: String) { CardColumn { Text("DETECTED OUTPUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(name, style = MaterialTheme.typography.titleLarge); Text("${kind.uppercase()} · LIVE", color = Color(0xFF61D69B)); HorizontalDivider(); Text("Active profile     $active", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Auto apply         Enabled", color = Color(0xFF61D69B)) } }
 
-@Composable
-private fun DeviceProfileRow(profile: AudioDeviceProfile, selected: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(profile.name, style = MaterialTheme.typography.titleSmall)
-                    Text("${profile.source.name} · ${profile.deviceKind}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-                FilterChip(selected = selected, onClick = onSelect, label = { Text(if (selected) "ACTIVE" else "USE") })
-            }
-            Text("${profile.settings.gains.count { kotlin.math.abs(it) > 0.001f }} bands · preamp ${profile.settings.preampDb.toInt()} dB", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            if (profile.source.name != "BUILTIN") Button(onClick = onDelete) { Text("REMOVE") }
-        }
-    }
-}
+@Composable private fun DeviceList(profiles: List<AudioDeviceProfile>, selected: String?, onAdd: () -> Unit, onImport: () -> Unit, onOpen: (AudioDeviceProfile) -> Unit, onSelect: (AudioDeviceProfile) -> Unit, onDelete: (String) -> Unit) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("MY DEVICES", style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = onAdd) { Text("+ ADD") } }; profiles.forEach { p -> Surface(onClick = { onOpen(p) }, modifier = Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)) { Text(p.name, style = MaterialTheme.typography.titleSmall); Text("${p.deviceKind} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }; FilterChip(selected == p.id, { onSelect(p) }, label = { Text(if (selected == p.id) "ACTIVE" else "USE") }) } } }; OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("IMPORT PROFILE") } }
+
+@Composable private fun Discover(query: String, onQuery: (String) -> Unit, results: List<RemoteDeviceProfile>, loading: Boolean, error: String?, importing: String?, onSave: (RemoteDeviceProfile) -> Unit) { CardColumn { Text("DISCOVER", style = MaterialTheme.typography.headlineSmall); Text("Searches AutoEQ, OPRA and Spinorama", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall); OutlinedTextField(query, onQuery, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search device") }); if (loading) CircularProgressIndicator(color = NothingRed); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }; results.forEach { r -> Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Column(Modifier.padding(14.dp)) { Text(r.name, style = MaterialTheme.typography.titleMedium); Text(r.source.label, color = MaterialTheme.colorScheme.onSurfaceVariant); ProfileCurve(); Button(onClick = { onSave(r) }, enabled = importing == null) { Text(if (importing == r.url) "…" else "SAVE DEVICE") } } } } }
+
+@Composable private fun DeviceProfileDetail(p: AudioDeviceProfile, active: Boolean, onUse: () -> Unit, onAuto: (Boolean) -> Unit, onDelete: () -> Unit) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) { CardColumn { Text(p.name, style = MaterialTheme.typography.headlineSmall); Text("${p.deviceKind.uppercase()} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(if (active) "● ACTIVE" else "○ AVAILABLE", color = if (active) Color(0xFF61D69B) else MaterialTheme.colorScheme.onSurfaceVariant); ProfileCurve(); Text("Correction strength"); Text("100%", Modifier.fillMaxWidth(), textAlign = TextAlign.End); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onUse) { Text("USE PROFILE") }; FilterChip(p.autoApply, { onAuto(!p.autoApply) }, label = { Text("AUTO APPLY") }) } }; Text("DEVICE PRESETS", style = MaterialTheme.typography.titleMedium); listOf("Reference", "Balanced", "Deep Bass", "Flat").forEach { PresetRow(it, it.equals(p.settings.preset.name, true)) }; if (p.source != DeviceProfileSource.BUILTIN) OutlinedButton(onClick = onDelete, Modifier.fillMaxWidth()) { Text("REMOVE PROFILE") } } }
+
+@Composable private fun PresetRow(name: String, active: Boolean) { Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(12.dp)) { Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Column { Text(name); Text("Nothing DSP", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }; Text(if (active) "ACTIVE" else "○", color = if (active) Color(0xFF61D69B) else MaterialTheme.colorScheme.onSurfaceVariant) } } }
+
+@Composable private fun ProfileCurve() { Canvas(Modifier.fillMaxWidth().height(100.dp).padding(vertical = 8.dp)) { drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f); val path = Path(); repeat(40) { i -> val x = size.width * i / 39f; val y = size.height / 2f - kotlin.math.sin(i / 5f) * size.height * .25f; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)) } }
+
+@Composable private fun CreateVirtualDeviceDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) { var name by remember { mutableStateOf("My device") }; var kind by remember { mutableStateOf("headphones") }; AlertDialog(onDismissRequest = onDismiss, title = { Text("CREATE DEVICE") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Device name") }, singleLine = true); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("headphones", "speaker", "usb").forEach { FilterChip(kind == it, { kind = it }, label = { Text(it) }) } } } }, confirmButton = { Button(onClick = { onCreate(name, kind) }) { Text("CREATE") } }, dismissButton = { OutlinedButton(onClick = onDismiss) { Text("CANCEL") } }) }
+
+@Composable private fun CardColumn(content: @Composable ColumnScope.() -> Unit) { Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(16.dp)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) } }

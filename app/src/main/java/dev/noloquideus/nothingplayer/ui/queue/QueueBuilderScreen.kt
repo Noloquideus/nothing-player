@@ -79,10 +79,8 @@ fun QueueBuilderScreen(
         item(contentType = "header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
-                Column {
-                    Text("Queue builder", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    Text("Create and edit the playback queue", color = Muted, fontSize = 11.sp)
-                }
+                Spacer(Modifier.weight(1f))
+                Text("Queue builder", color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
         }
         item(contentType = "section") { Text("CREATE QUEUE", color = NothingRed, fontSize = 11.sp, letterSpacing = 1.5.sp) }

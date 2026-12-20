@@ -105,8 +105,9 @@ fun AudioDnaScreen(
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
                     Spacer(Modifier.weight(1f))
+                    Text("AUDIO DNA", color = Color.White, style = MaterialTheme.typography.titleLarge)
                 }
                 Spacer(Modifier.height(8.dp))
             }

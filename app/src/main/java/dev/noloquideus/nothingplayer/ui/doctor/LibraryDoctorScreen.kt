@@ -143,8 +143,8 @@ fun LibraryDoctorScreen(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = NothingRed) }
-                Text("Library doctor", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
+                Text("Library doctor", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Icon(Icons.Default.InsertDriveFile, "Report", tint = Muted, modifier = Modifier.size(20.dp))
             }
         }
