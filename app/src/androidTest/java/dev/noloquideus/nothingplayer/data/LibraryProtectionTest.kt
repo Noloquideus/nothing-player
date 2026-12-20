@@ -20,7 +20,7 @@ class LibraryProtectionTest {
         val files = AndroidTrackFileManager(context, artwork)
         val deps = TrackRepositoryDependencies(database, database.trackDao(), database.artistDao(),
             database.trackArtistDao(), database.trackAudioVariantDao(), database.albumDao(),
-            database.listeningDayDao(), artwork, files, files, files,
+            database.listeningDayDao(), database.listeningSessionDao(), artwork, files, files, files,
             RoomArtistRepository(database.artistDao(), database.trackArtistDao()), DefaultTrackLyricsRepository())
         val repo = TrackRepository(context, database.trackDao(), deps)
         val audio = File(context.filesDir, "music/test-${UUID.randomUUID()}.mp3")

@@ -129,7 +129,10 @@ jfloatArray process(JNIEnv* env, jfloatArray input, jint channels, jfloat preamp
     if (input == nullptr || (channels != 1 && channels != 2)) return nullptr;
     const jsize length = env->GetArrayLength(input);
     if (length <= 0 || length % channels != 0) return nullptr;
-    if (api().library == nullptr) return nullptr;
+    // Realtime gain/limiting is intentionally independent from the optional
+    // libswresample runtime.  FFmpeg may be unavailable for resampling while
+    // this DSP path is still fully usable; returning null here used to drop
+    // preamp and limiter in that situation.
     const jfloat* data = static_cast<const jfloat*>(env->GetPrimitiveArrayCritical(input, nullptr));
     if (data == nullptr) return nullptr;
     std::vector<float> output(static_cast<size_t>(length));

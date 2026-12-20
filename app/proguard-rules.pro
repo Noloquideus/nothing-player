@@ -9,3 +9,7 @@
 -keep enum org.apache.commons.compress.** { *; }
 -keepnames class org.apache.commons.compress.**
 -dontwarn org.tukaani.xz.**
+
+# Rust JNI uses class and method names to resolve symbols in the release APK.
+-keep class dev.noloquideus.nothingplayer.equalizer.SotfRustNative { *; }
+-keep class dev.noloquideus.nothingplayer.equalizer.AutoEqRustNative { *; }

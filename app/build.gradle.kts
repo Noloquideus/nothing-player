@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -86,7 +88,35 @@ android {
 
     sourceSets["androidTest"].assets.srcDir("schemas")
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/third-party-assets").get().asFile)
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/sotf-jni").get().asFile)
 }
+
+// Build the pinned upstream SotF Rust crate as part of the APK, for both local
+// builds and CI. The Rust target and Android linker must be installed first.
+val buildSotfRust by tasks.registering(Exec::class) {
+    val manifest = file("src/main/rust/sotfbridge/Cargo.toml")
+    val sdkPath = System.getenv("ANDROID_HOME") ?: Properties().apply {
+        rootProject.file("local.properties").inputStream().use { load(it) }
+    }.getProperty("sdk.dir")
+    val ndkBin = file("$sdkPath/ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/" +
+        (if (System.getProperty("os.name").startsWith("Windows")) "windows-x86_64/bin" else "linux-x86_64/bin"))
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    val linker = ndkBin.resolve("aarch64-linux-android33-clang" + if (windows) ".cmd" else "")
+    environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", linker.absolutePath)
+    environment("RUSTUP_TOOLCHAIN", "stable")
+    environment("CC_aarch64_linux_android", linker.absolutePath)
+    environment("AR_aarch64_linux_android", ndkBin.resolve("llvm-ar" + if (windows) ".exe" else "").absolutePath)
+    commandLine("cargo", "build", "--manifest-path", manifest.absolutePath, "--target", "aarch64-linux-android", "--release", "--locked")
+    inputs.files(fileTree("src/main/rust/sotfbridge") { include("Cargo.toml", "Cargo.lock", "src/**") })
+    outputs.file(layout.buildDirectory.file("generated/sotf-jni/arm64-v8a/libnothing_sotf_bridge.so"))
+    doLast {
+        val source = file("src/main/rust/sotfbridge/target/aarch64-linux-android/release/libnothing_sotf_bridge.so")
+        val target = layout.buildDirectory.file("generated/sotf-jni/arm64-v8a/libnothing_sotf_bridge.so").get().asFile
+        target.parentFile.mkdirs()
+        source.copyTo(target, overwrite = true)
+    }
+}
+tasks.matching { it.name.startsWith("merge") && (it.name.endsWith("NativeLibs") || it.name.endsWith("JniLibFolders")) }.configureEach { dependsOn(buildSotfRust) }
 
 val packageLameLicense by tasks.registering(Copy::class) {
     from("src/main/cpp/vendor/lame/COPYING")

@@ -29,6 +29,7 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 - Nothing system build `20250801` or newer for direct `setAppMatrixFrame` support.
 - JDK 17 and Android SDK Platform 36 with Build Tools 36.0.0.
 - PowerShell for the deterministic vendor download scripts.
+- Stable Rust toolchain with the `aarch64-linux-android` target and Android NDK `29.0.14206865` for the upstream SotF and AutoEQ audio bridge.
 
 ## Build
 
@@ -37,6 +38,7 @@ The proprietary Glyph Matrix AAR and the LGPL LAME sources are intentionally not
 ```powershell
 .\scripts\download-glyph-sdk.ps1
 .\scripts\download-lame.ps1
+rustup target add aarch64-linux-android
 .\gradlew.bat :app:lintDebug :app:assembleDebug
 ```
 

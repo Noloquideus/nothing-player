@@ -94,7 +94,11 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     }
 
     override fun process(input: FloatArray): FloatArray {
-        if (taps.size == 1) return input.copyOf()
+        // A neutral FIR still has to run the rest of the selected chain
+        // (preamp, compressor, limiter, etc.).  Returning the input here
+        // silently disabled every non-convolution effect whenever the FIR
+        // design collapsed to an identity impulse.
+        if (taps.size == 1) return sharedEffects.process(input)
         val output = FloatArray(input.size)
         val frames = input.size / channels
         for (frame in 0 until frames) {
@@ -233,13 +237,45 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
     override val name = "SotF DSP Engine"
     private var settings = EqualizerSettings()
     private var channels = 2
+    private var rustHandle = 0L
     private val sharedEq = FullEffectsRealtimeDspEngine()
-    override fun configure(sampleRate: Int, channels: Int) { this.channels = channels.coerceIn(1, 2); SotfNative.configure(sampleRate, this.channels); sharedEq.configure(sampleRate, this.channels) }
-    override fun setSettings(settings: EqualizerSettings) { this.settings = settings; sharedEq.setSettings(settings.copy(preampDb = 0f, bassBoostDb = 0f, loudnessEnabled = false, dynamicBassEnabled = false, clarityEnabled = false, compressorEnabled = false, stereoWidth = 1f, limiterEnabled = false)) }
-    override fun process(input: FloatArray): FloatArray {
-        val effected = SotfNative.process(input, channels, settings.preampDb, settings.limiterEnabled, settings.stereoWidth, settings.bassBoostDb, settings.loudnessEnabled, settings.dynamicBassEnabled, settings.clarityEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio) ?: input.copyOf()
-        return sharedEq.process(effected)
+    @Synchronized override fun configure(sampleRate: Int, channels: Int) {
+        this.channels = channels.coerceIn(1, 2)
+        SotfRustNative.release(rustHandle)
+        rustHandle = SotfRustNative.create(sampleRate, this.channels)
+        SotfNative.configure(sampleRate, this.channels)
+        sharedEq.configure(sampleRate, this.channels)
+        if (rustHandle != 0L) SotfRustNative.setGain(rustHandle, settings.preampDb)
+        if (rustHandle != 0L) SotfRustNative.setOptions(rustHandle, settings.limiterEnabled, settings.stereoWidth, settings.loudnessEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio, settings.dynamicBassEnabled)
+        configureRustEq()
     }
-    override fun reset() { SotfNative.reset(); sharedEq.reset() }
-    override fun close() { reset(); sharedEq.close() }
+    @Synchronized override fun setSettings(settings: EqualizerSettings) {
+        this.settings = settings
+        if (rustHandle != 0L) SotfRustNative.setGain(rustHandle, settings.preampDb)
+        if (rustHandle != 0L) SotfRustNative.setOptions(rustHandle, settings.limiterEnabled, settings.stereoWidth, settings.loudnessEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio, settings.dynamicBassEnabled)
+        configureRustEq()
+        sharedEq.setSettings(settings.copy(preampDb = 0f, bassBoostDb = 0f, loudnessEnabled = false, dynamicBassEnabled = false, clarityEnabled = false, compressorEnabled = false, stereoWidth = 1f, limiterEnabled = false))
+    }
+    private fun configureRustEq() {
+        if (rustHandle == 0L) return
+        val bands = FloatArray(settings.gains.size * 5)
+        for (index in settings.gains.indices) {
+            val base = index * 5
+            bands[base] = settings.frequenciesHz.getOrElse(index) { DEFAULT_FREQUENCIES_HZ[index] }
+            bands[base + 1] = settings.gains[index] * 12f
+            bands[base + 2] = settings.q.getOrElse(index) { 1f }
+            bands[base + 3] = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
+            bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true }) 1f else 0f
+        }
+        SotfRustNative.setEq(rustHandle, bands, settings.bassBoostDb, settings.clarityEnabled)
+    }
+    @Synchronized override fun process(input: FloatArray): FloatArray {
+        if (rustHandle != 0L) {
+            return SotfRustNative.process(rustHandle, input) ?: input.copyOf()
+        }
+        val fallback = SotfNative.process(input, channels, settings.preampDb, settings.limiterEnabled, settings.stereoWidth, settings.bassBoostDb, settings.loudnessEnabled, settings.dynamicBassEnabled, settings.clarityEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio) ?: input.copyOf()
+        return sharedEq.process(fallback)
+    }
+    @Synchronized override fun reset() { SotfRustNative.reset(rustHandle); SotfNative.reset(); sharedEq.reset() }
+    @Synchronized override fun close() { SotfRustNative.release(rustHandle); rustHandle = 0L; SotfNative.reset(); sharedEq.close() }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "nothing-sotf-bridge"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "nothing_sotf_bridge"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21.1"
+sotf-host = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af", default-features = false }
+sotf-plugin-gain = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+sotf-plugin-limiter = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+sotf-plugin-stereo-imager = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+sotf-plugin-eq = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+sotf-plugin-analog-compressor = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+sotf-plugin-loudness-compensation = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+sotf-plugin-dynamic-eq = { git = "https://github.com/pierreaubert/sotf-daw", rev = "7062cd92c5726df3fba79e51da5ed9517d2a77af" }
+math-iir-fir = { git = "https://github.com/pierreaubert/math-audio", rev = "41585b72ec4d9d81e5937c91480f3022e8e47b52" }
+autoeq-optim = { git = "https://github.com/pierreaubert/autoeq", rev = "c4c74989e7c6b5bf7e9fa9596d1eb6f8c2edfa63", default-features = false }
+ndarray = { version = "0.17", default-features = false }

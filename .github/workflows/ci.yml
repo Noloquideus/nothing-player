@@ -31,5 +31,7 @@ jobs:
         run: |
           ./scripts/download-glyph-sdk.ps1
           ./scripts/download-lame.ps1
+      - name: Prepare Rust audio target
+        run: rustup toolchain install stable --profile minimal --target aarch64-linux-android
       - name: Verify debug build
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintVitalRelease

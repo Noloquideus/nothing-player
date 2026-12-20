@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -32,6 +34,13 @@ data class AudioOutputIdentity(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "bluetooth"
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired"
             AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "usb"
+            else -> "other"
+        }
+    val category: String
+        get() = when (kind) {
+            "bluetooth", "wired" -> "headphones"
+            "speaker" -> "speaker"
+            "usb" -> "usb"
             else -> "other"
         }
 }
@@ -66,7 +75,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
     val currentOutput: Flow<AudioOutputIdentity> = output
     val activeProfile: Flow<AudioDeviceProfile?> = combine(profiles, selectedProfileId, currentOutput) { all, selected, current ->
         selected?.let { id -> all.firstOrNull { it.id == id } }
-            ?: all.firstOrNull { it.autoApply && it.deviceKind == current.kind &&
+            ?: all.firstOrNull { it.autoApply && (it.deviceKind == current.kind || it.deviceKind == current.category) &&
                 (it.deviceAddress.isBlank() || it.deviceAddress == current.address) }
             ?: all.firstOrNull { it.id == BUILTIN_SPEAKER_ID }
     }.stateIn(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default), SharingStarted.Eagerly, null)
@@ -74,7 +83,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
     suspend fun selectProfile(id: String?) { context.deviceProfileStore.edit { preferences -> if (id == null) preferences.remove(SELECTED_ID) else preferences[SELECTED_ID] = id } }
 
     suspend fun importProfile(displayName: String, raw: String, deviceKind: String = "bluetooth", autoApply: Boolean = false): AudioDeviceProfile {
-        val parsed = DeviceProfileImporter.parse(displayName, raw)
+        val parsed = withContext(Dispatchers.Default) { DeviceProfileImporter.parse(displayName, raw) }
         val profile = AudioDeviceProfile(
             id = UUID.randomUUID().toString(), name = parsed.name,
             deviceKind = deviceKind.ifBlank { parsed.deviceKind }, deviceAddress = parsed.deviceAddress,
@@ -84,7 +93,6 @@ class AudioDeviceProfileRepository(private val context: Context) {
         context.deviceProfileStore.edit { preferences ->
             val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
             preferences[PROFILES] = encodeProfiles(current.filterNot { it.id == profile.id } + profile)
-            preferences[SELECTED_ID] = profile.id
         }
         return profile
     }
@@ -242,11 +250,26 @@ object DeviceProfileImporter {
     }
 
     private fun parseMeasurement(raw: String): EqualizerSettings {
-        val pairs = Regex("(?m)^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,;\\t ]+(-?[0-9]+(?:\\.[0-9]+)?)").findAll(raw)
+        val pairs = Regex("(?m)^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,;\\t ]+(-?[0-9]+(?:\\.[0-9]+)?)").findAll(raw).mapNotNull { m ->
+            val hz = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
+            val db = m.groupValues[2].toFloatOrNull() ?: return@mapNotNull null
+            if (hz in 20f..20_000f && db.isFinite()) hz to db else null
+        }.distinctBy { it.first }.sortedBy { it.first }.toList()
+        if (pairs.size >= 10) {
+            val fitted = AutoEqRustNative.optimize(pairs.map { it.first }.toFloatArray(), pairs.map { it.second }.toFloatArray())
+            if (fitted != null && fitted.size == 30) {
+                val bands = fitted.toList().chunked(3)
+                return EqualizerSettings(
+                    gains = bands.map { (it[1] / 12f).coerceIn(-1f, 1f) },
+                    frequenciesHz = bands.map { it[0].coerceIn(20f, 20_000f) },
+                    q = bands.map { it[2].coerceIn(.1f, 10f) },
+                    filterTypes = List(10) { ParametricFilterType.BELL },
+                    preset = EqualizerPreset.CUSTOM,
+                )
+            }
+        }
         val gains = MutableList(10) { 0f }
-        pairs.forEach { m ->
-            val f = m.groupValues[1].toFloatOrNull() ?: return@forEach
-            val g = m.groupValues[2].toFloatOrNull() ?: return@forEach
+        pairs.forEach { (f, g) ->
             val i = DEFAULT_FREQUENCIES_HZ.indices.minByOrNull { kotlin.math.abs(kotlin.math.ln(DEFAULT_FREQUENCIES_HZ[it] / f)) } ?: return@forEach
             gains[i] = g.coerceIn(-12f, 12f)
         }

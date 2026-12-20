@@ -4,6 +4,12 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Build the pinned upstream SotF Rust plugins and AutoEQ optimizer into the arm64 APK.
+- Route SotF EQ, gain, dynamic bass, stereo image, loudness compensation, compressor and limiter through upstream Rust code; restore the configured filters after an audio pipeline flush.
+- Fit imported measurement curves with the upstream AutoEQ optimizer instead of assigning raw samples to the nearest EQ bands.
+
 ## [0.10.30] - 2026-12-19
 
 ### Added

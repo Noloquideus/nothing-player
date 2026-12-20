@@ -1,0 +1,43 @@
+package dev.noloquideus.nothingplayer.equalizer
+
+/** JNI bridge to the pinned upstream SotF Rust plugin. */
+internal object SotfRustNative {
+    private val loaded = runCatching { System.loadLibrary("nothing_sotf_bridge"); true }.getOrDefault(false)
+
+    @Synchronized fun create(sampleRate: Int, channels: Int): Long =
+        if (loaded) runCatching { nativeCreate(sampleRate, channels) }.getOrDefault(0L) else 0L
+
+    @Synchronized fun setGain(handle: Long, gainDb: Float) {
+        if (handle != 0L) nativeSetGain(handle, gainDb)
+    }
+
+    @Synchronized fun setOptions(handle: Long, limiter: Boolean, width: Float,
+        loudness: Boolean = false, compressor: Boolean = false, thresholdDb: Float = -18f, ratio: Float = 2f,
+        dynamicBass: Boolean = false) {
+        if (handle != 0L) nativeSetOptions(handle, limiter, width, loudness, compressor, thresholdDb, ratio, dynamicBass)
+    }
+
+    @Synchronized fun setEq(handle: Long, bands: FloatArray, bassBoostDb: Float = 0f, clarity: Boolean = false) {
+        if (handle != 0L) nativeSetEq(handle, bands, bassBoostDb, clarity)
+    }
+
+    @Synchronized fun process(handle: Long, pcm: FloatArray): FloatArray? =
+        if (handle != 0L) runCatching { nativeProcess(handle, pcm) }.getOrNull() else null
+
+    @Synchronized fun release(handle: Long) {
+        if (handle != 0L) nativeRelease(handle)
+    }
+
+    @Synchronized fun reset(handle: Long) {
+        if (handle != 0L) nativeReset(handle)
+    }
+
+    private external fun nativeCreate(sampleRate: Int, channels: Int): Long
+    private external fun nativeSetGain(handle: Long, gainDb: Float)
+    private external fun nativeSetOptions(handle: Long, limiter: Boolean, width: Float,
+        loudness: Boolean, compressor: Boolean, thresholdDb: Float, ratio: Float, dynamicBass: Boolean)
+    private external fun nativeSetEq(handle: Long, bands: FloatArray, bassBoostDb: Float, clarity: Boolean)
+    private external fun nativeProcess(handle: Long, pcm: FloatArray): FloatArray?
+    private external fun nativeRelease(handle: Long)
+    private external fun nativeReset(handle: Long)
+}
