@@ -1,15 +1,55 @@
 package dev.noloquideus.nothingplayer.equalizer.faust
 
+import dev.noloquideus.nothingplayer.equalizer.DEFAULT_FREQUENCIES_HZ
+import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
+
 object FaustNative {
     private val loaded = runCatching { System.loadLibrary("nothing_faust_dsp"); true }.getOrDefault(false)
     fun create(sampleRate: Int): Long = if (loaded) runCatching { nativeCreate(sampleRate) }.getOrDefault(0L) else 0L
     fun setParameters(handle: Long, preampDb: Float, limiter: Boolean) { if (handle != 0L) nativeSetParameters(handle, preampDb, limiter) }
+    fun setChain(handle: Long, settings: EqualizerSettings) {
+        if (handle == 0L) return
+        val bands = FloatArray(settings.gains.size * 5)
+        for (index in settings.gains.indices) {
+            val base = index * 5
+            bands[base] = settings.frequenciesHz.getOrElse(index) { DEFAULT_FREQUENCIES_HZ[index] }
+            bands[base + 1] = settings.gains[index] * 12f
+            bands[base + 2] = settings.q.getOrElse(index) { 1f }
+            bands[base + 3] = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
+            bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true }) 1f else 0f
+        }
+        nativeSetChain(
+            handle,
+            bands,
+            settings.bassBoostDb,
+            settings.loudnessEnabled,
+            settings.dynamicBassEnabled,
+            settings.clarityEnabled,
+            settings.compressorEnabled,
+            settings.compressorThresholdDb,
+            settings.compressorRatio,
+            settings.stereoWidth,
+        )
+    }
     fun process(handle: Long, pcm: FloatArray, channels: Int): FloatArray? =
         if (handle != 0L) runCatching { nativeProcess(handle, pcm, channels) }.getOrNull() else null
     fun reset(handle: Long) { if (handle != 0L) runCatching { nativeReset(handle) } }
     fun release(handle: Long) { if (handle != 0L) nativeRelease(handle) }
     private external fun nativeCreate(sampleRate: Int): Long
     private external fun nativeSetParameters(handle: Long, preampDb: Float, limiter: Boolean)
+    private external fun nativeSetChain(
+        handle: Long,
+        bands: FloatArray,
+        bassBoostDb: Float,
+        loudness: Boolean,
+        dynamicBass: Boolean,
+        clarity: Boolean,
+        compressor: Boolean,
+        compressorThresholdDb: Float,
+        compressorRatio: Float,
+        stereoWidth: Float,
+    )
     private external fun nativeProcess(handle: Long, input: FloatArray, channels: Int): FloatArray?
     private external fun nativeReset(handle: Long)
     private external fun nativeRelease(handle: Long)

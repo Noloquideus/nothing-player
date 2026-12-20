@@ -6,6 +6,9 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Show the Effects controls for FFmpeg, FIR, Faust and SotF instead of hiding them behind the Nothing DSP parametric flag.
+- Run FFmpeg, FIR, Faust and SotF effects inside those engines instead of routing them through the Nothing DSP processor.
+- Keep the FFmpeg engine available when loudness or notch filters are requested, and report FIR/FFmpeg runtime readiness instead of leaving those engines marked unavailable.
 - Keep a pending DSP engine switch alive across seek and re-prepare it when the active instance no longer matches the selected configuration.
 - Apply live EQ gain, preamp and coefficient updates on the current engine, and debounce heavy FIR or engine rebuilds so slider motion does not recreate DSP on every change.
 

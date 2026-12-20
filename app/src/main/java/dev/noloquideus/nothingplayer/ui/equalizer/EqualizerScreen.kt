@@ -173,17 +173,15 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                             }
                         }
                     }
-                } else if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+                } else if (!settings.engineEffectsAvailable) {
                     Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                         Text("Android AudioFX uses the phone's system equalizer for this playback session. Band gains follow the selected preset and custom curve.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                } else if (!settings.parametric) {
-                    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-                        Text("Nothing DSP is currently in basic EQ mode. Select the custom engine again to enable the full effects chain.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 } else {
                     AudioFxSlider("Bass boost", "${settings.bassBoostDb.toInt()} dB", settings.bassBoostDb, 0f..6f, viewModel::setBassBoost)
-                    EffectSwitch("Loudness", "Gentle low/high contour at low volume", settings.loudnessEnabled, viewModel::setLoudnessEnabled)
+                    if (settings.engine != AudioEngineType.FFMPEG_AUDIO_ENGINE) {
+                        EffectSwitch("Loudness", "Gentle low/high contour at low volume", settings.loudnessEnabled, viewModel::setLoudnessEnabled)
+                    }
                     EffectSwitch("Dynamic bass", "Adaptive low-frequency reinforcement", settings.dynamicBassEnabled, viewModel::setDynamicBassEnabled)
                     EffectSwitch("Clarity", "Presence lift for vocals and instruments", settings.clarityEnabled, viewModel::setClarityEnabled)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -210,7 +208,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                                 viewModel.setGain(index, (gain / 12f).coerceIn(-1f, 1f))
                             }
                         }
-                        ParametricBandControls(settings, selectedBand, viewModel)
+                        ParametricBandControls(settings, selectedBand, viewModel, settings.engine != AudioEngineType.FFMPEG_AUDIO_ENGINE)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             settings.gains.forEachIndexed { index, gain ->
                                 VerticalBand(
@@ -381,7 +379,7 @@ private fun nearestBand(settings: EqualizerSettings, x: Float, width: Float): In
 }
 
 @Composable
-private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: Int, viewModel: EqualizerViewModel) {
+private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: Int, viewModel: EqualizerViewModel, allowNotch: Boolean) {
     val index = selectedBand.coerceIn(0, settings.gains.lastIndex.coerceAtLeast(0))
     var typeMenu by remember(index) { mutableStateOf(false) }
     val frequency = settings.frequenciesHz.getOrElse(index) { 1_000f }
@@ -404,7 +402,7 @@ private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: In
                     }
                 }
                 DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                    ParametricFilterType.entries.forEach { type ->
+                    ParametricFilterType.entries.filter { allowNotch || it != ParametricFilterType.NOTCH }.forEach { type ->
                         DropdownMenuItem(text = { Text(type.displayName) }, onClick = { viewModel.setFilterType(index, type); typeMenu = false })
                     }
                 }

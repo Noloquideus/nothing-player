@@ -22,4 +22,22 @@ class AudioEngineTypeTest {
         assertEquals(AudioEngineType.ANDROID_AUDIO_FX, audioFx.engine)
         assertEquals(false, audioFx.parametric)
     }
+
+
+    @Test
+    fun nativeEnginesKeepEffectsAvailableWithoutNothingDspParametricFlag() {
+        val ffmpeg = EqualizerSettings().withEngine(AudioEngineType.FFMPEG_AUDIO_ENGINE)
+        val fir = EqualizerSettings().withEngine(AudioEngineType.FIR_CONVOLUTION_ENGINE)
+        val faust = EqualizerSettings().withEngine(AudioEngineType.FAUST_DSP_ENGINE)
+        val sotf = EqualizerSettings().withEngine(AudioEngineType.SOTF_DSP_ENGINE)
+
+        assertEquals(true, ffmpeg.engineEffectsAvailable)
+        assertEquals(true, fir.engineEffectsAvailable)
+        assertEquals(true, faust.engineEffectsAvailable)
+        assertEquals(true, sotf.engineEffectsAvailable)
+        assertEquals(true, EqualizerSettings().withEngine(AudioEngineType.NOTHING_DSP).engineEffectsAvailable)
+        assertEquals(false, EqualizerSettings().withEngine(AudioEngineType.ANDROID_AUDIO_FX).engineEffectsAvailable)
+        assertEquals(true, AudioEngineType.FFMPEG_AUDIO_ENGINE.implemented)
+        assertEquals(true, AudioEngineType.FIR_CONVOLUTION_ENGINE.implemented)
+    }
 }

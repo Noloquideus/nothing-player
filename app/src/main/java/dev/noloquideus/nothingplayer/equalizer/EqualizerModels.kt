@@ -62,6 +62,9 @@ data class EqualizerSettings(
     val engine: AudioEngineType
         get() = selectedEngine
 
+    val engineEffectsAvailable: Boolean
+        get() = engine != AudioEngineType.ANDROID_AUDIO_FX
+
     /** Returns a copy using the legacy representation understood by old code. */
     fun withEngine(value: AudioEngineType): EqualizerSettings = when (value) {
         AudioEngineType.NOTHING_DSP -> copy(androidAudioFx = false, parametric = true, selectedEngine = value)
