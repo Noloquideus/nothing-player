@@ -19,7 +19,7 @@ import dev.noloquideus.nothingplayer.download.EmbeddedYtDlp
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
 import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
-import dev.noloquideus.nothingplayer.equalizer.effectiveSettings
+import dev.noloquideus.nothingplayer.equalizer.applyCorrectionTo
 import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackService
 import dev.noloquideus.nothingplayer.playback.PlaybackRuntime
@@ -204,7 +204,8 @@ class NothingPlayerApplication : Application() {
                 if (track != null) glyphCoordinator.triggerTrackEvent()
             }
         combine(effectiveTrack, equalizerSettings.settings, audioDeviceProfiles.activeProfile) { track, global, device ->
-            track?.personalSettings()?.equalizer ?: device?.effectiveSettings ?: global
+            val base = track?.personalSettings()?.equalizer ?: global
+            device?.applyCorrectionTo(base) ?: base
         }.distinctUntilChangedBy { it }
             .collectIn(applicationScope, playbackRuntime::applyEqualizer)
     }

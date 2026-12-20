@@ -23,12 +23,18 @@ class AndroidAudioFxController {
 
     @Synchronized
     fun attach(audioSessionId: Int, settings: EqualizerSettings) {
-        if (audioSessionId <= 0) { release(); return }
+        if (audioSessionId <= 0) {
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "No audio session")
+            release(); return
+        }
         if (sessionId != audioSessionId || equalizer == null) {
             release()
             sessionId = audioSessionId
             equalizer = runCatching { Equalizer(0, audioSessionId) }.getOrNull()
-            if (equalizer == null) sessionId = 0
+            if (equalizer == null) {
+                sessionId = 0
+                DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, "Android Equalizer unavailable")
+            }
         }
         apply(settings)
     }
@@ -58,11 +64,13 @@ class AndroidAudioFxController {
                 effect.setBandLevel(band.toShort(), millibels)
             }
             effect.enabled = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ACTIVE, "System Equalizer active (${effect.numberOfBands} bands)")
         }.exceptionOrNull()
         if (failed != null) {
             // Some OEMs expose the class but reject control of the session.
             // Keep playback alive and leave the effect disabled in that case.
             runCatching { effect.enabled = false }
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, failed.message ?: "System Equalizer rejected the session")
             release()
         }
     }

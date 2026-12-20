@@ -22,8 +22,8 @@ object DspRuntimeStatusRegistry {
     private val _statuses = MutableStateFlow(
         AudioEngineType.entries.associateWith { engine ->
             DspRuntimeStatus(
-                if (engine == AudioEngineType.NOTHING_DSP) DspRuntimeState.ACTIVE else DspRuntimeState.UNAVAILABLE,
-                if (engine == AudioEngineType.NOTHING_DSP) "In-process Kotlin DSP" else "Not initialized",
+                DspRuntimeState.UNAVAILABLE,
+                "Not initialized",
             )
         },
     )
@@ -67,17 +67,17 @@ internal class FullEffectsRealtimeDspEngine : RealtimeDspEngine {
         processor.setStandaloneMode(true)
     }
 
-    override fun configure(sampleRate: Int, channels: Int) {
+    @Synchronized override fun configure(sampleRate: Int, channels: Int) {
         format = AudioProcessor.AudioFormat(sampleRate, channels.coerceIn(1, 2), C.ENCODING_PCM_FLOAT)
         processor.configure(format)
     }
 
-    override fun setSettings(settings: EqualizerSettings) {
+    @Synchronized override fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
         processor.setSettings(settings)
     }
 
-    override fun process(input: FloatArray): FloatArray {
+    @Synchronized override fun process(input: FloatArray): FloatArray {
         if (format == AudioProcessor.AudioFormat.NOT_SET || input.isEmpty()) return input.copyOf()
         val source = ByteBuffer.allocateDirect(input.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         source.asFloatBuffer().put(input)
@@ -106,6 +106,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     private var historyIndex = 0
     private var settings = EqualizerSettings()
     private var sampleRate = 48_000
+    private var designSignature: Int? = null
     private val sharedEffects = FullEffectsRealtimeDspEngine()
 
     override fun configure(sampleRate: Int, channels: Int) {
@@ -114,11 +115,15 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         taps = FirDesigner.design(settings, this.sampleRate)
         history = Array(this.channels) { FloatArray(taps.size) }
         historyIndex = 0
+        designSignature = settings.hashCode() * 31 + this.sampleRate
         sharedEffects.configure(this.sampleRate, this.channels)
     }
 
     override fun setSettings(settings: EqualizerSettings) {
+        val signature = settings.hashCode() * 31 + sampleRate
         this.settings = settings
+        if (signature == designSignature) return
+        designSignature = signature
         taps = FirDesigner.design(settings, sampleRate)
         history = Array(channels) { FloatArray(taps.size) }
         historyIndex = 0
@@ -160,11 +165,14 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
 
 private object FirDesigner {
     fun design(settings: EqualizerSettings, sampleRate: Int): FloatArray {
-        val length = 257
-        val bins = 512
+        val length = selectLength(settings)
+        val bins = (length * 2).takeHighestOneBit().let { if (it < length * 2) it shl 1 else it }
         val nyquist = sampleRate.coerceAtLeast(8_000) / 2f
         val hasResponse = settings.gains.indices.any { index ->
-            settings.bandEnabled.getOrElse(index) { true } && kotlin.math.abs(settings.gains[index]) > 0.0001f
+            settings.bandEnabled.getOrElse(index) { true } && (
+                kotlin.math.abs(settings.gains.getOrElse(index) { 0f }) > 0.0001f ||
+                    settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL } != ParametricFilterType.BELL
+                )
         }
         if (!hasResponse && kotlin.math.abs(settings.bassBoostDb) < 0.0001f && !settings.clarityEnabled) {
             // Avoid burning 257 multiplies per sample for the common flat FIR.
@@ -203,8 +211,21 @@ private object FirDesigner {
             val window = 0.5 * (1.0 - kotlin.math.cos(2.0 * Math.PI * n / (length - 1)))
             taps[n] = (value / bins * window).toFloat()
         }
-        val dc = taps.sum().takeIf { kotlin.math.abs(it) > .0001f } ?: 1f
-        return taps.map { it / dc }.toFloatArray()
+        // Do not normalize by DC: that would erase intentional low/high-pass
+        // attenuation and change the absolute correction level. The output
+        // limiter remains responsible for protecting PCM headroom.
+        return taps
+    }
+
+    private fun selectLength(settings: EqualizerSettings): Int {
+        val active = settings.gains.indices.count { settings.bandEnabled.getOrElse(it) { true } }
+        val hasSteepFilter = settings.filterTypes.any { it == ParametricFilterType.LOW_PASS || it == ParametricFilterType.HIGH_PASS || it == ParametricFilterType.NOTCH }
+        return when {
+            hasSteepFilter -> 2049
+            active <= 2 -> 513
+            active <= 6 -> 1025
+            else -> 2049
+        }
     }
 
     private fun biquadMagnitudeDb(
@@ -269,7 +290,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var configuredEngine: AudioEngineType? = null
     private var formatConfigured = false
 
-    override fun configure(sampleRate: Int, channels: Int) {
+    @Synchronized override fun configure(sampleRate: Int, channels: Int) {
         this.sampleRate = sampleRate
         this.channels = channels
         formatConfigured = true
@@ -284,7 +305,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         configuredEngine = settings.engine
     }
 
-    override fun setSettings(settings: EqualizerSettings) {
+    @Synchronized override fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
         val next = engines[settings.engine]
         if (formatConfigured && configuredEngine != settings.engine && next != null) {
@@ -295,13 +316,13 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         next?.setSettings(settings)
     }
 
-    override fun process(input: FloatArray): FloatArray {
+    @Synchronized override fun process(input: FloatArray): FloatArray {
         if (!settings.enabled) return input.copyOf()
         return engines[settings.engine]?.takeIf { configuredEngine == settings.engine }?.process(input) ?: input.copyOf()
     }
 
-    override fun reset() { configuredEngine?.let { engines[it]?.reset() } }
-    override fun close() { configuredEngine?.let { engines[it]?.close() }; configuredEngine = null; formatConfigured = false }
+    @Synchronized override fun reset() { configuredEngine?.let { engines[it]?.reset() } }
+    @Synchronized override fun close() { configuredEngine?.let { engines[it]?.close() }; configuredEngine = null; formatConfigured = false }
 }
 
 private class FfmpegNativeDspEngine : RealtimeDspEngine {
@@ -358,11 +379,13 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
     private var settings = EqualizerSettings()
     private var channels = 2
     private var rustHandle = 0L
+    private var reportedFallback = false
     private val sharedEq = FullEffectsRealtimeDspEngine()
     @Synchronized override fun configure(sampleRate: Int, channels: Int) {
         this.channels = channels.coerceIn(1, 2)
         SotfRustNative.release(rustHandle)
         rustHandle = SotfRustNative.create(sampleRate, this.channels)
+        reportedFallback = false
         SotfNative.configure(sampleRate, this.channels)
         sharedEq.configure(sampleRate, this.channels)
         DspRuntimeStatusRegistry.update(
@@ -396,12 +419,19 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
     }
     @Synchronized override fun process(input: FloatArray): FloatArray {
         if (rustHandle != 0L) {
-            SotfRustNative.process(rustHandle, input)?.let { return it }
+            SotfRustNative.process(rustHandle, input)?.let {
+                if (reportedFallback) {
+                    reportedFallback = false
+                    DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ACTIVE, "Original SotF Rust plugins")
+                }
+                return it
+            }
+            reportedFallback = true
             DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.FALLBACK, "Compatibility DSP after Rust processing error")
         }
         val fallback = SotfNative.process(input, channels, settings.preampDb, settings.limiterEnabled, settings.stereoWidth, settings.bassBoostDb, settings.loudnessEnabled, settings.dynamicBassEnabled, settings.clarityEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio) ?: input.copyOf()
         return sharedEq.process(fallback)
     }
     @Synchronized override fun reset() { SotfRustNative.reset(rustHandle); SotfNative.reset(); sharedEq.reset() }
-    @Synchronized override fun close() { SotfRustNative.release(rustHandle); rustHandle = 0L; SotfNative.reset(); sharedEq.close() }
+    @Synchronized override fun close() { SotfRustNative.release(rustHandle); rustHandle = 0L; reportedFallback = false; SotfNative.reset(); sharedEq.close() }
 }

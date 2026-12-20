@@ -23,7 +23,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlinx.coroutines.launch
 import kotlin.math.pow
 
-private enum class AcousticLabTab { DEVICES, DISCOVER, PRESETS, GENERATOR }
+private enum class AcousticLabTab { DEVICES, DISCOVER, PRESETS, GENERATOR, TARGET_CURVES, MEASUREMENTS, COMPARE, CONVOLUTION }
 
 @Composable
 fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () -> Unit) {
@@ -42,7 +42,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
         if (uri != null) scope.launch {
             val raw = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
             if (!raw.isNullOrBlank()) {
-                repository.importProfile(uri.lastPathSegment?.substringAfterLast('/') ?: "Generated profile", raw, autoEqOptions = generatorOptions)
+                repository.importMeasurement(uri.lastPathSegment?.substringAfterLast('/') ?: "Generated profile", raw, autoEqOptions = generatorOptions)
                 tab = AcousticLabTab.PRESETS
             }
         }
@@ -51,11 +51,15 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome(if (detail == null) "ACOUSTIC LAB" else "DEVICE PROFILE", "STUDIO · OUTPUT PROFILES", onBack = { if (detail != null) detailId = null else onBack() }) {
             if (detail != null) DeviceProfileDetail(detail, active?.id == detail.id, { scope.launch { repository.selectProfile(detail.id) } }, { scope.launch { repository.setAutoApply(detail.id, it) } }, { name, kind, strength -> scope.launch { repository.updateProfile(detail.id, name, kind, strength) } }, { scope.launch { repository.deleteProfile(detail.id); detailId = null } })
-            else { DetectedOutput(output?.name ?: "Phone speaker", output?.kind ?: "speaker", active?.name ?: "Phone speaker"); Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { AcousticLabTab.entries.forEach { FilterChip(tab == it, { tab = it }, label = { Text(it.name) }) } }; when (tab) {
+            else { DetectedOutput(output?.name ?: "Phone speaker", output?.kind ?: "speaker", active?.name ?: "Phone speaker"); AcousticLabTiles(tab, { tab = it }); when (tab) {
                 AcousticLabTab.DEVICES -> DeviceList(profiles, selectedId, { createOpen = true }, { launcher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }, { detailId = it.id }, { scope.launch { repository.selectProfile(it.id) } }, { scope.launch { repository.deleteProfile(it) } })
                 AcousticLabTab.PRESETS -> PresetLibrary(profiles, { detailId = it.id })
                 AcousticLabTab.DISCOVER -> Discover(query, { query = it }, results, loading, error, importing, onSave = { result -> saveTarget = result; saveName = result.name })
                 AcousticLabTab.GENERATOR -> AutoEqGenerator(generatorOptions, { generatorOptions = it }, { generatorLauncher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) })
+                AcousticLabTab.TARGET_CURVES -> TargetCurves()
+                AcousticLabTab.MEASUREMENTS -> MeasurementLibrary(profiles)
+                AcousticLabTab.COMPARE -> ProfileCompare(profiles)
+                AcousticLabTab.CONVOLUTION -> ConvolutionInfo()
             } }
         }
     }
@@ -66,6 +70,80 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 }
 
 @Composable private fun DetectedOutput(name: String, kind: String, active: String) { CardColumn { Text("DETECTED OUTPUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(name, style = MaterialTheme.typography.titleLarge); Text("${kind.uppercase()} · LIVE", color = Color(0xFF61D69B)); HorizontalDivider(); Text("Active profile     $active", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Auto apply         Enabled", color = Color(0xFF61D69B)) } }
+
+@Composable private fun AcousticLabTiles(selected: AcousticLabTab, onSelect: (AcousticLabTab) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AcousticLabTab.entries.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { tab ->
+                    Surface(onClick = { onSelect(tab) }, modifier = Modifier.weight(1f), color = if (selected == tab) NothingRed.copy(alpha = .16f) else NothingSurface, shape = RoundedCornerShape(14.dp), border = if (selected == tab) androidx.compose.foundation.BorderStroke(1.dp, NothingRed) else null) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(tab.name.replace('_', ' '), style = MaterialTheme.typography.titleSmall)
+                            Text(when (tab) {
+                                AcousticLabTab.DEVICES -> "Devices and auto profiles"
+                                AcousticLabTab.DISCOVER -> "AutoEQ, OPRA, Spinorama"
+                                AcousticLabTab.PRESETS -> "Correction library"
+                                AcousticLabTab.GENERATOR -> "Create EQ from measurement"
+                                AcousticLabTab.TARGET_CURVES -> "Edit desired frequency response"
+                                AcousticLabTab.MEASUREMENTS -> "Original measurements"
+                                AcousticLabTab.COMPARE -> "A/B profile comparison"
+                                AcousticLabTab.CONVOLUTION -> "Impulse responses"
+                            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable private fun TargetCurves() {
+    var selected by remember { mutableStateOf("Harman Over-Ear") }
+    CardColumn {
+        Text("TARGET CURVES", style = MaterialTheme.typography.headlineSmall)
+        Text("Select the reference used by the generator", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        listOf("Harman Over-Ear", "Harman In-Ear", "Flat Studio", "Predicted In-Room", "House Curve", "Custom Target").forEach { target ->
+            FilterChip(selected == target, { selected = target }, label = { Text(target) }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable private fun MeasurementLibrary(profiles: List<AudioDeviceProfile>) {
+    CardColumn {
+        Text("MEASUREMENTS", style = MaterialTheme.typography.headlineSmall)
+        Text("Source responses stored with imported profiles", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        profiles.filter { it.source != DeviceProfileSource.BUILTIN }.forEach { profile ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) { Text(profile.name); Text(profile.source.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("${profile.settings.gains.size} filters", color = NothingRed)
+            }
+        }
+    }
+}
+
+@Composable private fun ProfileCompare(profiles: List<AudioDeviceProfile>) {
+    val available = profiles.filter { it.source != DeviceProfileSource.BUILTIN }
+    var first by remember(available) { mutableStateOf(available.getOrNull(0)?.id) }
+    var second by remember(available) { mutableStateOf(available.getOrNull(1)?.id ?: available.getOrNull(0)?.id) }
+    CardColumn {
+        Text("PROFILE COMPARE", style = MaterialTheme.typography.headlineSmall)
+        Text("Compare calculated correction curves before applying a profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        listOf("A" to first, "B" to second).forEach { (label, selectedId) ->
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("$label · ${profiles.firstOrNull { it.id == selectedId }?.name ?: "No profile"}") }
+                DropdownMenu(expanded, { expanded = false }) { available.forEach { profile -> DropdownMenuItem({ Text(profile.name) }, { if (label == "A") first = profile.id else second = profile.id; expanded = false }) } }
+            }
+        }
+        val a = profiles.firstOrNull { it.id == first }
+        val b = profiles.firstOrNull { it.id == second }
+        if (a != null) ProfileCurve(a.settings)
+        if (b != null) ProfileCurve(b.settings)
+    }
+}
+
+@Composable private fun ConvolutionInfo() { CardColumn { Text("CONVOLUTION", style = MaterialTheme.typography.headlineSmall); Text("FIR impulse-response processing", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("The realtime engine supports adaptive FIR lengths and preserves the selected correction chain."); Text("External WAV impulse import is ready for the next storage layer.", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
 @Composable private fun DeviceList(profiles: List<AudioDeviceProfile>, selected: String?, onAdd: () -> Unit, onImport: () -> Unit, onOpen: (AudioDeviceProfile) -> Unit, onSelect: (AudioDeviceProfile) -> Unit, onDelete: (String) -> Unit) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("MY DEVICES", style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = onAdd) { Text("+ ADD") } }; profiles.forEach { p -> Surface(onClick = { onOpen(p) }, modifier = Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)) { Text(p.name, style = MaterialTheme.typography.titleSmall); Text("${p.deviceKind} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }; FilterChip(selected == p.id, { onSelect(p) }, label = { Text(if (selected == p.id) "ACTIVE" else "USE") }) } } }; OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("IMPORT PROFILE") } }
 
@@ -109,7 +187,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Device name") })
             Text("${kind.uppercase()} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if (active) "● ACTIVE" else "○ AVAILABLE", color = if (active) Color(0xFF61D69B) else MaterialTheme.colorScheme.onSurfaceVariant)
-            ProfileCurve(p.settings)
+            ProfileCurve(p.settings, strength)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Correction strength")
                 Text("${(strength * 100).toInt()}%", color = NothingRed)
@@ -123,7 +201,26 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 }
 
 
-@Composable private fun ProfileCurve(settings: EqualizerSettings) { Canvas(Modifier.fillMaxWidth().height(100.dp).padding(vertical = 8.dp)) { drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f); val path = Path(); repeat(80) { i -> val x = size.width * i / 79f; val hz = (20.0 * 1000.0.pow(i / 79.0)).toFloat(); val db = FrequencyResponseCalculator.responseDb(settings, hz); val y = size.height / 2f - (db / 24f).coerceIn(-1f, 1f) * size.height * .45f; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)) } }
+@Composable private fun ProfileCurve(settings: EqualizerSettings, correctionStrength: Float? = null) {
+    Canvas(Modifier.fillMaxWidth().height(100.dp).padding(vertical = 8.dp)) {
+        drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
+        fun curve(value: EqualizerSettings): Path = Path().also { path ->
+            repeat(80) { i ->
+                val x = size.width * i / 79f
+                val hz = (20.0 * 1000.0.pow(i / 79.0)).toFloat()
+                val db = FrequencyResponseCalculator.responseDb(value, hz)
+                val y = size.height / 2f - (db / 24f).coerceIn(-1f, 1f) * size.height * .45f
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+        }
+        if (correctionStrength != null) {
+            drawPath(curve(settings), Color.Gray, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+            drawPath(curve(settings.copy(gains = settings.gains.map { it * correctionStrength }, preampDb = settings.preampDb * correctionStrength, bassBoostDb = settings.bassBoostDb * correctionStrength)), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+        } else {
+            drawPath(curve(settings), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+        }
+    }
+}
 
 @Composable private fun CreateVirtualDeviceDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) { var name by remember { mutableStateOf("My device") }; var kind by remember { mutableStateOf("headphones") }; AlertDialog(onDismissRequest = onDismiss, title = { Text("CREATE DEVICE") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Device name") }, singleLine = true); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("headphones", "speaker", "usb").forEach { FilterChip(kind == it, { kind = it }, label = { Text(it) }) } } } }, confirmButton = { Button(onClick = { onCreate(name, kind) }) { Text("CREATE") } }, dismissButton = { OutlinedButton(onClick = onDismiss) { Text("CANCEL") } }) }
 

@@ -85,6 +85,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         resetMonitor()
         inputEnded = false
         processingKey = null
+        DspRuntimeStatusRegistry.update(AudioEngineType.NOTHING_DSP, DspRuntimeState.ACTIVE, "Media3 processor configured")
         return inputAudioFormat
     }
 
@@ -154,7 +155,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
      * captured before bypass/mode/limiter changes could leak into the output.
      */
     private fun ensureProcessingState(current: EqualizerSettings) {
-        val key = ProcessingKey(current.enabled, current.engine, current.parametric, current.limiterEnabled)
+        val key = ProcessingKey(current.enabled, current.engine, current.parametric || standaloneMode, current.limiterEnabled)
         if (key == processingKey) return
         processingKey = key
         limiterDelay.forEach { it.fill(0f) }
@@ -179,8 +180,9 @@ class ParametricEqAudioProcessor : AudioProcessor {
     }
 
     private fun processFrame(frame: FloatArray, current: EqualizerSettings) {
+        val effectsEnabled = current.parametric || standaloneMode
         // Mono is left untouched; stereo width is bounded to prevent phase inversion explosions.
-        if (current.parametric && frame.size >= 2 && current.stereoWidth != 1f) {
+        if (effectsEnabled && frame.size >= 2 && current.stereoWidth != 1f) {
             val mid = (frame[0] + frame[1]) * .5f
             val side = (frame[0] - frame[1]) * .5f * current.stereoWidth.coerceIn(0f, 2f)
             frame[0] = mid + side
@@ -191,9 +193,9 @@ class ParametricEqAudioProcessor : AudioProcessor {
             filters.getOrNull(channel)?.forEach { sample = it.process(sample) }
             frame[channel] = sample
         }
-        if (current.parametric && current.dynamicBassEnabled) applyDynamicBass(frame)
-        if (current.parametric && current.compressorEnabled) applyLinkedCompressor(frame, current)
-        if (current.parametric && current.limiterEnabled) applyLookAheadLimiter(frame)
+        if (effectsEnabled && current.dynamicBassEnabled) applyDynamicBass(frame)
+        if (effectsEnabled && current.compressorEnabled) applyLinkedCompressor(frame, current)
+        if (effectsEnabled && current.limiterEnabled) applyLookAheadLimiter(frame)
         observeFrame(frame)
     }
 
@@ -315,16 +317,17 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private fun ensureFilters(current: EqualizerSettings) {
         // A data key avoids collisions and explicitly includes mode plus every filter input.
         val config = FilterConfig(
-            format.sampleRate, format.channelCount, current.parametric,
+            format.sampleRate, format.channelCount, current.parametric || standaloneMode,
             current.gains.toList(), current.frequenciesHz.toList(), current.q.toList(), current.filterTypes.toList(), current.bandEnabled.toList(),
             current.bassBoostDb, current.loudnessEnabled, current.dynamicBassEnabled, current.clarityEnabled,
         )
         if (config == filterConfig && filters.isNotEmpty()) return
         filterConfig = config
         val base = minOf(current.gains.size, current.frequenciesHz.size, current.q.size)
-        val bassEnabled = current.parametric && current.bassBoostDb > .001f
-        val loudnessEnabled = current.parametric && current.loudnessEnabled
-        val clarityEnabled = current.parametric && current.clarityEnabled
+        val effectsEnabled = current.parametric || standaloneMode
+        val bassEnabled = effectsEnabled && current.bassBoostDb > .001f
+        val loudnessEnabled = effectsEnabled && current.loudnessEnabled
+        val clarityEnabled = effectsEnabled && current.clarityEnabled
         val count = base + (if (bassEnabled) 1 else 0) + (if (loudnessEnabled) 2 else 0) + (if (clarityEnabled) 1 else 0)
         val sampleRate = format.sampleRate.toFloat()
         filters = Array(format.channelCount.coerceAtLeast(1)) {
@@ -367,7 +370,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         if (inputEnded) return
         inputEnded = true
         val current = settings
-        if (!current.enabled || (!standaloneMode && current.engine != AudioEngineType.NOTHING_DSP) || !current.parametric || !current.limiterEnabled || limiterDelaySamples <= 0) return
+        if (!current.enabled || (!standaloneMode && current.engine != AudioEngineType.NOTHING_DSP) || !(current.parametric || standaloneMode) || !current.limiterEnabled || limiterDelaySamples <= 0) return
         val channels = format.channelCount.coerceAtLeast(1)
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val bytes = limiterDelaySamples * channels * bytesPerSample

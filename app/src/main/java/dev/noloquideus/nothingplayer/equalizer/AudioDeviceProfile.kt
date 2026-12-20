@@ -68,6 +68,22 @@ val AudioDeviceProfile.effectiveSettings: EqualizerSettings
         )
     }
 
+/** Applies only the device correction layer over the selected track/global DSP profile. */
+fun AudioDeviceProfile.applyCorrectionTo(base: EqualizerSettings): EqualizerSettings {
+    val correction = effectiveSettings
+    val count = maxOf(base.gains.size, correction.gains.size)
+    fun List<Float>.at(index: Int) = getOrElse(index) { 0f }
+    return base.copy(
+        gains = List(count) { (base.gains.at(it) + correction.gains.at(it)).coerceIn(-1f, 1f) },
+        frequenciesHz = List(count) { base.frequenciesHz.getOrElse(it) { correction.frequenciesHz.getOrElse(it) { DEFAULT_FREQUENCIES_HZ.last() } } },
+        q = List(count) { base.q.getOrElse(it) { correction.q.getOrElse(it) { 1f } } },
+        filterTypes = List(count) { base.filterTypes.getOrElse(it) { ParametricFilterType.BELL } },
+        bandEnabled = List(count) { base.bandEnabled.getOrElse(it) { true } },
+        preampDb = (base.preampDb + correction.preampDb).coerceIn(-12f, 6f),
+        bassBoostDb = (base.bassBoostDb + correction.bassBoostDb).coerceIn(0f, 6f),
+    )
+}
+
 private val Context.deviceProfileStore by preferencesDataStore("audio_device_profiles")
 
 class AudioDeviceProfileRepository(private val context: Context) {
@@ -112,6 +128,22 @@ class AudioDeviceProfileRepository(private val context: Context) {
         context.deviceProfileStore.edit { preferences ->
             val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
             preferences[PROFILES] = encodeProfiles(current.filterNot { it.id == profile.id } + profile)
+        }
+        return profile
+    }
+
+    suspend fun importMeasurement(
+        displayName: String,
+        raw: String,
+        deviceKind: String = "bluetooth",
+        autoApply: Boolean = false,
+        autoEqOptions: AutoEqRustNative.Options = AutoEqRustNative.Options(),
+    ): AudioDeviceProfile {
+        val parsed = withContext(Dispatchers.Default) { DeviceProfileImporter.parseMeasurementProfile(displayName, raw, autoEqOptions) }
+        val profile = AudioDeviceProfile(UUID.randomUUID().toString(), parsed.name, deviceKind, source = DeviceProfileSource.USER, settings = parsed.settings, autoApply = autoApply)
+        context.deviceProfileStore.edit { preferences ->
+            val current = decodeProfiles(preferences[PROFILES]).ifEmpty { builtins() }
+            preferences[PROFILES] = encodeProfiles(current + profile)
         }
         return profile
     }
@@ -207,6 +239,11 @@ class AudioDeviceProfileRepository(private val context: Context) {
 data class ImportedDeviceProfile(val name: String, val deviceKind: String, val deviceAddress: String = "", val source: DeviceProfileSource, val settings: EqualizerSettings)
 
 object DeviceProfileImporter {
+    fun parseMeasurementProfile(displayName: String, raw: String, options: AutoEqRustNative.Options = AutoEqRustNative.Options()): ImportedDeviceProfile {
+        val name = displayName.substringBeforeLast('.').ifBlank { "Generated profile" }
+        return ImportedDeviceProfile(name, "bluetooth", source = DeviceProfileSource.USER, settings = parseMeasurement(raw, options).copy(enabled = true, parametric = true, selectedEngine = AudioEngineType.NOTHING_DSP))
+    }
+
     fun parse(
         displayName: String,
         raw: String,
@@ -216,7 +253,8 @@ object DeviceProfileImporter {
         val source = when {
             "opra" in lower -> DeviceProfileSource.OPRA
             "spinorama" in lower || "cea2034" in lower || "frd" in displayName.lowercase() -> DeviceProfileSource.SPINORAMA
-            else -> DeviceProfileSource.AUTO_EQ
+            Regex("(?im)^\\s*(preamp|filter\\s+\\d+)\\s*:").containsMatchIn(raw) -> DeviceProfileSource.AUTO_EQ
+            else -> DeviceProfileSource.USER
         }
         val name = Regex("(?im)^(?:name|model|headphone):\\s*(.+)$").find(raw)?.groupValues?.get(1)?.trim()
             ?: displayName.substringBeforeLast('.').ifBlank { "Imported device" }
