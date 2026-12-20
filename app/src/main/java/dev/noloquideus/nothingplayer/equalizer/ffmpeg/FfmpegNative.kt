@@ -1,11 +1,8 @@
 package dev.noloquideus.nothingplayer.equalizer.ffmpeg
 
 /**
- * Very small JNI surface for the native FFmpeg adapter.
- *
- * This deliberately does not call FFmpegKit.execute or the yt-dlp command
- * wrapper. The native implementation resolves libswresample and calls its PCM
- * API directly.
+ * JNI access to FFmpegKit's native libswresample and realtime libavfilter graph.
+ * This does not invoke FFmpegKit's command runner or yt-dlp.
  */
 object FfmpegNative {
     private val libraryLoaded = runCatching {
@@ -32,6 +29,22 @@ object FfmpegNative {
         if (!libraryLoaded) return null
         return runCatching { nativeProcess(pcm, channels, preampDb, limiterEnabled) }.getOrNull()
     }
+
+    fun createFilterGraph(sampleRate: Int, channels: Int, filterSpec: String): Long {
+        require(filterSpec.length <= 16_384) { "FFmpeg filter graph is too large" }
+        return if (libraryLoaded) runCatching { nativeCreateFilterGraph(sampleRate, channels, filterSpec) }.getOrDefault(0L) else 0L
+    }
+
+    fun processFilterGraph(handle: Long, pcm: FloatArray): FloatArray? =
+        if (libraryLoaded && handle != 0L) runCatching { nativeProcessFilterGraph(handle, pcm) }.getOrNull() else null
+
+    fun releaseFilterGraph(handle: Long) {
+        if (libraryLoaded && handle != 0L) runCatching { nativeReleaseFilterGraph(handle) }
+    }
+
+    private external fun nativeCreateFilterGraph(sampleRate: Int, channels: Int, filterSpec: String): Long
+    private external fun nativeProcessFilterGraph(handle: Long, pcm: FloatArray): FloatArray?
+    private external fun nativeReleaseFilterGraph(handle: Long)
 
     private external fun nativeIsAvailable(): Boolean
 

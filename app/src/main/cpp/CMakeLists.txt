@@ -62,6 +62,7 @@ target_link_libraries(nothing_loudness PRIVATE ebur128 log m)
 add_library(nothing_ffmpeg SHARED FfmpegAudioEngineJni.cpp)
 target_compile_features(nothing_ffmpeg PRIVATE cxx_std_17)
 target_compile_options(nothing_ffmpeg PRIVATE -Wall -Wextra -Werror)
+target_include_directories(nothing_ffmpeg PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg-headers")
 target_link_libraries(nothing_ffmpeg PRIVATE log)
 
 # FAUST-generated realtime DSP. NothingFaustDsp.h is generated from

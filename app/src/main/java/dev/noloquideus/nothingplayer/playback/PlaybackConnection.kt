@@ -59,7 +59,11 @@ enum class CrossfadePreset(val title: String) {
     QUICK_CUT("Quick cut"),
 }
 
-class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime) : AutoCloseable {
+class PlaybackConnection(
+    context: Context,
+    private val runtime: PlaybackRuntime,
+    private val deviceProfileProvider: () -> dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile? = { null },
+) : AutoCloseable {
     private val appContext = context.applicationContext
     private val resumePrefs = appContext.getSharedPreferences("playback_resume", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -102,6 +106,7 @@ class PlaybackConnection(context: Context, private val runtime: PlaybackRuntime)
         configProvider = ::effectiveCrossfade,
         presetProvider = { crossfadePreset },
         equalizerProvider = { trackEqualizers },
+        deviceProfileProvider = deviceProfileProvider,
         baseVolumeProvider = ::baseVolume,
     )
 

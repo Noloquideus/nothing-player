@@ -55,6 +55,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
      * without rewriting the selected engine in the settings object.
      */
     @Volatile private var standaloneMode = false
+    private var reportedProcessing: Boolean? = null
 
     fun setSettings(value: EqualizerSettings) { settings = value }
 
@@ -85,7 +86,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         resetMonitor()
         inputEnded = false
         processingKey = null
-        DspRuntimeStatusRegistry.update(AudioEngineType.NOTHING_DSP, DspRuntimeState.ACTIVE, "Media3 processor configured")
+        reportedProcessing = null
         return inputAudioFormat
     }
 
@@ -95,6 +96,17 @@ class ParametricEqAudioProcessor : AudioProcessor {
     override fun queueInput(input: ByteBuffer) {
         if (!input.hasRemaining()) return
         val current = settings
+        if (!standaloneMode) {
+            val processing = current.enabled && current.engine == AudioEngineType.NOTHING_DSP
+            if (reportedProcessing != processing) {
+                reportedProcessing = processing
+                DspRuntimeStatusRegistry.update(
+                    AudioEngineType.NOTHING_DSP,
+                    if (processing) DspRuntimeState.ACTIVE else DspRuntimeState.UNAVAILABLE,
+                    if (processing) "Processing PCM" else "Nothing DSP bypassed",
+                )
+            }
+        }
         ensureProcessingState(current)
         val bytes = input.remaining()
         output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)

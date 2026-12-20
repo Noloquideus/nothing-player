@@ -12,6 +12,8 @@ import androidx.media3.session.MediaController
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
+import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile
+import dev.noloquideus.nothingplayer.equalizer.applyCorrectionTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -43,6 +45,7 @@ internal class CrossfadeController(
     private val configProvider: (String?) -> ResolvedCrossfade,
     private val presetProvider: () -> CrossfadePreset,
     private val equalizerProvider: () -> Map<String, EqualizerSettings?>,
+    private val deviceProfileProvider: () -> AudioDeviceProfile?,
     private val baseVolumeProvider: (String?) -> Float,
 ) : AutoCloseable {
     private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
@@ -102,7 +105,11 @@ internal class CrossfadeController(
             // Playlist/member settings have already been applied to the queue
             // Track. Apply that profile only to the incoming player; the main
             // service independently owns the current player's profile.
-            val nextSettings = equalizerProvider()[nextItem.mediaId] ?: runtime.equalizerSettings.value
+            val baseSettings = equalizerProvider()[nextItem.mediaId] ?: runtime.equalizerSettings.value
+            // The overlap player is a separate ExoPlayer, so resolve the same
+            // device-correction layer as the primary playback path. Track EQ
+            // must not bypass the active headphone/speaker correction.
+            val nextSettings = deviceProfileProvider()?.applyCorrectionTo(baseSettings) ?: baseSettings
             overlapParametricEq.setSettings(nextSettings)
             overlapNativeDsp.setSettings(nextSettings)
             secondary.volume = 0f

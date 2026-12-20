@@ -25,7 +25,9 @@ object AutoEqRustNative {
                 frequenciesHz,
                 measuredDb,
                 options.filterCount.coerceIn(1, 16),
-                options.maxBoostDb.coerceIn(1f, 24f),
+                // The current DSP representation stores at most +12 dB per
+                // filter. Never optimize a curve that playback will clip.
+                options.maxBoostDb.coerceIn(1f, 12f),
                 options.sampleRate.coerceIn(8_000, 192_000),
                 options.target.ordinal,
                 options.maxEvaluations.coerceIn(100, 10_000),

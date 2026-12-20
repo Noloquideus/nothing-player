@@ -7,6 +7,15 @@
 #include <memory>
 #include <new>
 #include <vector>
+#include <string>
+#include <sstream>
+#include <algorithm>
+#include <cstdio>
+#include "libavfilter/avfilter.h"
+#include "libavfilter/buffersrc.h"
+#include "libavfilter/buffersink.h"
+#include "libavutil/frame.h"
+#include "libavutil/channel_layout.h"
 
 namespace {
 constexpr char kLogTag[] = "NothingFfmpeg";
@@ -155,6 +164,129 @@ jfloatArray process(JNIEnv* env, jfloatArray input, jint channels, jfloat preamp
     env->SetFloatArrayRegion(result, 0, length, output.data());
     return result;
 }
+
+// FFmpegKit 8.1.9 ships these libraries, but they are resolved at runtime so
+// an unavailable/incompatible package fails closed instead of loading a fake DSP.
+struct FilterGraph {
+    void* filterLib = nullptr;
+    void* utilLib = nullptr;
+    AVFilterGraph* graph = nullptr;
+    AVFilterContext* source = nullptr;
+    AVFilterContext* sink = nullptr;
+    AVFilterGraph* (*graphAlloc)() = nullptr;
+    void (*graphFree)(AVFilterGraph**) = nullptr;
+    const AVFilter* (*getFilter)(const char*) = nullptr;
+    int (*createFilter)(AVFilterContext**, const AVFilter*, const char*, const char*, void*, AVFilterGraph*) = nullptr;
+    int (*link)(AVFilterContext*, unsigned, AVFilterContext*, unsigned) = nullptr;
+    int (*configureGraph)(AVFilterGraph*, void*) = nullptr;
+    int (*addFrame)(AVFilterContext*, AVFrame*) = nullptr;
+    int (*getFrame)(AVFilterContext*, AVFrame*) = nullptr;
+    AVFrame* (*frameAlloc)() = nullptr;
+    void (*frameFree)(AVFrame**) = nullptr;
+    void (*frameUnref)(AVFrame*) = nullptr;
+    int (*frameGetBuffer)(AVFrame*, int) = nullptr;
+    void (*layoutDefault)(AVChannelLayout*, int) = nullptr;
+    int sampleRate = 0;
+    int channels = 0;
+
+    template <typename T> bool symbol(void* lib, const char* name, T& target) {
+        target = reinterpret_cast<T>(dlsym(lib, name));
+        return target != nullptr;
+    }
+    bool open(int rate, int count, const std::string& filterSpec) {
+        if (rate < 8000 || rate > 384000 || (count != 1 && count != 2) || filterSpec.size() > 16384) return false;
+        filterLib = dlopen("libavfilter.so", RTLD_NOW | RTLD_LOCAL);
+        utilLib = dlopen("libavutil.so", RTLD_NOW | RTLD_LOCAL);
+        if (!filterLib || !utilLib) return false;
+        if (!symbol(filterLib, "avfilter_graph_alloc", graphAlloc) ||
+            !symbol(filterLib, "avfilter_graph_free", graphFree) ||
+            !symbol(filterLib, "avfilter_get_by_name", getFilter) ||
+            !symbol(filterLib, "avfilter_graph_create_filter", createFilter) ||
+            !symbol(filterLib, "avfilter_link", link) ||
+            !symbol(filterLib, "avfilter_graph_config", configureGraph) ||
+            !symbol(filterLib, "av_buffersrc_add_frame", addFrame) ||
+            !symbol(filterLib, "av_buffersink_get_frame", getFrame) ||
+            !symbol(utilLib, "av_frame_alloc", frameAlloc) ||
+            !symbol(utilLib, "av_frame_free", frameFree) ||
+            !symbol(utilLib, "av_frame_unref", frameUnref) ||
+            !symbol(utilLib, "av_frame_get_buffer", frameGetBuffer) ||
+            !symbol(utilLib, "av_channel_layout_default", layoutDefault)) return false;
+        graph = graphAlloc();
+        if (!graph) return false;
+        char args[256];
+        std::snprintf(args, sizeof(args), "time_base=1/%d:sample_rate=%d:sample_fmt=flt:channel_layout=%s",
+                      rate, rate, count == 1 ? "mono" : "stereo");
+        if (createFilter(&source, getFilter("abuffer"), "source", args, nullptr, graph) < 0) return false;
+        AVFilterContext* previous = source;
+        std::stringstream stages(filterSpec);
+        std::string stage;
+        int stageIndex = 0;
+        while (std::getline(stages, stage, ';')) {
+            if (stage.empty()) continue;
+            const auto openParen = stage.find('(');
+            const auto closeParen = stage.rfind(')');
+            if (openParen == std::string::npos || closeParen <= openParen) {
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Invalid filter stage: %s", stage.c_str());
+                return false;
+            }
+            const std::string filterName = stage.substr(0, openParen);
+            const std::string filterArgs = stage.substr(openParen + 1, closeParen - openParen - 1);
+            const AVFilter* filter = getFilter(filterName.c_str());
+            if (!filter) {
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Filter unavailable: %s", filterName.c_str());
+                return false;
+            }
+            AVFilterContext* next = nullptr;
+            const std::string instanceName = "stage_" + std::to_string(stageIndex++);
+            const int createResult = createFilter(&next, filter, instanceName.c_str(), filterArgs.c_str(), nullptr, graph);
+            if (createResult < 0 || link(previous, 0, next, 0) < 0) {
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Filter failed: %s args=%s result=%d", filterName.c_str(), filterArgs.c_str(), createResult);
+                return false;
+            }
+            previous = next;
+        }
+        if (createFilter(&sink, getFilter("abuffersink"), "sink", nullptr, nullptr, graph) < 0 ||
+            link(previous, 0, sink, 0) < 0 || configureGraph(graph, nullptr) < 0) return false;
+        sampleRate = rate;
+        channels = count;
+        return true;
+    }
+    ~FilterGraph() {
+        if (graph && graphFree) graphFree(&graph);
+        if (filterLib) dlclose(filterLib);
+        if (utilLib) dlclose(utilLib);
+    }
+    jfloatArray run(JNIEnv* env, jfloatArray input) {
+        if (!input || !graph) return nullptr;
+        const jsize length = env->GetArrayLength(input);
+        if (length <= 0 || length % channels != 0) return nullptr;
+        AVFrame* in = frameAlloc();
+        AVFrame* out = frameAlloc();
+        if (!in || !out) { if (in) frameFree(&in); if (out) frameFree(&out); return nullptr; }
+        in->format = AV_SAMPLE_FMT_FLT;
+        in->sample_rate = sampleRate;
+        in->nb_samples = length / channels;
+        const int expectedFrames = in->nb_samples;
+        layoutDefault(&in->ch_layout, channels);
+        jfloatArray result = nullptr;
+        if (frameGetBuffer(in, 0) >= 0) {
+            env->GetFloatArrayRegion(input, 0, length, reinterpret_cast<jfloat*>(in->data[0]));
+            const int addResult = addFrame(source, in);
+            const int getResult = addResult >= 0 ? getFrame(sink, out) : -1;
+            if (!env->ExceptionCheck() && addResult >= 0 && getResult >= 0 &&
+                out->format == AV_SAMPLE_FMT_FLT && out->sample_rate == sampleRate &&
+                out->ch_layout.nb_channels == channels && out->nb_samples == expectedFrames && out->data[0]) {
+                result = env->NewFloatArray(length);
+                if (result) env->SetFloatArrayRegion(result, 0, length, reinterpret_cast<jfloat*>(out->data[0]));
+            } else {
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d fmt=%d rate=%d ch=%d frames=%d expected=%d data=%p", addResult, getResult, out->format, out->sample_rate, out->ch_layout.nb_channels, out->nb_samples, expectedFrames, out->data[0]);
+            }
+        }
+        frameFree(&in);
+        frameFree(&out);
+        return result;
+    }
+};
 }  // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -172,4 +304,30 @@ extern "C" JNIEXPORT jfloatArray JNICALL
 Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcess(
     JNIEnv* env, jclass, jfloatArray input, jint channels, jfloat preamp_db, jboolean limiter_enabled) {
     return process(env, input, channels, preamp_db, limiter_enabled);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeCreateFilterGraph(
+    JNIEnv* env, jclass, jint sample_rate, jint channels, jstring filter_spec) {
+    if (filter_spec == nullptr) return 0;
+    const char* chars = env->GetStringUTFChars(filter_spec, nullptr);
+    if (chars == nullptr) return 0;
+    const std::string spec(chars);
+    env->ReleaseStringUTFChars(filter_spec, chars);
+    auto graph = std::make_unique<FilterGraph>();
+    if (!graph->open(sample_rate, channels, spec)) return 0;
+    return reinterpret_cast<jlong>(graph.release());
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcessFilterGraph(
+    JNIEnv* env, jclass, jlong handle, jfloatArray input) {
+    if (!handle) return nullptr;
+    return reinterpret_cast<FilterGraph*>(handle)->run(env, input);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeReleaseFilterGraph(
+    JNIEnv*, jclass, jlong handle) {
+    delete reinterpret_cast<FilterGraph*>(handle);
 }

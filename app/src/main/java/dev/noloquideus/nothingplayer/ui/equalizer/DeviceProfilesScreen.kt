@@ -21,6 +21,9 @@ import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import kotlin.math.pow
 
 private enum class AcousticLabTab { DEVICES, DISCOVER, PRESETS, GENERATOR, TARGET_CURVES, MEASUREMENTS, COMPARE, CONVOLUTION }
@@ -29,6 +32,7 @@ private enum class AcousticLabTab { DEVICES, DISCOVER, PRESETS, GENERATOR, TARGE
 fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () -> Unit) {
     val context = LocalContext.current
     val profiles by repository.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
+    val measurements by repository.measurements.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedProfileId.collectAsStateWithLifecycle(initialValue = null)
     val output by repository.currentOutput.collectAsStateWithLifecycle(initialValue = null)
     val active by repository.activeProfile.collectAsStateWithLifecycle(initialValue = null)
@@ -36,34 +40,95 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     var tab by remember { mutableStateOf(AcousticLabTab.DEVICES) }; var detailId by remember { mutableStateOf<String?>(null) }; var createOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }; var results by remember { mutableStateOf<List<RemoteDeviceProfile>>(emptyList()) }; var loading by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<String?>(null) }; var importing by remember { mutableStateOf<String?>(null) }; var saveTarget by remember { mutableStateOf<RemoteDeviceProfile?>(null) }; var saveName by remember { mutableStateOf("") }
     var generatorOptions by remember { mutableStateOf(AutoEqRustNative.Options()) }
+    LaunchedEffect(repository) { generatorOptions = repository.generatorOptions.first() }
+    var pendingMeasurement by remember { mutableStateOf<DeviceProfileImporter.MeasurementData?>(null) }
+    var pendingOptions by remember { mutableStateOf(AutoEqRustNative.Options()) }
+    var generatorBusy by remember { mutableStateOf(false) }
+    var generatorError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(query) { if (query.trim().length < 2) { results = emptyList(); return@LaunchedEffect }; loading = true; runCatching { catalog.search(query) }.onSuccess { results = it }.onFailure { error = it.message }; loading = false }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch { val raw = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull(); if (!raw.isNullOrBlank()) repository.importProfile(uri.lastPathSegment?.substringAfterLast('/') ?: "Imported profile", raw) } }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch {
+        runCatching {
+            val raw = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }
+                ?: error("Could not read the selected preset")
+            repository.importProfile(uri.lastPathSegment?.substringAfterLast('/') ?: "Imported profile", raw)
+        }.onFailure { error = it.message ?: "Preset import failed" }
+    } }
     val generatorLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val raw = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
-            if (!raw.isNullOrBlank()) {
-                repository.importMeasurement(uri.lastPathSegment?.substringAfterLast('/') ?: "Generated profile", raw, autoEqOptions = generatorOptions)
-                tab = AcousticLabTab.PRESETS
-            }
+            generatorBusy = true
+            generatorError = null
+            val options = generatorOptions
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read the selected measurement")
+                    DeviceProfileImporter.parseMeasurementData(uri.lastPathSegment?.substringAfterLast('/') ?: "Generated profile", raw, options)
+                }
+            }.onSuccess { pendingMeasurement = it; pendingOptions = options }
+                .onFailure { generatorError = it.message ?: "AutoEQ could not generate a safe correction" }
+            generatorBusy = false
         }
     }
     val detail = profiles.firstOrNull { it.id == detailId }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(if (detail == null) "ACOUSTIC LAB" else "DEVICE PROFILE", "STUDIO · OUTPUT PROFILES", onBack = { if (detail != null) detailId = null else onBack() }) {
+        ScreenChrome(if (detail == null) "ACOUSTIC LAB" else "DEVICE PROFILE", "STUDIO · OUTPUT PROFILES", onBack = {
+            when {
+                detail != null -> detailId = null
+                tab != AcousticLabTab.DEVICES -> tab = AcousticLabTab.DEVICES
+                else -> onBack()
+            }
+        }) {
             if (detail != null) DeviceProfileDetail(detail, active?.id == detail.id, { scope.launch { repository.selectProfile(detail.id) } }, { scope.launch { repository.setAutoApply(detail.id, it) } }, { name, kind, strength -> scope.launch { repository.updateProfile(detail.id, name, kind, strength) } }, { scope.launch { repository.deleteProfile(detail.id); detailId = null } })
-            else { DetectedOutput(output?.name ?: "Phone speaker", output?.kind ?: "speaker", active?.name ?: "Phone speaker"); AcousticLabTiles(tab, { tab = it }); when (tab) {
+            else { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                error?.let { message -> Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
+                        TextButton(onClick = { error = null }) { Text("CLOSE") }
+                    }
+                } }
+                if (tab == AcousticLabTab.DEVICES) {
+                    DetectedOutput(output?.name ?: "Phone speaker", output?.kind ?: "speaker", active?.name ?: "Phone speaker")
+                    AcousticLabTiles(tab, { tab = it })
+                } else {
+                    Text(tab.name.replace('_', ' '), style = MaterialTheme.typography.titleMedium, color = NothingRed)
+                }
+                when (tab) {
                 AcousticLabTab.DEVICES -> DeviceList(profiles, selectedId, { createOpen = true }, { launcher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }, { detailId = it.id }, { scope.launch { repository.selectProfile(it.id) } }, { scope.launch { repository.deleteProfile(it) } })
                 AcousticLabTab.PRESETS -> PresetLibrary(profiles, { detailId = it.id })
                 AcousticLabTab.DISCOVER -> Discover(query, { query = it }, results, loading, error, importing, onSave = { result -> saveTarget = result; saveName = result.name })
-                AcousticLabTab.GENERATOR -> AutoEqGenerator(generatorOptions, { generatorOptions = it }, { generatorLauncher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) })
-                AcousticLabTab.TARGET_CURVES -> TargetCurves()
-                AcousticLabTab.MEASUREMENTS -> MeasurementLibrary(profiles)
+                AcousticLabTab.GENERATOR -> {
+                    AutoEqGenerator(generatorOptions, { options -> generatorOptions = options; scope.launch { repository.saveGeneratorOptions(options) } }, { generatorLauncher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) })
+                    if (generatorBusy) CircularProgressIndicator()
+                    generatorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+                AcousticLabTab.TARGET_CURVES -> TargetCurves(generatorOptions, { options -> generatorOptions = options; scope.launch { repository.saveGeneratorOptions(options) } })
+                AcousticLabTab.MEASUREMENTS -> MeasurementLibrary(profiles, measurements)
                 AcousticLabTab.COMPARE -> ProfileCompare(profiles)
                 AcousticLabTab.CONVOLUTION -> ConvolutionInfo()
+                }
             } }
         }
     }
     if (createOpen) CreateVirtualDeviceDialog({ createOpen = false }, { name, kind -> scope.launch { val p = repository.createVirtualProfile(name, kind); createOpen = false; detailId = p.id } })
+    pendingMeasurement?.let { measurement ->
+        AlertDialog(
+            onDismissRequest = { pendingMeasurement = null },
+            title = { Text("AUTOEQ PREVIEW") },
+            text = { Column {
+                Text(measurement.name)
+                Text("${measurement.profile.settings.gains.size} filters · Preamp ${"%.1f".format(measurement.profile.settings.preampDb)} dB")
+                Text("${measurement.pairs.size} measurement points · ${pendingOptions.sampleRate / 1000} kHz")
+                ProfileCurve(measurement.profile.settings)
+                Text("Save this correction to the preset library?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } },
+            confirmButton = { Button(onClick = { scope.launch {
+                runCatching { repository.saveGeneratedMeasurement(measurement, autoEqOptions = pendingOptions) }
+                    .onSuccess { pendingMeasurement = null; tab = AcousticLabTab.PRESETS }
+                    .onFailure { generatorError = it.message; pendingMeasurement = null }
+            } }) { Text("SAVE PRESET") } },
+            dismissButton = { TextButton(onClick = { pendingMeasurement = null }) { Text("CANCEL") } },
+        )
+    }
     saveTarget?.let { result ->
         AlertDialog(onDismissRequest = { saveTarget = null }, title = { Text("SAVE DEVICE") }, text = { OutlinedTextField(saveName, { saveName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Device name") }) }, confirmButton = { Button(enabled = saveName.isNotBlank(), onClick = { scope.launch { importing = result.url; runCatching { repository.importProfile(saveName.trim(), catalog.download(result), result.kind) }.onFailure { error = it.message }; importing = null; saveTarget = null } }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = { saveTarget = null }) { Text("CANCEL") } })
     }
@@ -84,7 +149,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                                 AcousticLabTab.DISCOVER -> "AutoEQ, OPRA, Spinorama"
                                 AcousticLabTab.PRESETS -> "Correction library"
                                 AcousticLabTab.GENERATOR -> "Create EQ from measurement"
-                                AcousticLabTab.TARGET_CURVES -> "Edit desired frequency response"
+                                AcousticLabTab.TARGET_CURVES -> "Choose optimizer target"
                                 AcousticLabTab.MEASUREMENTS -> "Original measurements"
                                 AcousticLabTab.COMPARE -> "A/B profile comparison"
                                 AcousticLabTab.CONVOLUTION -> "Impulse responses"
@@ -98,21 +163,33 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     }
 }
 
-@Composable private fun TargetCurves() {
-    var selected by remember { mutableStateOf("Harman Over-Ear") }
+@Composable private fun TargetCurves(options: AutoEqRustNative.Options, onOptions: (AutoEqRustNative.Options) -> Unit) {
+    val targets = listOf(
+        "Headphone flat" to AutoEqRustNative.Target.HEADPHONES,
+        "Speaker flat" to AutoEqRustNative.Target.SPEAKER,
+        "Asymmetric speaker" to AutoEqRustNative.Target.ROOM,
+    )
     CardColumn {
         Text("TARGET CURVES", style = MaterialTheme.typography.headlineSmall)
-        Text("Select the reference used by the generator", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        listOf("Harman Over-Ear", "Harman In-Ear", "Flat Studio", "Predicted In-Room", "House Curve", "Custom Target").forEach { target ->
-            FilterChip(selected == target, { selected = target }, label = { Text(target) }, modifier = Modifier.fillMaxWidth())
+        Text("Select the actual AutoEQ loss profile used by the generator", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        targets.forEach { (target, nativeTarget) ->
+            FilterChip(options.target == nativeTarget, { onOptions(options.copy(target = nativeTarget)) }, label = { Text(target) }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
-@Composable private fun MeasurementLibrary(profiles: List<AudioDeviceProfile>) {
+@Composable private fun MeasurementLibrary(profiles: List<AudioDeviceProfile>, measurements: List<AcousticMeasurement>) {
     CardColumn {
         Text("MEASUREMENTS", style = MaterialTheme.typography.headlineSmall)
-        Text("Source responses stored with imported profiles", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text("Original responses are stored separately and can be used to regenerate a profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (measurements.isEmpty()) Text("No imported measurements yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        measurements.forEach { measurement ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) { Text(measurement.name); Text("${measurement.sourceFormat} · ${measurement.frequenciesHz.size} points", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("STORED", color = Color(0xFF61D69B), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        HorizontalDivider()
         profiles.filter { it.source != DeviceProfileSource.BUILTIN }.forEach { profile ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) { Text(profile.name); Text(profile.source.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -138,8 +215,46 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
         }
         val a = profiles.firstOrNull { it.id == first }
         val b = profiles.firstOrNull { it.id == second }
-        if (a != null) ProfileCurve(a.settings)
-        if (b != null) ProfileCurve(b.settings)
+        if (a != null || b != null) ProfileComparisonChart(a?.settings, b?.settings)
+    }
+}
+
+@Composable private fun ProfileComparisonChart(a: EqualizerSettings?, b: EqualizerSettings?) {
+    var mode by remember { mutableStateOf("A+B") }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("A", "A+B", "B", "Difference").forEach { value ->
+            FilterChip(mode == value, { mode = value }, label = { Text(value) })
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(180.dp).padding(vertical = 8.dp)) {
+        drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
+        fun path(settings: EqualizerSettings?, difference: EqualizerSettings? = null): Path = Path().also { p ->
+            repeat(96) { index ->
+                val x = size.width * index / 95f
+                val hz = (20.0 * 1000.0.pow(index / 95.0)).toFloat()
+                val value = (settings?.let { FrequencyResponseCalculator.responseDb(it, hz) } ?: 0f) -
+                    (difference?.let { FrequencyResponseCalculator.responseDb(it, hz) } ?: 0f)
+                val y = size.height / 2f - (value / 24f).coerceIn(-1f, 1f) * size.height * .45f
+                if (index == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+        }
+        when (mode) {
+            "A" -> a?.let { drawPath(path(it), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
+            "B" -> b?.let { drawPath(path(it), Color.LightGray, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
+            "Difference" -> if (a != null && b != null) drawPath(path(a, b), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
+            else -> {
+                a?.let { drawPath(path(it), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
+                b?.let { drawPath(path(it), Color.LightGray, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Preamp", style = MaterialTheme.typography.bodySmall)
+        Text("A ${a?.preampDb?.let { "%.1f dB".format(it) } ?: "—"}   B ${b?.preampDb?.let { "%.1f dB".format(it) } ?: "—"}", style = MaterialTheme.typography.bodySmall)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Filters", style = MaterialTheme.typography.bodySmall)
+        Text("A ${a?.gains?.size ?: 0}   B ${b?.gains?.size ?: 0}", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -161,13 +276,18 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
         Text("AutoEQ Rust · safe preamp is calculated from the fitted response", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AutoEqRustNative.Target.entries.forEach { target ->
-                FilterChip(options.target == target, { onOptions(options.copy(target = target)) }, label = { Text(target.name) })
+                val label = when (target) {
+                    AutoEqRustNative.Target.HEADPHONES -> "Headphones"
+                    AutoEqRustNative.Target.SPEAKER -> "Speaker"
+                    AutoEqRustNative.Target.ROOM -> "Asymmetric"
+                }
+                FilterChip(options.target == target, { onOptions(options.copy(target = target)) }, label = { Text(label) })
             }
         }
         Text("Filter count: ${options.filterCount}")
         Slider(options.filterCount.toFloat(), { onOptions(options.copy(filterCount = it.toInt().coerceIn(1, 16))) }, valueRange = 1f..16f, steps = 14)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Maximum boost"); Text("+${options.maxBoostDb.toInt()} dB", color = NothingRed) }
-        Slider(options.maxBoostDb, { onOptions(options.copy(maxBoostDb = it)) }, valueRange = 1f..24f)
+        Slider(options.maxBoostDb.coerceIn(1f, 12f), { onOptions(options.copy(maxBoostDb = it)) }, valueRange = 1f..12f)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Sample rate"); Text("${options.sampleRate / 1000} kHz") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(44_100, 48_000, 96_000).forEach { rate -> FilterChip(options.sampleRate == rate, { onOptions(options.copy(sampleRate = rate)) }, label = { Text("${rate / 1000}k") }) }

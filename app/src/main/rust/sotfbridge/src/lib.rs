@@ -220,7 +220,7 @@ pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_AutoEqRustNa
         return std::ptr::null_mut();
     }
     let filter_count = (filter_count as usize).clamp(1, 16);
-    let max_boost_db = (max_boost_db as f64).clamp(1.0, 24.0);
+    let max_boost_db = (max_boost_db as f64).clamp(1.0, 12.0);
     let sample_rate = (sample_rate as f64).clamp(8_000.0, 192_000.0);
     let loss = match target {
         0 => autoeq_optim::LossType::HeadphoneFlat,

@@ -24,8 +24,9 @@ class AndroidAudioFxController {
     @Synchronized
     fun attach(audioSessionId: Int, settings: EqualizerSettings) {
         if (audioSessionId <= 0) {
+            release()
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "No audio session")
-            release(); return
+            return
         }
         if (sessionId != audioSessionId || equalizer == null) {
             release()
@@ -70,8 +71,8 @@ class AndroidAudioFxController {
             // Some OEMs expose the class but reject control of the session.
             // Keep playback alive and leave the effect disabled in that case.
             runCatching { effect.enabled = false }
-            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, failed.message ?: "System Equalizer rejected the session")
             release()
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, failed.message ?: "System Equalizer rejected the session")
         }
     }
 
@@ -80,6 +81,7 @@ class AndroidAudioFxController {
         equalizer?.release()
         equalizer = null
         sessionId = 0
+        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer released")
     }
 
     companion object {

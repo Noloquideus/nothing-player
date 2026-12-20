@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.equalizer
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.noloquideus.nothingplayer.equalizer.ffmpeg.FfmpegNative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -9,6 +10,43 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RustAudioIntegrationTest {
+    @Test fun ffmpegLibavfilterProcessesMonoAndStereoPcm() {
+        for (channels in 1..2) {
+            val handle = FfmpegNative.createFilterGraph(48_000, channels, "volume(volume=6dB:precision=float)")
+            assertTrue("libavfilter graph unavailable for $channels channels", handle != 0L)
+            try {
+                repeat(3) {
+                    val input = FloatArray(1024 * channels) { i -> if (i % channels == 0) .1f else -.1f }
+                    val output = FfmpegNative.processFilterGraph(handle, input)
+                    assertNotNull(output)
+                    assertEquals(input.size, output!!.size)
+                    assertEquals(.1995f, output[0], .005f)
+                    if (channels == 2) assertEquals(-.1995f, output[1], .005f)
+                }
+            } finally { FfmpegNative.releaseFilterGraph(handle) }
+        }
+    }
+
+    @Test fun ffmpegLibavfilterOwnsEqAndDynamicsChain() {
+        val spec = listOf(
+            "volume(volume=3dB:precision=float)",
+            "equalizer(f=1000:width_type=q:width=1:g=3)",
+            "bass(g=2:f=120:p=1)",
+            "treble(g=2.5:f=4000:p=1)",
+            "acompressor(threshold=0.125:ratio=2:attack=5:release=80:makeup=1)",
+            "alimiter(limit=0.891:attack=5:release=50:latency=0)",
+            "aformat(sample_fmts=flt)",
+        ).joinToString(";")
+        val handle = FfmpegNative.createFilterGraph(48_000, 2, spec)
+        assertTrue("full libavfilter DSP graph unavailable", handle != 0L)
+        try {
+            val input = FloatArray(4096) { if (it % 2 == 0) .1f else -.1f }
+            val output = FfmpegNative.processFilterGraph(handle, input)
+            assertNotNull(output)
+            assertEquals(input.size, output!!.size)
+            assertTrue(output.all { it.isFinite() && kotlin.math.abs(it) <= 1f })
+        } finally { FfmpegNative.releaseFilterGraph(handle) }
+    }
     @Test fun upstreamSotfGainProcessesPcm() {
         val handle = SotfRustNative.create(48_000, 2)
         assertTrue("SotF Rust library did not load", handle != 0L)
