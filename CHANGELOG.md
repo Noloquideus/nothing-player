@@ -4,6 +4,11 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep a pending DSP engine switch alive across seek and re-prepare it when the active instance no longer matches the selected configuration.
+- Apply live EQ gain, preamp and coefficient updates on the current engine, and debounce heavy FIR or engine rebuilds so slider motion does not recreate DSP on every change.
+
 ### Changed
 
 - Build the pinned upstream SotF Rust plugins and AutoEQ optimizer into the arm64 APK.

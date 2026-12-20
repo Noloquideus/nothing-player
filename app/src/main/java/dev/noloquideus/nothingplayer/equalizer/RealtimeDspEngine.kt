@@ -6,6 +6,9 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -296,10 +299,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val settings: EqualizerSettings,
     )
     private data class Prepared(val engine: RealtimeDspEngine?, val request: DspRequest)
-    private fun newExecutor() = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+    private fun newExecutor() = Executors.newSingleThreadExecutor { task ->
         Thread(task, "nothing-dsp-prepare").apply { isDaemon = true }
     }
+    private fun newDebouncer() = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "nothing-dsp-debounce").apply { isDaemon = true }
+    }
     private var prepareExecutor = newExecutor()
+    private var debounceExecutor = newDebouncer()
     @Volatile private var preparation: java.util.concurrent.Future<*>? = null
     @Volatile private var prepared: Prepared? = null
     @Volatile private var active: Prepared? = null
@@ -307,6 +314,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Volatile private var closed = false
     @Volatile private var formatConfigured = false
     private var hasProcessedAudio = false
+    private var heavyFuture: ScheduledFuture<*>? = null
+
 
     private fun invalidatePreparation() {
         generation++
@@ -314,6 +323,68 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         preparation = null
         prepared?.let { stale -> prepareExecutor.execute { stale.engine?.close() } }
         prepared = null
+    }
+
+
+    private fun cancelHeavySchedule() {
+        heavyFuture?.cancel(false)
+        heavyFuture = null
+    }
+
+
+    private fun matchesDesired(candidate: Prepared?): Boolean {
+        val request = candidate?.request ?: return false
+        return request.engine == settings.engine &&
+            request.sampleRate == sampleRate &&
+            request.channels == channels &&
+            request.settings == settings
+    }
+
+
+    private fun needsHeavyPreparation(previous: EqualizerSettings, next: EqualizerSettings): Boolean {
+        if (previous.engine != next.engine) return true
+        if (next.engine != AudioEngineType.FIR_CONVOLUTION_ENGINE) return false
+        return previous.gains != next.gains ||
+            previous.frequenciesHz != next.frequenciesHz ||
+            previous.q != next.q ||
+            previous.filterTypes != next.filterTypes ||
+            previous.bandEnabled != next.bandEnabled
+    }
+
+
+    private fun applyLiveSettings(next: EqualizerSettings) {
+        active?.engine?.setSettings(next)
+        active = active?.let { current -> current.copy(request = current.request.copy(settings = next)) }
+        prepared?.let { current ->
+            if (current.request.engine == next.engine) {
+                current.engine?.setSettings(next)
+                prepared = current.copy(request = current.request.copy(settings = next))
+            }
+        }
+    }
+
+
+    private fun scheduleHeavyPreparation() {
+        if (closed || !formatConfigured) return
+        heavyFuture?.cancel(false)
+        heavyFuture = debounceExecutor.schedule({
+            synchronized(this) {
+                if (closed || !formatConfigured) return@synchronized
+                heavyFuture = null
+                if (matchesDesired(active) && prepared == null) return@synchronized
+                if (matchesDesired(prepared)) return@synchronized
+                invalidatePreparation()
+                schedulePreparation(settings)
+            }
+        }, 40L, TimeUnit.MILLISECONDS)
+    }
+
+
+    private fun restoreDesiredEngine() {
+        if (closed || !formatConfigured) return
+        if (matchesDesired(active) || matchesDesired(prepared)) return
+        if (preparation?.isDone == false || heavyFuture?.isDone == false) return
+        scheduleHeavyPreparation()
     }
 
     private fun newEngine(type: AudioEngineType): RealtimeDspEngine? = when (type) {
@@ -326,9 +397,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     @Synchronized override fun configure(sampleRate: Int, channels: Int) {
         if (prepareExecutor.isShutdown) prepareExecutor = newExecutor()
+        if (debounceExecutor.isShutdown) debounceExecutor = newDebouncer()
         closed = false
         val formatChanged = formatConfigured && (this.sampleRate != sampleRate || this.channels != channels)
         if (formatChanged) {
+            cancelHeavySchedule()
             invalidatePreparation()
             active?.engine?.close()
             active = null
@@ -350,26 +423,31 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 initial?.close()
                 DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
             }
-        } else {
-            schedulePreparation(settings)
+        } else if (!matchesDesired(active)) {
+            scheduleHeavyPreparation()
         }
     }
 
     @Synchronized override fun setSettings(settings: EqualizerSettings) {
         val validationError = settings.runtimeValidationError(sampleRate)
         if (validationError != null) {
+            cancelHeavySchedule()
             invalidatePreparation()
             DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, validationError)
             this.settings = settings.copy(enabled = false)
+            applyLiveSettings(this.settings)
             return
         }
+        val previous = this.settings
         this.settings = settings
         if (!formatConfigured || closed) return
-        invalidatePreparation()
+        if (previous == settings && (matchesDesired(active) || matchesDesired(prepared) || preparation?.isDone == false || heavyFuture?.isDone == false)) return
         if (!hasProcessedAudio && active?.request?.engine != settings.engine) {
             // The selected engine is normally changed before playback starts.
             // Finish that initial hand-off synchronously, before any PCM can
             // enter the old default engine; runtime switches remain staged.
+            cancelHeavySchedule()
+            invalidatePreparation()
             val replacement = newEngine(settings.engine)
             runCatching {
                 replacement?.configure(sampleRate, channels)
@@ -383,7 +461,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             }
             return
         }
-        schedulePreparation(settings)
+        if (needsHeavyPreparation(previous, settings) || active?.request?.engine != settings.engine) {
+            scheduleHeavyPreparation()
+            return
+        }
+        applyLiveSettings(settings)
     }
 
     @Synchronized private fun schedulePreparation(settings: EqualizerSettings) {
@@ -394,21 +476,26 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val count = channels
         preparation = prepareExecutor.submit {
             if (closed || revision != generation) return@submit
-            val engine = newEngine(settings.engine)
+            val latest = synchronized(this) { this.settings }
+            val engine = newEngine(latest.engine)
             val result = runCatching {
                 engine?.configure(rate, count)
-                engine?.setSettings(settings)
-                Prepared(engine, DspRequest(revision, settings.engine, rate, count, settings))
+                engine?.setSettings(latest)
+                Prepared(engine, DspRequest(revision, latest.engine, rate, count, latest))
             }.getOrElse {
                 engine?.close()
-                DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine preparation failed")
+                DspRuntimeStatusRegistry.update(latest.engine, DspRuntimeState.ERROR, it.message ?: "Engine preparation failed")
                 return@submit
             }
             synchronized(this) {
                 if (closed || revision != generation || result.request.sampleRate != sampleRate || result.request.channels != channels || result.request.engine != this.settings.engine) result.engine?.close()
-                else {
+                else if (needsHeavyPreparation(result.request.settings, this.settings)) {
+                    result.engine?.close()
+                    scheduleHeavyPreparation()
+                } else {
+                    if (result.request.settings != this.settings) result.engine?.setSettings(this.settings)
                     prepared?.engine?.close()
-                    prepared = result
+                    prepared = result.copy(request = result.request.copy(settings = this.settings))
                 }
             }
         }
@@ -427,8 +514,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 it.request.revision == generation &&
                     it.request.sampleRate == sampleRate &&
                     it.request.channels == channels &&
-                    it.request.engine == settings.engine
-            }.also { prepared = null }
+                    it.request.engine == settings.engine &&
+                    it.request.settings == settings
+            }?.also { prepared = null }
         }
         if (next != null) {
             val previous = active
@@ -452,18 +540,21 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
     @Synchronized override fun reset() {
-        invalidatePreparation()
         active?.engine?.reset()
-        hasProcessedAudio = false
+        restoreDesiredEngine()
     }
+
+
     @Synchronized override fun close() {
         closed = true
+        cancelHeavySchedule()
         invalidatePreparation()
         active?.engine?.close()
         active = null
         formatConfigured = false
+        debounceExecutor.shutdownNow()
         prepareExecutor.shutdown()
-        runCatching { prepareExecutor.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        runCatching { prepareExecutor.awaitTermination(500, TimeUnit.MILLISECONDS) }
         if (!prepareExecutor.isTerminated) prepareExecutor.shutdownNow()
     }
 }
