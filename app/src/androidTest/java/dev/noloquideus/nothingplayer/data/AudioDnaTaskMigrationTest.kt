@@ -38,7 +38,7 @@ class AudioDnaTaskMigrationTest {
                 db.version = 18
             }
             val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19).build()
+                .addMigrations(*AppDatabase.ALL_MIGRATIONS).build()
             try {
                 val task = AudioDnaAnalysisTaskEntity("track", "hash", createdAt = 1, updatedAt = 1)
                 migrated.audioDnaAnalysisTaskDao().upsert(task)

@@ -19,9 +19,8 @@ internal object SotfRustNative {
         if (handle != 0L) nativeSetOptions(handle, limiter, width, loudness, compressor, thresholdDb, ratio, dynamicBass)
     }
 
-    @Synchronized fun setEq(handle: Long, bands: FloatArray, bassBoostDb: Float = 0f, clarity: Boolean = false) {
-        if (handle != 0L) nativeSetEq(handle, bands, bassBoostDb, clarity)
-    }
+    @Synchronized fun setEq(handle: Long, bands: FloatArray, bassBoostDb: Float = 0f, clarity: Boolean = false): Boolean =
+        handle != 0L && runCatching { nativeSetEq(handle, bands, bassBoostDb, clarity) }.getOrDefault(false)
 
     @Synchronized fun process(handle: Long, pcm: FloatArray): FloatArray? =
         if (handle != 0L) runCatching { nativeProcess(handle, pcm) }.getOrNull() else null
@@ -38,7 +37,7 @@ internal object SotfRustNative {
     private external fun nativeSetGain(handle: Long, gainDb: Float)
     private external fun nativeSetOptions(handle: Long, limiter: Boolean, width: Float,
         loudness: Boolean, compressor: Boolean, thresholdDb: Float, ratio: Float, dynamicBass: Boolean)
-    private external fun nativeSetEq(handle: Long, bands: FloatArray, bassBoostDb: Float, clarity: Boolean)
+    private external fun nativeSetEq(handle: Long, bands: FloatArray, bassBoostDb: Float, clarity: Boolean): Boolean
     private external fun nativeProcess(handle: Long, pcm: FloatArray): FloatArray?
     private external fun nativeRelease(handle: Long)
     private external fun nativeReset(handle: Long)

@@ -41,7 +41,7 @@ class LibraryMigrationTest {
                 db.version = 15
             }
             val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_15_16).build()
+                .addMigrations(*AppDatabase.ALL_MIGRATIONS).build()
             try {
                 val track = migrated.trackDao().getByUri(uri)!!
                 assertEquals("Saved", track.lyrics)

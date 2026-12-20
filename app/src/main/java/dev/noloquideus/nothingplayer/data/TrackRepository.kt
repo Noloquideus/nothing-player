@@ -309,17 +309,13 @@ class TrackRepository(
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
         val row = dao.getByUri(uri) ?: return@withContext
-        val variants = variantDao.getForTrack(uri)
         database.withTransaction {
             dao.deleteByUri(uri)
             database.audioDnaDao().delete(uri)
         }
-        bundles.delete(row.localFilePath)
-        variants.forEach { bundles.delete(it.localFilePath) }
-        protection.deleteManagedLocation(row.uri)
-        protection.deleteManagedLocation(row.localFilePath)
-        variants.forEach { protection.deleteManagedLocation(it.localFilePath) }
-        // User-selected content URIs remain untouched; managed bundle files are gone.
+        // Removing a library entry must not destroy the user's audio. Files
+        // become orphan candidates for Library Doctor and can be cleaned
+        // explicitly there; this operation only removes the database record.
         if (uri.startsWith("content:")) {
             runCatching {
                 context.contentResolver.releasePersistableUriPermission(

@@ -36,7 +36,7 @@ class AppContainer(context: Context, runtime: PlaybackRuntime) {
             appContext,
             runtime,
             deviceProfileProvider = { audioDeviceProfiles.activeProfile.value },
-            baseEqualizerProvider = { runtime.baseEqualizerSettings.value },
+            baseEqualizerProvider = { runtime.globalEqualizerSettings.value },
         )
     }
     val glyphSettings by lazy { GlyphSettingsRepository(appContext) }

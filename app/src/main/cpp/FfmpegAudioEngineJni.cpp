@@ -305,15 +305,20 @@ struct FilterGraph {
                 for (int i = 0; i < out->nb_samples * channels; ++i) outputFifo.push_back(samples[i]);
                 frameUnref(out);
             }
-            if (!env->ExceptionCheck() && addResult >= 0) {
-                std::vector<float> samples(static_cast<size_t>(length), 0.f);
-                const size_t available = std::min(samples.size(), outputFifo.size());
-                for (size_t i = 0; i < available; ++i) {
+            if (!env->ExceptionCheck() && addResult >= 0 && outputFifo.size() >= static_cast<size_t>(length)) {
+                std::vector<float> samples(static_cast<size_t>(length));
+                for (size_t i = 0; i < samples.size(); ++i) {
                     samples[i] = outputFifo.front();
                     outputFifo.pop_front();
                 }
                 result = env->NewFloatArray(length);
                 if (result) env->SetFloatArrayRegion(result, 0, length, samples.data());
+            } else if (!env->ExceptionCheck() && addResult >= 0) {
+                // Never synthesize silence when a filter has look-ahead or
+                // otherwise returns a partial frame. The Kotlin router treats
+                // null as a backend miss and keeps the original PCM block.
+                __android_log_print(ANDROID_LOG_WARN, kLogTag, "graph output is incomplete: have=%zu need=%d", outputFifo.size(), length);
+                outputFifo.clear();
             } else {
                 __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d frames=%d expected=%d", addResult, getResult, out->nb_samples, expectedFrames);
             }

@@ -103,16 +103,16 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNative_nativeSetEq(
     env: JNIEnv, _class: JClass, handle: jlong, bands: JFloatArray, bass_db: jfloat, clarity: jboolean,
-) {
-    if handle == 0 { return; }
+) -> jboolean {
+    if handle == 0 { return 0; }
     let engine = unsafe { &mut *(handle as *mut Engine) };
-    let Ok(count) = env.get_array_length(&bands) else { return; };
+    let Ok(count) = env.get_array_length(&bands) else { return 0; };
     // Five values describe one band. Keep the native limit aligned with the
     // Android settings model (up to 64 filters), rather than silently
     // rejecting a valid 21+ band device correction plus global EQ chain.
-    if count < 0 || count % 5 != 0 || count > 320 { return; }
+    if count < 0 || count % 5 != 0 || count > 320 { return 0; }
     let mut values = vec![0f32; count as usize];
-    if env.get_float_array_region(&bands, 0, &mut values).is_err() { return; }
+    if env.get_float_array_region(&bands, 0, &mut values).is_err() { return 0; }
     let mut filters = Vec::new();
     for band in values.chunks_exact(5) {
         if band[4] < 0.5 { continue; }
@@ -124,7 +124,7 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
             5 => BiquadFilterType::Notch,
             _ => BiquadFilterType::Peak,
         };
-        if band.iter().any(|v| !v.is_finite()) { return; }
+        if band.iter().any(|v| !v.is_finite()) { return 0; }
         filters.push(Biquad::new(kind, band[0].clamp(20.0, engine.rate as f32 * 0.45) as f64,
             engine.rate, band[2].clamp(0.1, 10.0) as f64, band[1].clamp(-12.0, 12.0) as f64));
     }
@@ -135,7 +135,7 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
     if clarity != 0 {
         filters.push(Biquad::new(BiquadFilterType::Highshelf, 4_000.0, engine.rate, 0.707, 2.5));
     }
-    let _ = engine.eq.set_filters(filters);
+    if engine.eq.set_filters(filters).is_ok() { 1 } else { 0 }
 }
 
 #[unsafe(no_mangle)]

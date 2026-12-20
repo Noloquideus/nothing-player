@@ -179,9 +179,9 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 
 @Composable private fun TargetCurves(options: AutoEqRustNative.Options, onOptions: (AutoEqRustNative.Options) -> Unit) {
     val targets = listOf(
-        "Harman over-ear" to AutoEqRustNative.Target.HEADPHONES,
-        "Flat speaker" to AutoEqRustNative.Target.SPEAKER,
-        "Asymmetric in-room" to AutoEqRustNative.Target.ROOM,
+        "Headphone target" to AutoEqRustNative.Target.HEADPHONES,
+        "Speaker target" to AutoEqRustNative.Target.SPEAKER,
+        "Room target" to AutoEqRustNative.Target.ROOM,
     )
     CardColumn {
         Text("TARGET CURVES", style = MaterialTheme.typography.headlineSmall)
@@ -208,7 +208,10 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(editName, { editName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Measurement name") })
                 Text("${measurement.sourceFormat} · ${measurement.frequenciesHz.size} points", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ProfileCurve(EqualizerSettings(gains = measurement.responseDb.map { (it / 12f).coerceIn(-1f, 1f) }, frequenciesHz = measurement.frequenciesHz, q = List(measurement.frequenciesHz.size) { 1f }, filterTypes = List(measurement.frequenciesHz.size) { ParametricFilterType.BELL }, bandEnabled = List(measurement.frequenciesHz.size) { true }))
+                MeasurementCurve(measurement.frequenciesHz.zip(measurement.responseDb))
+                measurement.generatedProfileId?.let { id ->
+                    profiles.firstOrNull { it.id == id }?.let { Text("Generated correction: ${it.settings.gains.size} filters", style = MaterialTheme.typography.bodySmall) }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { onRename(measurement.id, editName) }, modifier = Modifier.weight(1f)) { Text("RENAME") }
                     OutlinedButton(onClick = { onRegenerate(measurement.id) }, modifier = Modifier.weight(1f)) { Text("REGENERATE") }
@@ -223,6 +226,32 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                 Text("${profile.settings.gains.size} filters", color = NothingRed)
             }
         }
+    }
+}
+
+@Composable private fun MeasurementCurve(points: List<Pair<Float, Float>>) {
+    val valid = points.filter { it.first.isFinite() && it.second.isFinite() && it.first in 20f..20_000f }.distinctBy { it.first }.sortedBy { it.first }
+    if (valid.size < 2) { Text("Measurement has no valid frequency response", color = MaterialTheme.colorScheme.error); return }
+    val minDb = valid.minOf { it.second }.let { kotlin.math.floor(it - 2f) }
+    val maxDb = valid.maxOf { it.second }.let { kotlin.math.ceil(it + 2f) }.coerceAtLeast(minDb + 1f)
+    Canvas(Modifier.fillMaxWidth().height(130.dp).padding(vertical = 8.dp)) {
+        fun x(hz: Float) = ((kotlin.math.ln(hz.toDouble()) - kotlin.math.ln(20.0)) / (kotlin.math.ln(20_000.0) - kotlin.math.ln(20.0)) * size.width).toFloat()
+        fun y(db: Float) = size.height - ((db - minDb) / (maxDb - minDb)).coerceIn(0f, 1f) * size.height
+        for (i in 0..4) {
+            val yy = size.height * i / 4f
+            drawLine(Color.DarkGray.copy(alpha = .45f), androidx.compose.ui.geometry.Offset(0f, yy), androidx.compose.ui.geometry.Offset(size.width, yy), 1f)
+        }
+        val path = Path()
+        valid.forEachIndexed { index, pair ->
+            val point = androidx.compose.ui.geometry.Offset(x(pair.first), y(pair.second))
+            if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+        }
+        drawPath(path, NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("20 Hz", style = MaterialTheme.typography.labelSmall)
+        Text("Measured SPL: ${"%.1f".format(minDb + 2f)} … ${"%.1f".format(maxDb - 2f)} dB", style = MaterialTheme.typography.labelSmall)
+        Text("20 kHz", style = MaterialTheme.typography.labelSmall)
     }
 }
 

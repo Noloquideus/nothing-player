@@ -20,6 +20,10 @@ class PlaybackRuntime {
     private val _baseEqualizerSettings = MutableStateFlow(EqualizerSettings())
     val baseEqualizerSettings = _baseEqualizerSettings.asStateFlow()
 
+    /** Raw global settings. Track overrides never replace this snapshot. */
+    private val _globalEqualizerSettings = MutableStateFlow(EqualizerSettings())
+    val globalEqualizerSettings = _globalEqualizerSettings.asStateFlow()
+
     private val _pauseAtEnd = MutableStateFlow(false)
     val pauseAtEnd = _pauseAtEnd.asStateFlow()
 
@@ -31,6 +35,7 @@ class PlaybackRuntime {
     fun setPlaying(playing: Boolean) { _isPlaying.value = playing }
     fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings }
     fun setBaseEqualizer(settings: EqualizerSettings) { _baseEqualizerSettings.value = settings }
+    fun setGlobalEqualizer(settings: EqualizerSettings) { _globalEqualizerSettings.value = settings }
     fun setPauseAtEnd(value: Boolean) { _pauseAtEnd.value = value }
 
     /**

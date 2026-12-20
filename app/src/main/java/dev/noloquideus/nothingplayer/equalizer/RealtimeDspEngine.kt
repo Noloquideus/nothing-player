@@ -333,6 +333,16 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
     @Synchronized override fun setSettings(settings: EqualizerSettings) {
+        val validationError = settings.runtimeValidationError(sampleRate)
+        if (validationError != null) {
+            DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, validationError)
+            this.settings = settings.copy(enabled = false)
+            active?.let { current ->
+                current.engine?.setSettings(this.settings)
+                active = current.copy(settings = this.settings)
+            }
+            return
+        }
         this.settings = settings
         if (!formatConfigured || closed) return
         if (!hasProcessedAudio && active?.settings?.engine != settings.engine) {
@@ -399,12 +409,10 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Synchronized override fun process(input: FloatArray): FloatArray {
         // Only a reference swap happens at the PCM boundary. Engine creation,
         // FIR design and native configuration run on the preparation thread.
-        // Do not wait for an engine switch. Only the very first block gets a
-        // short bounded warm-up window, so startup cannot stall for seconds;
-        // later switches keep the old instance during preparation.
-        if (!hasProcessedAudio && prepared?.generation != generation) {
-            runCatching { preparation?.get(100, java.util.concurrent.TimeUnit.MILLISECONDS) }
-        }
+        // Never wait for the preparation worker from the PCM callback. The
+        // initial instance is created during configure/setSettings before
+        // playback starts; later changes keep the current instance until an
+        // immutable prepared snapshot is ready at a block boundary.
         hasProcessedAudio = true
         val next = synchronized(this) { prepared?.takeIf { it.generation == generation }.also { prepared = null } }
         if (next != null) {
@@ -459,7 +467,12 @@ private class FfmpegNativeDspEngine : RealtimeDspEngine {
     override fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
         FfmpegNative.releaseFilterGraph(graph)
-        graph = FfmpegNative.createFilterGraph(sampleRate, channels, if (settings.enabled) settings.toFfmpegFilterSpec(channels) else "")
+        graph = runCatching {
+            if (settings.enabled) FfmpegNative.createFilterGraph(sampleRate, channels, settings.toFfmpegFilterSpec(channels)) else 0L
+        }.getOrElse {
+            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, it.message ?: "Unsupported FFmpeg filter")
+            0L
+        }
         reportedNative = null
     }
     override fun process(input: FloatArray): FloatArray {
@@ -493,11 +506,12 @@ internal fun EqualizerSettings.toFfmpegFilterSpec(channels: Int): String = build
             ParametricFilterType.HIGH_SHELF -> stage("treble", "g=$gain:f=$frequency:p=1")
             ParametricFilterType.LOW_PASS -> stage("lowpass", "f=$frequency")
             ParametricFilterType.HIGH_PASS -> stage("highpass", "f=$frequency")
+            ParametricFilterType.NOTCH -> error("FFmpeg backend does not support Notch filters")
             else -> stage("equalizer", "f=$frequency:width_type=q:width=$qFactor:g=$gain")
         }
     }
     if (dynamicBassEnabled) stage("adynamicequalizer", "threshold=0.1:dfrequency=120:dqfactor=1:tfrequency=120:tqfactor=1:attack=20:release=200:ratio=1.5:range=6:mode=boostbelow:tftype=lowshelf")
-    if (loudnessEnabled) stage("volume", "volume=1.08")
+    if (loudnessEnabled) error("FFmpeg backend does not support loudness compensation")
     if (clarityEnabled) stage("treble", "g=2.5:f=4000:p=1")
     if (compressorEnabled) stage("acompressor", "threshold=${10.0.pow(compressorThresholdDb.toDouble() / 20.0)}:ratio=${compressorRatio.coerceIn(1f, 20f)}:attack=5:release=80:makeup=1")
     if (channels == 2 && stereoWidth != 1f) stage("extrastereo", "m=${stereoWidth.coerceIn(0f, 2f)}:c=1")
@@ -586,7 +600,10 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
             bands[base + 3] = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
             bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true }) 1f else 0f
         }
-        SotfRustNative.setEq(rustHandle, bands, settings.bassBoostDb, settings.clarityEnabled)
+        if (!SotfRustNative.setEq(rustHandle, bands, settings.bassBoostDb, settings.clarityEnabled)) {
+            reportedFallback = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ERROR, "SotF rejected the EQ filter chain")
+        }
     }
     @Synchronized override fun process(input: FloatArray): FloatArray {
         if (rustHandle != 0L) {

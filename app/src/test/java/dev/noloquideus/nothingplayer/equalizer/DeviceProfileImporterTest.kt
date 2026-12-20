@@ -60,12 +60,20 @@ class DeviceProfileImporterTest {
     }
 
     @Test fun deviceBandsRemainIndependentFromGlobalBands() {
-        val base = EqualizerSettings(gains = listOf(.25f), frequenciesHz = listOf(31f), q = listOf(1f), filterTypes = listOf(ParametricFilterType.BELL), bandEnabled = listOf(true))
+        val base = EqualizerSettings(enabled = true, gains = listOf(.25f), frequenciesHz = listOf(31f), q = listOf(1f), filterTypes = listOf(ParametricFilterType.BELL), bandEnabled = listOf(true))
         val correction = AudioDeviceProfile("test", "Headphones", "wired", settings = EqualizerSettings(gains = listOf(-.5f), frequenciesHz = listOf(80f), q = listOf(.7f), filterTypes = listOf(ParametricFilterType.LOW_SHELF), bandEnabled = listOf(true)))
         val result = correction.applyCorrectionTo(base)
         assertEquals(listOf(31f, 80f), result.frequenciesHz)
         assertEquals(listOf(.25f, -.5f), result.gains)
         assertEquals(ParametricFilterType.LOW_SHELF, result.filterTypes[1])
+    }
+
+    @Test fun disabledGlobalEqDoesNotLeakItsBandsIntoDeviceCorrection() {
+        val base = EqualizerSettings(enabled = false, gains = listOf(.25f), frequenciesHz = listOf(31f), q = listOf(1f), filterTypes = listOf(ParametricFilterType.BELL), bandEnabled = listOf(true))
+        val correction = AudioDeviceProfile("test", "Headphones", "wired", settings = EqualizerSettings(gains = listOf(-.5f), frequenciesHz = listOf(80f), q = listOf(.7f), filterTypes = listOf(ParametricFilterType.LOW_SHELF), bandEnabled = listOf(true)))
+        val result = correction.applyCorrectionTo(base)
+        assertEquals(listOf(80f), result.frequenciesHz)
+        assertEquals(listOf(-.5f), result.gains)
     }
 
     @Test fun deviceCorrectionHasItsOwnEnabledState() {

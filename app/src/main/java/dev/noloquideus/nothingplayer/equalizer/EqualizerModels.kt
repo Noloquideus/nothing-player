@@ -74,6 +74,17 @@ data class EqualizerSettings(
     }
 }
 
+/** Validates the complete chain before it can reach a native backend. */
+internal fun EqualizerSettings.runtimeValidationError(sampleRate: Int, maxFilters: Int = 64): String? {
+    val sizes = listOf(gains.size, frequenciesHz.size, q.size, filterTypes.size, bandEnabled.size)
+    if (sizes.any { it != gains.size }) return "EQ filter arrays have different lengths"
+    if (gains.size > maxFilters) return "EQ chain has ${gains.size} filters; the selected backend supports at most $maxFilters"
+    if (frequenciesHz.any { !it.isFinite() || it < 20f || it >= sampleRate / 2f }) return "EQ contains a frequency outside the Nyquist range"
+    if (q.any { !it.isFinite() || it !in .1f..10f }) return "EQ contains an invalid Q factor"
+    if (gains.any { !it.isFinite() || it !in -1f..1f }) return "EQ contains an invalid gain"
+    return null
+}
+
 val DEFAULT_FREQUENCIES_HZ = listOf(31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f)
 
 fun EqualizerPreset.defaultGains(): List<Float> = when (this) {
