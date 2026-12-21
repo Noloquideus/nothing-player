@@ -53,7 +53,6 @@ import dev.noloquideus.nothingplayer.ui.equalizer.DeviceProfilesScreen
 import dev.noloquideus.nothingplayer.ui.audiolab.AudioLabScreen
 import dev.noloquideus.nothingplayer.ui.dsp.DspPerformanceScreen
 import dev.noloquideus.nothingplayer.ui.mixer.MixerScreen
-import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
 import dev.noloquideus.nothingplayer.ui.HubScreen
@@ -89,7 +88,6 @@ private object Routes {
     const val Equalizer = "equalizer"
     const val AudioLab = "audio_lab"
     const val Mixer = "mixer"
-    const val Visualizer = "visualizer"
     const val Studio = "studio"
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
@@ -118,7 +116,7 @@ private fun navigationIndex(route: String?): Int = when (route) {
     Routes.Library -> 0
     Routes.Hub -> 1
     Routes.Identify -> 2
-    Routes.Studio, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.Visualizer, Routes.PlayerAudio -> 3
+    Routes.Studio, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.DspPerformance, Routes.PlayerAudio -> 3
     Routes.Settings -> 4
     else -> -1
 }
@@ -174,7 +172,7 @@ fun NothingPlayerApp(
     val selectedSection = when {
         currentRoute == Routes.Hub -> Routes.Hub
         currentRoute == Routes.Identify -> Routes.Identify
-        currentRoute == Routes.Studio || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.Visualizer || currentRoute == Routes.PlayerAudio -> Routes.Studio
+        currentRoute == Routes.Studio || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.DspPerformance || currentRoute == Routes.PlayerAudio -> Routes.Studio
         currentRoute == Routes.Settings -> Routes.Settings
         else -> Routes.Library
     }
@@ -303,7 +301,7 @@ fun NothingPlayerApp(
                 onOpenAudio = { navController.navigate(Routes.PlayerAudio) },
                 onOpenAudioLab = { navController.navigate(Routes.AudioLab) },
                 onOpenMixer = { navController.navigate(Routes.Mixer) },
-                onOpenVisualizer = { navController.navigate(Routes.Visualizer) },
+                onOpenDspPerformance = { navController.navigate(Routes.DspPerformance) },
             )
         }
         composable(Routes.Glyph) {
@@ -312,7 +310,6 @@ fun NothingPlayerApp(
         composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
         composable(Routes.AudioLab) { AudioLabScreen(equalizerViewModel, navController::popBackStack) }
         composable(Routes.Mixer) { MixerScreen(playerViewModel, navController::popBackStack) }
-        composable(Routes.Visualizer) { VisualizerScreen(glyphViewModel, playbackState.isPlaying, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
         composable(Routes.Hub) {
             HubScreen(
@@ -326,7 +323,6 @@ fun NothingPlayerApp(
                 onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
                 onOpenSmartSearch = { navController.navigate(Routes.SmartSearch) },
                 onOpenAcousticLab = { navController.navigate(Routes.DeviceProfiles) },
-                onOpenDspPerformance = { navController.navigate(Routes.DspPerformance) },
             )
         }
         composable(Routes.DspPerformance) {

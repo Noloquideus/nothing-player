@@ -12,5 +12,4 @@ data class GlyphSettings(
     val batterySaver: Boolean = true,
     val nightMode: Boolean = true,
     val nightIntensity: Float = 0.35f,
-    val visualizerStyle: String = "SPECTRUM",
 )

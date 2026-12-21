@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.IconButton
@@ -64,7 +63,6 @@ fun HubScreen(
     onOpenBackup: () -> Unit,
     onOpenSmartSearch: () -> Unit,
     onOpenAcousticLab: () -> Unit,
-    onOpenDspPerformance: () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing),
@@ -99,7 +97,7 @@ fun HubScreen(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HubTile("ACOUSTIC LAB", "Device profiles and correction", Icons.Default.Tune, Modifier.weight(1f), onOpenAcousticLab)
-                HubTile("DSP PERFORMANCE", "Realtime budget and underruns", Icons.Default.Speed, Modifier.weight(1f), onOpenDspPerformance)
+                Spacer(Modifier.weight(1f))
             }
         }
     }

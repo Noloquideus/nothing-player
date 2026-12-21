@@ -26,16 +26,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.glyph.GlyphFrame
-import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphSettings
+import dev.noloquideus.nothingplayer.equalizer.DspPerformanceMonitor
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import dev.noloquideus.nothingplayer.playback.CrossfadePreset
@@ -46,7 +48,6 @@ import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
-import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerMiniPreview
 import dev.noloquideus.nothingplayer.ui.mixer.CrossfadeGraph
 import kotlinx.coroutines.flow.combine
 import kotlin.math.log2
@@ -67,8 +68,6 @@ data class EffectiveStudioState(
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val signalMetrics: AudioSignalMetrics = AudioSignalMetrics.DEFAULT,
     val inputSignalMetrics: AudioSignalMetrics = AudioSignalMetrics.DEFAULT,
-    val analysis: AudioAnalysisFrame = AudioAnalysisFrame(),
-    val selectedVisualizer: String = "SPECTRUM",
     val playback: PlaybackState = PlaybackState(),
 ) {
     val selectedPreset: CustomGlyphPreset?
@@ -93,7 +92,7 @@ fun StudioScreen(
     onOpenAudio: () -> Unit,
     onOpenAudioLab: () -> Unit,
     onOpenMixer: () -> Unit,
-    onOpenVisualizer: () -> Unit,
+    onOpenDspPerformance: () -> Unit,
 ) {
     val effectiveStudioStateFlow = remember(playerViewModel, glyphViewModel, equalizerViewModel) {
         combine(
@@ -101,8 +100,6 @@ fun StudioScreen(
             glyphViewModel.presets,
             glyphViewModel.frame,
             glyphViewModel.glyphStatus,
-            glyphViewModel.analysis,
-            glyphViewModel.selectedVisualizer,
             equalizerViewModel.settings,
             equalizerViewModel.signalMetrics,
             equalizerViewModel.inputSignalMetrics,
@@ -114,12 +111,10 @@ fun StudioScreen(
                 glyphPresets = values[1] as List<CustomGlyphPreset>,
                 glyphFrame = values[2] as GlyphFrame,
                 glyphStatus = values[3] as GlyphStatus,
-                analysis = values[4] as AudioAnalysisFrame,
-                selectedVisualizer = values[5] as String,
-                equalizer = values[6] as EqualizerSettings,
-                signalMetrics = values[7] as AudioSignalMetrics,
-                inputSignalMetrics = values[8] as AudioSignalMetrics,
-                playback = values[9] as PlaybackState,
+                equalizer = values[4] as EqualizerSettings,
+                signalMetrics = values[5] as AudioSignalMetrics,
+                inputSignalMetrics = values[6] as AudioSignalMetrics,
+                playback = values[7] as PlaybackState,
             )
         }
     }
@@ -158,11 +153,8 @@ fun StudioScreen(
                         onOpenMixer,
                         Modifier.weight(1f).aspectRatio(1f),
                     )
-                    StudioVisualizerTile(
-                        studioState.selectedVisualizer,
-                        studioState.analysis,
-                        studioState.playback.isPlaying,
-                        onOpenVisualizer,
+                    StudioDspPerformanceTile(
+                        onOpenDspPerformance,
                         Modifier.weight(1f).aspectRatio(1f),
                     )
                 }
@@ -223,14 +215,34 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: Crossfad
     }
 }
 
+
 @Composable
-private fun StudioVisualizerTile(styleName: String, analysis: AudioAnalysisFrame, isPlaying: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
+    val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
     Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
         Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            VisualizerMiniPreview(analysis, styleName, isPlaying, Modifier.fillMaxSize())
+            StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
         }
     }
 }
+
+
+@Composable
+private fun StudioDspLoadChart(history: FloatArray, live: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val limitY = size.height * 0.2f
+        drawLine(Color(0x66FF3B30), Offset(0f, limitY), Offset(size.width, limitY), strokeWidth = 2f)
+        if (!live || history.size < 2) return@Canvas
+        val path = Path()
+        history.forEachIndexed { index, value ->
+            val x = size.width * index / (history.size - 1).coerceAtLeast(1)
+            val y = size.height * (1f - value.coerceIn(0f, 1.2f) / 1.2f)
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, Color(0xFF3FC98A), style = Stroke(width = 4f, cap = StrokeCap.Round))
+    }
+}
+
 
 @Composable
 private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {

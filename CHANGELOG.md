@@ -6,7 +6,11 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
-- Add a DSP Performance tile in Hub with realtime budget, underrun, JNI and FIFO diagnostics.
+- Add a DSP Performance tile in Studio with realtime budget, underrun, JNI and FIFO diagnostics.
+
+### Changed
+
+- Replace the Studio visualizer tile with DSP Performance and remove that tile from Hub.
 
 ### Fixed
 
