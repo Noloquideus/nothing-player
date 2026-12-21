@@ -25,6 +25,7 @@ class NativeRealtimeAudioProcessor(
     private var settings = EqualizerSettings()
     private val outputMeter = AudioSignalMeter()
     private var sampleScratch = FloatArray(0)
+    private var processedScratch = FloatArray(0)
     private var encodeScratch: ByteBuffer? = null
     var signalMonitoringEnabled = true
 
@@ -108,8 +109,15 @@ class NativeRealtimeAudioProcessor(
             for (index in 0 until sampleCount) samples[index] = values.get() / 32768f
         }
         val frame = if (sampleCount == samples.size) samples else samples.copyOf(sampleCount)
+        if (processedScratch.size < sampleCount + 8_192) {
+            processedScratch = FloatArray(sampleCount + 8_192)
+            DspPerformanceMonitor.recordAllocation()
+        }
         val started = System.nanoTime()
-        val processed = if (bypassUnsupportedChannels) frame else engine.process(frame)
+        val processedCount = if (bypassUnsupportedChannels) {
+            frame.copyInto(processedScratch)
+            sampleCount
+        } else engine.processInto(frame, processedScratch)
         DspPerformanceMonitor.recordProcess(
             sampleRate = format.sampleRate,
             frames = sampleCount / format.channelCount.coerceAtLeast(1),
@@ -119,16 +127,16 @@ class NativeRealtimeAudioProcessor(
         )
         outputMeter.gainReductionDb = outputGainReductionDb()
         outputMeter.excludesSystemPostEffect = settings.engine == AudioEngineType.ANDROID_AUDIO_FX || PcmOwnerCoordinator.ownsAudioFx()
-        if (signalMonitoringEnabled) outputMeter.observeInterleaved(processed)
-        output = encode(processed)
+        if (signalMonitoringEnabled) outputMeter.observeInterleaved(processedScratch, processedCount)
+        output = encode(processedScratch, processedCount)
         output.position(0)
         input.position(input.limit())
     }
 
-    private fun encode(samples: FloatArray): ByteBuffer {
-        if (samples.isEmpty()) return AudioProcessor.EMPTY_BUFFER
+    private fun encode(samples: FloatArray, sampleCount: Int = samples.size): ByteBuffer {
+        if (sampleCount <= 0) return AudioProcessor.EMPTY_BUFFER
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-        val bytes = samples.size * bytesPerSample
+        val bytes = sampleCount * bytesPerSample
         val existing = encodeScratch
         val buffer = if (existing != null && existing.capacity() >= bytes) existing else ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN).also {
             encodeScratch = it
@@ -136,8 +144,10 @@ class NativeRealtimeAudioProcessor(
         }
         buffer.clear()
         buffer.order(ByteOrder.LITTLE_ENDIAN)
-        if (format.encoding == C.ENCODING_PCM_FLOAT) buffer.asFloatBuffer().put(samples)
-        else buffer.asShortBuffer().let { target -> samples.forEach { target.put((it.coerceIn(-1f, .9999695f) * 32768f).toInt().toShort()) } }
+        if (format.encoding == C.ENCODING_PCM_FLOAT) buffer.asFloatBuffer().put(samples, 0, sampleCount)
+        else buffer.asShortBuffer().let { target ->
+            for (index in 0 until sampleCount) target.put((samples[index].coerceIn(-1f, .9999695f) * 32768f).toInt().toShort())
+        }
         buffer.limit(bytes)
         buffer.position(0)
         return buffer

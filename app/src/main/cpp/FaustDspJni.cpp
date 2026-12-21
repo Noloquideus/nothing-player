@@ -147,6 +147,36 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeProcess(
     return result;
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeProcessInto(
+    JNIEnv* env, jclass, jlong handle, jfloatArray input, jfloatArray output, jint channels) {
+    auto* value = instance(handle);
+    if (value == nullptr || input == nullptr || output == nullptr || (channels != 1 && channels != 2)) return -1;
+    const jsize length = env->GetArrayLength(input);
+    if (length <= 0 || length % channels != 0 || env->GetArrayLength(output) < length) return -1;
+    const jfloat* source = static_cast<const jfloat*>(env->GetPrimitiveArrayCritical(input, nullptr));
+    if (source == nullptr) return -1;
+    const int frames = length / channels;
+    value->left.resize(static_cast<size_t>(frames));
+    value->right.resize(static_cast<size_t>(frames));
+    value->output.resize(static_cast<size_t>(length));
+    for (int i = 0; i < frames; ++i) {
+        value->left[static_cast<size_t>(i)] = source[i * channels];
+        value->right[static_cast<size_t>(i)] = channels == 2 ? source[i * channels + 1] : value->left[static_cast<size_t>(i)];
+    }
+    env->ReleasePrimitiveArrayCritical(input, const_cast<jfloat*>(source), JNI_ABORT);
+    value->channels = channels;
+    float* inputs[] = { value->left.data(), value->right.data() };
+    float* outputs[] = { value->left.data(), value->right.data() };
+    value->dsp.compute(frames, inputs, outputs);
+    for (int i = 0; i < frames; ++i) {
+        value->output[static_cast<size_t>(i * channels)] = value->left[static_cast<size_t>(i)];
+        if (channels == 2) value->output[static_cast<size_t>(i * channels + 1)] = value->right[static_cast<size_t>(i)];
+    }
+    env->SetFloatArrayRegion(output, 0, length, value->output.data());
+    return length;
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeDrain(
     JNIEnv* env, jclass, jlong handle, jint channels) {

@@ -23,6 +23,9 @@ internal object SotfRustNative {
     @Synchronized fun process(handle: Long, pcm: FloatArray): FloatArray? =
         if (handle != 0L) runCatching { nativeProcess(handle, pcm) }.getOrNull() else null
 
+    @Synchronized fun processInto(handle: Long, pcm: FloatArray, output: FloatArray): Int =
+        if (handle != 0L) runCatching { nativeProcessInto(handle, pcm, output) }.getOrDefault(-1) else -1
+
     @Synchronized fun release(handle: Long) {
         if (handle != 0L) nativeRelease(handle)
     }
@@ -37,6 +40,7 @@ internal object SotfRustNative {
         loudness: Boolean, compressor: Boolean, thresholdDb: Float, ratio: Float, dynamicBass: Boolean): Boolean
     private external fun nativeSetEq(handle: Long, bands: FloatArray, bassBoostDb: Float, clarity: Boolean): Boolean
     private external fun nativeProcess(handle: Long, pcm: FloatArray): FloatArray?
+    private external fun nativeProcessInto(handle: Long, pcm: FloatArray, output: FloatArray): Int
     private external fun nativeRelease(handle: Long)
     private external fun nativeReset(handle: Long)
 }

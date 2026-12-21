@@ -62,6 +62,12 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private var limiterRelease = .0001f
     private var limiterCeiling = .8912509f
     private var stereoWidth = 1f
+    private var compressorThreshold = -18f
+    private var compressorRatio = 4f
+    private var compressorMakeupDb = 0f
+    private var dynamicBassAlpha = .035f
+    private var dynamicBassAttack = .02f
+    private var dynamicBassRelease = .004f
     var signalMonitoringEnabled = true
     private var coefficientSettings: EqualizerSettings? = null
     private var coefficientRate = 0
@@ -231,10 +237,10 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private fun applyDynamicBass(frame: FloatArray) {
         var low = 0f
         for (channel in frame.indices) {
-            dynamicBassState[channel] += (frame[channel] - dynamicBassState[channel]) * .035f
+            dynamicBassState[channel] += (frame[channel] - dynamicBassState[channel]) * dynamicBassAlpha
             low = maxOf(low, abs(dynamicBassState[channel]))
         }
-        dynamicBassEnvelope += (low - dynamicBassEnvelope) * if (low > dynamicBassEnvelope) .02f else .004f
+        dynamicBassEnvelope += (low - dynamicBassEnvelope) * if (low > dynamicBassEnvelope) dynamicBassAttack else dynamicBassRelease
         val boostDb = ((.18f - dynamicBassEnvelope) * 24f).coerceIn(0f, 3.5f)
         val multiplier = 10f.pow(boostDb / 20f) - 1f
         for (channel in frame.indices) frame[channel] += dynamicBassState[channel] * multiplier
@@ -247,8 +253,8 @@ class ParametricEqAudioProcessor : AudioProcessor {
         val release = compressorRelease
         compressorEnvelope += (linkedMagnitude - compressorEnvelope) * if (linkedMagnitude > compressorEnvelope) attack else release
         val envelopeDb = 20f * log10(compressorEnvelope.coerceAtLeast(.00001f))
-        val threshold = current.compressorThresholdDb
-        val ratio = current.compressorRatio.coerceAtLeast(1f)
+        val threshold = compressorThreshold
+        val ratio = compressorRatio
         val knee = 6f
         val reductionDb = when {
             envelopeDb < threshold - knee / 2f -> 0f
@@ -259,7 +265,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
             }
         }
         monitorReductionDb = maxOf(monitorReductionDb, -reductionDb)
-        val makeupDb = ((-threshold) * (1f - 1f / ratio) * .12f).coerceIn(0f, 3f)
+        val makeupDb = compressorMakeupDb
         val targetGain = 10f.pow((reductionDb + makeupDb) / 20f)
         compressorGain += (targetGain - compressorGain) * if (targetGain < compressorGain) attack else release
         for (channel in frame.indices) frame[channel] *= compressorGain
@@ -343,6 +349,12 @@ class ParametricEqAudioProcessor : AudioProcessor {
         limiterRelease = (1f - exp(-1f / (rate * .100f))).coerceIn(.0001f, 1f)
         limiterCeiling = 10f.pow(-1f / 20f)
         stereoWidth = current.stereoWidth.coerceIn(0f, 2f)
+        compressorThreshold = current.compressorThresholdDb
+        compressorRatio = current.compressorRatio.coerceAtLeast(1f)
+        compressorMakeupDb = ((-compressorThreshold) * (1f - 1f / compressorRatio) * .12f).coerceIn(0f, 3f)
+        dynamicBassAlpha = .035f
+        dynamicBassAttack = .02f
+        dynamicBassRelease = .004f
     }
 
     private fun createParametricFilter(index: Int, current: EqualizerSettings, sampleRate: Float): Biquad? {

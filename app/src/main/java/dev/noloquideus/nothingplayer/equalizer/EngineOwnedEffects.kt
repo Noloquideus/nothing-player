@@ -41,6 +41,12 @@ internal class EngineOwnedEffects(
     private var limiterRelease = .0001f
     private var limiterCeiling = .8912509f
     private var activeFilterCount = 0
+    private var dynamicBassAlpha = .035f
+    private var dynamicBassAttack = .02f
+    private var dynamicBassRelease = .004f
+    private var compressorThreshold = -18f
+    private var compressorRatio = 4f
+    private var compressorMakeupDb = 0f
 
 
     fun activeFilters(): Int = activeFilterCount
@@ -76,12 +82,18 @@ internal class EngineOwnedEffects(
 
     fun process(input: FloatArray): FloatArray {
         if (input.isEmpty()) return input
-        ensureFilters()
         if (outputScratch.size < input.size) {
             outputScratch = FloatArray(input.size)
             DspPerformanceMonitor.recordAllocation()
         }
-        val output = outputScratch
+        processInto(input, outputScratch)
+        return outputScratch.copyOf(input.size)
+    }
+
+
+    fun processInto(input: FloatArray, output: FloatArray): Int {
+        if (input.isEmpty()) return 0
+        ensureFilters()
         val frame = frameScratch
         val frames = input.size / channels
         for (index in 0 until frames) {
@@ -89,7 +101,7 @@ internal class EngineOwnedEffects(
             processFrame(frame)
             for (channel in 0 until channels) output[index * channels + channel] = frame[channel]
         }
-        return if (output.size == input.size) output else output.copyOf(input.size)
+        return frames * channels
     }
 
 
@@ -169,10 +181,10 @@ internal class EngineOwnedEffects(
     private fun applyDynamicBass(frame: FloatArray) {
         var low = 0f
         for (channel in frame.indices) {
-            dynamicBassState[channel] += (frame[channel] - dynamicBassState[channel]) * .035f
+            dynamicBassState[channel] += (frame[channel] - dynamicBassState[channel]) * dynamicBassAlpha
             low = maxOf(low, abs(dynamicBassState[channel]))
         }
-        dynamicBassEnvelope += (low - dynamicBassEnvelope) * if (low > dynamicBassEnvelope) .02f else .004f
+        dynamicBassEnvelope += (low - dynamicBassEnvelope) * if (low > dynamicBassEnvelope) dynamicBassAttack else dynamicBassRelease
         val boostDb = ((.18f - dynamicBassEnvelope) * 24f).coerceIn(0f, 3.5f)
         val multiplier = 10f.pow(boostDb / 20f) - 1f
         for (channel in frame.indices) frame[channel] += dynamicBassState[channel] * multiplier
@@ -185,8 +197,8 @@ internal class EngineOwnedEffects(
         val release = compressorRelease
         compressorEnvelope += (linkedMagnitude - compressorEnvelope) * if (linkedMagnitude > compressorEnvelope) attack else release
         val envelopeDb = 20f * log10(compressorEnvelope.coerceAtLeast(.00001f))
-        val threshold = settings.compressorThresholdDb
-        val ratio = settings.compressorRatio.coerceAtLeast(1f)
+        val threshold = compressorThreshold
+        val ratio = compressorRatio
         val knee = 6f
         val reductionDb = when {
             envelopeDb < threshold - knee / 2f -> 0f
@@ -196,7 +208,7 @@ internal class EngineOwnedEffects(
                 (1f / ratio - 1f) * x * x / (2f * knee)
             }
         }
-        val makeupDb = ((-threshold) * (1f - 1f / ratio) * .12f).coerceIn(0f, 3f)
+        val makeupDb = compressorMakeupDb
         monitorReductionDb = maxOf(monitorReductionDb * .92f, -reductionDb)
         val targetGain = 10f.pow((reductionDb + makeupDb) / 20f)
         compressorGain += (targetGain - compressorGain) * if (targetGain < compressorGain) attack else release
@@ -274,6 +286,12 @@ internal class EngineOwnedEffects(
         limiterAttack = (1f - exp(-1f / (sampleRate * .001f))).coerceIn(.05f, 1f)
         limiterRelease = (1f - exp(-1f / (sampleRate * .100f))).coerceIn(.0001f, 1f)
         limiterCeiling = 10f.pow(-1f / 20f)
+        dynamicBassAlpha = .035f
+        dynamicBassAttack = .02f
+        dynamicBassRelease = .004f
+        compressorThreshold = settings.compressorThresholdDb
+        compressorRatio = settings.compressorRatio.coerceAtLeast(1f)
+        compressorMakeupDb = ((-compressorThreshold) * (1f - 1f / compressorRatio) * .12f).coerceIn(0f, 3f)
     }
 
 

@@ -11,7 +11,7 @@ All notable changes to Nothing Player are documented here.
 ### Fixed
 
 - Keep FIFO overflow blocks, and warm restored software DSP from history after an AudioFX failure.
-- Reuse realtime PCM, FFT and JNI buffers, skip inactive EQ bands, precompute per-frame coefficients, and move Signal Monitor analysis off the audio thread.
+- Reuse realtime PCM, FFT and JNI buffers on the audio callback, skip inactive EQ bands, precompute per-frame coefficients, queue live DSP settings off the process lock, and move Signal Monitor analysis off the audio thread.
 - Keep the previous DSP engine running when preparation exceeds its budget, and pause Signal Monitor analysis while Studio and Audio Lab are closed.
 - Keep the playback controller connected when one MainActivity stops while another is still started, and launch a single MainActivity task so debug taps can start music.
 - Retry Gradle plugin downloads in CI so a transient KSP resolution failure does not fail the build.

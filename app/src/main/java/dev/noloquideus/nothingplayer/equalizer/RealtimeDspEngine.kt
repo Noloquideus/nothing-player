@@ -68,6 +68,12 @@ interface RealtimeDspEngine : AutoCloseable {
     fun setSettings(settings: EqualizerSettings)
     fun configurationAccepted(): Boolean = true
     fun process(input: FloatArray): FloatArray
+    fun processInto(input: FloatArray, output: FloatArray): Int {
+        val processed = process(input)
+        val count = minOf(processed.size, output.size)
+        processed.copyInto(output, endIndex = count)
+        return count
+    }
     /** Flushes delayed samples after the input stream has reached EOS. */
     fun drain(): FloatArray = floatArrayOf()
     fun latencySamples(): Int = 0
@@ -86,6 +92,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     private var historyIndex = 0
     private var fftConvolver: FirFftConvolver? = null
     private var convolveScratch = FloatArray(0)
+    private var processScratch = FloatArray(0)
     private var settings = EqualizerSettings()
     private var sampleRate = 48_000
     private var designSignature: Int? = null
@@ -121,7 +128,19 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
 
     @Synchronized override fun process(input: FloatArray): FloatArray {
         drained = false
-        return ownedEffects.process(convolve(input)).copyOf()
+        if (processScratch.size < input.size) {
+            processScratch = FloatArray(input.size)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        processInto(input, processScratch)
+        return processScratch.copyOf(input.size)
+    }
+
+
+    @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
+        drained = false
+        val convolved = convolve(input)
+        return ownedEffects.processInto(convolved, output)
     }
 
 
@@ -152,7 +171,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     private fun convolve(input: FloatArray): FloatArray {
         if (taps.size == 1) return input
         if (taps.size > 257) return fftConvolver?.process(input) ?: input
-        if (convolveScratch.size < input.size) {
+        if (convolveScratch.size != input.size) {
             convolveScratch = FloatArray(input.size)
             DspPerformanceMonitor.recordAllocation()
         }
@@ -171,7 +190,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
             }
             historyIndex = (historyIndex + 1) % taps.size
         }
-        return if (output.size == input.size) output else output.copyOf(input.size)
+        return output
     }
 
     override fun close() {
@@ -303,6 +322,7 @@ internal class NothingDspEngine : RealtimeDspEngine {
     override val name: String = "Nothing DSP"
     private val ownedEffects = EngineOwnedEffects(applyEqBands = true)
     private var settings = EqualizerSettings()
+    private var processScratch = FloatArray(0)
 
 
     override fun configure(sampleRate: Int, channels: Int) {
@@ -318,7 +338,23 @@ internal class NothingDspEngine : RealtimeDspEngine {
     }
 
 
-    override fun process(input: FloatArray): FloatArray = if (!settings.enabled) input.copyOf() else ownedEffects.process(input).copyOf()
+    override fun process(input: FloatArray): FloatArray {
+        if (processScratch.size < input.size) {
+            processScratch = FloatArray(input.size)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        processInto(input, processScratch)
+        return processScratch.copyOf(input.size)
+    }
+
+
+    override fun processInto(input: FloatArray, output: FloatArray): Int {
+        if (!settings.enabled) {
+            input.copyInto(output)
+            return input.size
+        }
+        return ownedEffects.processInto(input, output)
+    }
 
 
     override fun drain(): FloatArray = if (!settings.enabled) floatArrayOf() else ownedEffects.drain()
@@ -401,15 +437,15 @@ internal class PcmFifo(capacity: Int = 8_192, private val maxSamples: Int = 384_
     fun startFrame(channels: Int): Long = producedFrames - available() / channels.coerceAtLeast(1)
 
 
-    fun write(samples: FloatArray, channels: Int = 2): Boolean {
-        if (samples.isEmpty()) return true
-        if (size + samples.size > maxSamples) return false
-        ensure(size + samples.size)
-        for (sample in samples) {
-            data[(start + size) % data.size] = sample
+    fun write(samples: FloatArray, channels: Int = 2, count: Int = samples.size): Boolean {
+        if (count <= 0) return true
+        if (size + count > maxSamples) return false
+        ensure(size + count)
+        for (index in 0 until count) {
+            data[(start + size) % data.size] = samples[index]
             size++
         }
-        producedFrames += samples.size / channels.coerceAtLeast(1)
+        producedFrames += count / channels.coerceAtLeast(1)
         return true
     }
 
@@ -417,10 +453,17 @@ internal class PcmFifo(capacity: Int = 8_192, private val maxSamples: Int = 384_
     fun read(count: Int): FloatArray {
         val take = count.coerceAtMost(size).coerceAtLeast(0)
         val out = FloatArray(take)
-        for (index in 0 until take) out[index] = data[(start + index) % data.size]
+        readInto(out, take)
+        return out
+    }
+
+
+    fun readInto(dest: FloatArray, count: Int): Int {
+        val take = count.coerceAtMost(size).coerceAtMost(dest.size).coerceAtLeast(0)
+        for (index in 0 until take) dest[index] = data[(start + index) % data.size]
         start = if (data.isEmpty()) 0 else (start + take) % data.size
         size -= take
-        return out
+        return take
     }
 
 
@@ -506,6 +549,15 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     internal var maxCatchUpRounds = 64
     internal var catchUpDeadlineMs = 1_500L
     internal var engineFactory: ((AudioEngineType) -> RealtimeDspEngine?)? = null
+    private val settingsLock = Any()
+    @Volatile private var queuedSettings: EqualizerSettings? = null
+    private var oldScratch = FloatArray(0)
+    private var newScratch = FloatArray(0)
+    private var mixScratch = FloatArray(0)
+    private var concatScratch = FloatArray(0)
+    private var oldConcatScratch = FloatArray(0)
+    private var newConcatScratch = FloatArray(0)
+    private var processScratch = FloatArray(0)
 
 
     private data class Transition(
@@ -532,11 +584,16 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         private var index = 0
 
 
-        fun process(input: FloatArray): FloatArray {
-            if (delay == 0) return input
-            if (outputScratch.size < input.size) outputScratch = FloatArray(input.size)
+        fun process(input: FloatArray, count: Int = input.size): FloatArray {
+            if (delay == 0) {
+                if (count == input.size) return input
+                if (outputScratch.size != count) outputScratch = FloatArray(count)
+                input.copyInto(outputScratch, endIndex = count)
+                return outputScratch
+            }
+            if (outputScratch.size != count) outputScratch = FloatArray(count)
             val output = outputScratch
-            val frames = input.size / channels
+            val frames = count / channels
             for (frame in 0 until frames) {
                 for (channel in 0 until channels) {
                     val sampleIndex = frame * channels + channel
@@ -546,7 +603,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 }
                 index = (index + 1) % delay
             }
-            return if (output.size == input.size) output else output.copyOf(input.size)
+            return output
         }
 
 
@@ -742,6 +799,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
     @Synchronized override fun configure(sampleRate: Int, channels: Int) {
+        applyQueuedSettings()
         if (prepareExecutor.isShutdown) prepareExecutor = newExecutor()
         if (debounceExecutor.isShutdown) debounceExecutor = newDebouncer()
         closed = false
@@ -788,7 +846,28 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
     }
 
-    @Synchronized override fun setSettings(settings: EqualizerSettings) {
+    override fun setSettings(settings: EqualizerSettings) {
+        synchronized(settingsLock) { queuedSettings = settings }
+    }
+
+
+    @Synchronized override fun latencySamples(): Int {
+        applyQueuedSettings()
+        return (active?.let { appliedLatency(it) } ?: 0) + outputAlignFrames
+    }
+
+
+    @Synchronized private fun applyQueuedSettings() {
+        val next = synchronized(settingsLock) {
+            val pending = queuedSettings
+            queuedSettings = null
+            pending
+        } ?: return
+        applySettingsNow(next)
+    }
+
+
+    private fun applySettingsNow(settings: EqualizerSettings) {
         rawSettings = settings
         PcmOwnerCoordinator.request(settings.engine)
         val validationError = settings.structureValidationError(settings.engine.maxFilters)
@@ -968,6 +1047,23 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
     @Synchronized override fun process(input: FloatArray): FloatArray {
+        applyQueuedSettings()
+        if (processScratch.size < input.size + pendingOutput.size + 8_192) {
+            processScratch = FloatArray(input.size + pendingOutput.size + 8_192)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        val count = processIntoLocked(input, processScratch)
+        return processScratch.copyOf(count)
+    }
+
+
+    @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
+        applyQueuedSettings()
+        return processIntoLocked(input, output)
+    }
+
+
+    private fun processIntoLocked(input: FloatArray, output: FloatArray): Int {
         hasProcessedAudio = true
         drained = false
         if (PcmOwnerCoordinator.audioFxActivationFailed && settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
@@ -977,10 +1073,10 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             restoreSoftwareAfterAudioFxFailure()
         }
         if (prepared == null && transition == null && active?.engine == null) {
-            val aligned = outputAlign?.process(input.copyOf()) ?: input.copyOf()
+            val aligned = outputAlign?.process(input) ?: input
             rememberHistory(input)
             rememberOutput(aligned)
-            return emitPending(aligned + flushDisabledHold(input))
+            return copyOut(emitPending(concat(aligned, flushDisabledHold(input))), output)
         }
         var candidate = prepared?.takeIf {
             it.request.revision == generation &&
@@ -1022,7 +1118,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 rememberHistory(input)
                 val held = processActive(input)
                 rememberOutput(held)
-                return emitPending(held)
+                return copyOut(emitPending(held), output)
             }
             val previous = active
             active = next
@@ -1064,14 +1160,64 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
         if (transition == null) catchUpPreparedLive(input)
         val fading = transition
-        val output = when {
+        val produced = when {
             fading != null -> mixTransition(fading, input)
             else -> processActive(input)
         }
         markProcessed(input)
         rememberHistory(input)
-        rememberOutput(output)
-        return emitPending(output + flushDisabledHold(input))
+        rememberOutput(produced)
+        return copyOut(emitPending(concat(produced, flushDisabledHold(input))), output)
+    }
+
+
+    private fun copyOut(source: FloatArray, output: FloatArray): Int {
+        val count = minOf(source.size, output.size)
+        source.copyInto(output, endIndex = count)
+        return count
+    }
+
+
+    private fun ensureScratch(current: FloatArray, size: Int): FloatArray {
+        if (current.size >= size) return current
+        DspPerformanceMonitor.recordAllocation()
+        return FloatArray(size)
+    }
+
+
+    private fun concat(first: FloatArray, second: FloatArray): FloatArray {
+        if (first.isEmpty()) return second
+        if (second.isEmpty()) return first
+        if (concatScratch.size != first.size + second.size) {
+            concatScratch = FloatArray(first.size + second.size)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        first.copyInto(concatScratch)
+        second.copyInto(concatScratch, first.size)
+        return concatScratch
+    }
+
+
+    private fun concatInto(first: FloatArray, second: FloatArray, oldSide: Boolean): FloatArray {
+        if (first.isEmpty()) return second
+        if (second.isEmpty()) return first
+        val size = first.size + second.size
+        if (oldSide) {
+            if (oldConcatScratch.size != size) {
+                oldConcatScratch = FloatArray(size)
+                DspPerformanceMonitor.recordAllocation()
+            }
+            first.copyInto(oldConcatScratch)
+            second.copyInto(oldConcatScratch, first.size)
+            return oldConcatScratch
+        }
+        if (newConcatScratch.size != size) {
+            newConcatScratch = FloatArray(size)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        first.copyInto(newConcatScratch)
+        second.copyInto(newConcatScratch, first.size)
+        return newConcatScratch
     }
 
 
@@ -1222,40 +1368,76 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     private fun emitPending(output: FloatArray): FloatArray {
         if (pendingOutput.isEmpty()) return output
-        val combined = pendingOutput + output
+        val combined = concat(pendingOutput, output)
         pendingOutput = FloatArray(0)
         return combined
     }
 
 
     private fun processActive(input: FloatArray): FloatArray {
-        val current = active ?: return input.copyOf()
-        val processed = if (!current.request.settings.enabled) input.copyOf() else current.engine?.process(input) ?: input.copyOf()
-        val aligned = outputAlign?.process(processed) ?: processed
+        val current = active ?: return input
+        oldScratch = ensureScratch(oldScratch, input.size + 8_192)
+        val processedCount = if (!current.request.settings.enabled) {
+            input.copyInto(oldScratch)
+            input.size
+        } else current.engine?.processInto(input, oldScratch) ?: run {
+            input.copyInto(oldScratch)
+            input.size
+        }
+        val aligned = outputAlign?.process(oldScratch, processedCount) ?: if (processedCount == oldScratch.size) oldScratch else {
+            if (mixScratch.size != processedCount) {
+                mixScratch = FloatArray(processedCount)
+                DspPerformanceMonitor.recordAllocation()
+            }
+            oldScratch.copyInto(mixScratch, endIndex = processedCount)
+            mixScratch
+        }
         if (skipActiveFrames <= 0) return aligned
         val width = channels.coerceAtLeast(1)
         val frames = aligned.size / width
         val skip = minOf(skipActiveFrames, frames)
         skipActiveFrames -= skip
-        return if (skip >= frames) floatArrayOf() else aligned.copyOfRange(skip * width, aligned.size)
+        if (skip >= frames) return floatArrayOf()
+        val kept = aligned.size - skip * width
+        if (mixScratch.size != kept) {
+            mixScratch = FloatArray(kept)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        aligned.copyInto(mixScratch, startIndex = skip * width, endIndex = aligned.size)
+        return mixScratch
     }
 
 
     private fun mixTransition(fading: Transition, input: FloatArray): FloatArray {
         val previous = fading.previous
         val current = active
-        val oldRaw = if (previous.request.settings.enabled) previous.engine?.process(input) ?: input.copyOf() else input.copyOf()
-        val oldAligned = fading.oldAlign?.process(oldRaw) ?: oldRaw
-        val newOutput = if (current?.request?.settings?.enabled == true) current.engine?.process(input) ?: input.copyOf() else input.copyOf()
-        val oldDelayed = fading.oldDelay.process(oldAligned)
-        val newDelayed = fading.newDelay.process(newOutput)
+        oldScratch = ensureScratch(oldScratch, input.size + 8_192)
+        newScratch = ensureScratch(newScratch, input.size + 8_192)
+        val oldCount = if (previous.request.settings.enabled) previous.engine?.processInto(input, oldScratch) ?: run {
+            input.copyInto(oldScratch)
+            input.size
+        } else {
+            input.copyInto(oldScratch)
+            input.size
+        }
+        val oldAligned = fading.oldAlign?.process(oldScratch, oldCount) ?: oldScratch
+        val oldAlignedCount = if (fading.oldAlign == null) oldCount else oldAligned.size
+        val newCount = if (current?.request?.settings?.enabled == true) current.engine?.processInto(input, newScratch) ?: run {
+            input.copyInto(newScratch)
+            input.size
+        } else {
+            input.copyInto(newScratch)
+            input.size
+        }
+        val oldDelayed = fading.oldDelay.process(oldAligned, oldAlignedCount)
+        val newDelayed = fading.newDelay.process(newScratch, newCount)
         val warmupTarget = maxOf(fading.oldDelay.delayFrames, fading.newDelay.delayFrames)
         if (fading.warmupFrames < warmupTarget) {
             fading.warmupFrames += input.size / channels.coerceAtLeast(1)
             return oldDelayed
         }
-        val oldBlock = if (fading.pendingOld.isNotEmpty()) fading.pendingOld + oldDelayed else oldDelayed
-        val newBlock = if (fading.pendingNew.isNotEmpty()) fading.pendingNew + newDelayed else newDelayed
+        val oldBlock = concatInto(fading.pendingOld, oldDelayed, true)
+        val newBlock = concatInto(fading.pendingNew, newDelayed, false)
         val oldWritten = oldBlock.isEmpty() || fading.oldFifo.write(oldBlock, channels)
         val newWritten = newBlock.isEmpty() || fading.newFifo.write(newBlock, channels)
         fading.pendingOld = if (oldWritten) floatArrayOf() else oldBlock.copyOf()
@@ -1264,7 +1446,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             return mixAvailable(fading)
         }
         val mixed = mixAvailable(fading)
-        if (fading.elapsedFrames >= fading.totalFrames) return mixed + finishTransition(fading, takeNewContinuation(fading))
+        if (fading.elapsedFrames >= fading.totalFrames) return concat(mixed, finishTransition(fading, takeNewContinuation(fading)))
         return mixed
     }
 
@@ -1279,7 +1461,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val count = minOf(fading.oldFifo.available(), fading.newFifo.available())
         val aligned = count - (count % width)
         if (aligned < width) return floatArrayOf()
-        val mixed = mixFrames(fading, fading.oldFifo.read(aligned), fading.newFifo.read(aligned))
+        oldScratch = ensureScratch(oldScratch, aligned)
+        newScratch = ensureScratch(newScratch, aligned)
+        fading.oldFifo.readInto(oldScratch, aligned)
+        fading.newFifo.readInto(newScratch, aligned)
+        val mixed = mixFrames(fading, oldScratch, newScratch, aligned)
         fading.nextFrame += aligned / width
         return mixed
     }
@@ -1317,14 +1503,18 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    private fun mixFrames(fading: Transition, alignedOld: FloatArray, alignedNew: FloatArray): FloatArray {
-        val mixed = FloatArray(alignedOld.size) { index ->
+    private fun mixFrames(fading: Transition, alignedOld: FloatArray, alignedNew: FloatArray, count: Int = alignedOld.size): FloatArray {
+        if (mixScratch.size != count) {
+            mixScratch = FloatArray(count)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        for (index in 0 until count) {
             val frame = index / channels
             val progress = ((fading.elapsedFrames + frame).toFloat() / fading.totalFrames).coerceIn(0f, 1f)
-            alignedOld[index] * (1f - progress) + alignedNew[index] * progress
+            mixScratch[index] = alignedOld[index] * (1f - progress) + alignedNew[index] * progress
         }
-        fading.elapsedFrames += alignedOld.size / channels.coerceAtLeast(1)
-        return mixed
+        fading.elapsedFrames += count / channels.coerceAtLeast(1)
+        return mixScratch
     }
 
 
@@ -1350,10 +1540,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    internal fun disabledBypassSettled(): Boolean = !settings.enabled && transition == null && active?.request?.settings?.enabled == false
+    @Synchronized internal fun disabledBypassSettled(): Boolean {
+        applyQueuedSettings()
+        return !settings.enabled && transition == null && active?.request?.settings?.enabled == false
+    }
 
 
     @Synchronized override fun drain(): FloatArray {
+        applyQueuedSettings()
         if (drained) return floatArrayOf()
         drained = true
         if (!settings.enabled) {
@@ -1390,8 +1584,10 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    @Synchronized override fun latencySamples(): Int = (active?.let { appliedLatency(it) } ?: 0) + outputAlignFrames
-    @Synchronized override fun activeFilterCount(): Int = active?.engine?.activeFilterCount() ?: 0
+    @Synchronized override fun activeFilterCount(): Int {
+        applyQueuedSettings()
+        return active?.engine?.activeFilterCount() ?: 0
+    }
     @Synchronized override fun fifoOccupancy(): Int = (transition?.oldFifo?.available() ?: 0) + (transition?.newFifo?.available() ?: 0) + pendingOutput.size
 
 
@@ -1403,6 +1599,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     @Synchronized override fun reset() {
+        applyQueuedSettings()
         cancelHeavySchedule()
         invalidatePreparation()
         transition?.previous?.engine?.close()
@@ -1452,6 +1649,7 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
     private var graphSpec = ""
     private var reportedNative: Boolean? = null
     private var pendingOutput = FloatArray(0)
+    private var delayScratch = FloatArray(0)
     private var latencyFilled = 0
     private var appliedSettings = EqualizerSettings()
     private var configurationError = false
@@ -1564,6 +1762,15 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
     }
 
 
+    override fun processInto(input: FloatArray, output: FloatArray): Int {
+        val jniStarted = System.nanoTime()
+        val written = FfmpegNative.processFilterGraphInto(graph, input, output)
+        DspPerformanceMonitor.recordJni(System.nanoTime() - jniStarted)
+        if (written >= 0) return compensateDelayInto(output, written, output)
+        return super.processInto(input, output)
+    }
+
+
     private fun sameFfmpegTopology(previous: String, next: String): Boolean {
         if (previous.isBlank() || next.isBlank()) return false
         fun names(spec: String) = spec.split(';').map { it.substringBefore('(') }
@@ -1598,16 +1805,35 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
 
 
     private fun compensateDelay(processed: FloatArray): FloatArray {
-        pendingOutput += processed
-        if (pendingOutput.size > 384_000 * channels) {
+        val total = pendingOutput.size + processed.size
+        if (delayScratch.size < total) {
+            delayScratch = FloatArray(total)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        val count = compensateDelayInto(processed, processed.size, delayScratch)
+        return if (count == delayScratch.size) delayScratch else delayScratch.copyOf(count)
+    }
+
+
+    private fun compensateDelayInto(source: FloatArray, sourceCount: Int, output: FloatArray): Int {
+        val pendingCount = pendingOutput.size
+        val total = pendingCount + sourceCount
+        if (total > 384_000 * channels) {
             pendingOutput = FloatArray(0)
             configurationError = true
             DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg output FIFO overflow", this)
-            return floatArrayOf()
+            return 0
         }
-        val output = pendingOutput
+        if (pendingCount == 0) {
+            if (source !== output) source.copyInto(output, endIndex = sourceCount)
+            return sourceCount
+        }
+        if (output.size < total) return 0
+        if (source === output) source.copyInto(output, pendingCount, 0, sourceCount)
+        else source.copyInto(output, pendingCount, 0, sourceCount)
+        pendingOutput.copyInto(output, endIndex = pendingCount)
         pendingOutput = FloatArray(0)
-        return output
+        return total
     }
 }
 
@@ -1647,6 +1873,7 @@ internal class FaustNativeDspEngine : RealtimeDspEngine {
     private var handle = 0L
     private var channels = 2
     private var configurationError = false
+    private var processScratch = FloatArray(0)
     private val ownedEffects = EngineOwnedEffects(applyEqBands = true)
     override fun configurationAccepted(): Boolean = !configurationError
     override fun configure(sampleRate: Int, channels: Int) {
@@ -1671,16 +1898,24 @@ internal class FaustNativeDspEngine : RealtimeDspEngine {
         }
     }
     override fun process(input: FloatArray): FloatArray {
-        val jniStarted = System.nanoTime()
-        FaustNative.process(handle, input, channels)?.let {
-            DspPerformanceMonitor.recordJni(System.nanoTime() - jniStarted)
-            return it
+        if (processScratch.size < input.size) {
+            processScratch = FloatArray(input.size)
+            DspPerformanceMonitor.recordAllocation()
         }
+        processInto(input, processScratch)
+        return processScratch.copyOf(input.size)
+    }
+
+
+    override fun processInto(input: FloatArray, output: FloatArray): Int {
+        val jniStarted = System.nanoTime()
+        val written = FaustNative.processInto(handle, input, output, channels)
         DspPerformanceMonitor.recordJni(System.nanoTime() - jniStarted)
+        if (written >= 0) return written
         if (handle != 0L) {
             DspRuntimeStatusRegistry.update(AudioEngineType.FAUST_DSP_ENGINE, DspRuntimeState.FALLBACK, "Faust processing failed; Faust-owned compatibility chain active", this)
         }
-        return ownedEffects.process(input)
+        return ownedEffects.processInto(input, output)
     }
     override fun drain(): FloatArray = FaustNative.drain(handle, channels) ?: ownedEffects.drain()
     override fun latencySamples(): Int = if (handle != 0L) FaustNative.latencySamples(handle) else ownedEffects.latencySamples()
@@ -1766,6 +2001,29 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
         }
         return SotfRustNative.setEq(rustHandle, bands, source.bassBoostDb, source.clarityEnabled)
     }
+    @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
+        if (rustHandle != 0L) {
+            val written = SotfRustNative.processInto(rustHandle, input, output)
+            if (written >= 0) {
+                if (configurationError) {
+                    DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ERROR, "SotF rejected the requested configuration", this)
+                } else if (reportedFallback) {
+                    reportedFallback = false
+                    DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ACTIVE, "Original SotF Rust plugins", this)
+                }
+                return written
+            }
+            reportedFallback = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.FALLBACK, "SotF-owned compatibility chain after Rust processing error", this)
+        }
+        if (rustHandle == 0L && !reportedFallback) {
+            reportedFallback = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.FALLBACK, "SotF-owned compatibility chain; SotF Rust unavailable", this)
+        }
+        return ownedEffects.processInto(input, output)
+    }
+
+
     @Synchronized override fun process(input: FloatArray): FloatArray {
         if (rustHandle != 0L) {
             SotfRustNative.process(rustHandle, input)?.let {

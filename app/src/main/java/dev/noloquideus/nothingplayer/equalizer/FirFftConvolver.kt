@@ -16,7 +16,7 @@ internal class FirFftConvolver(private val taps: FloatArray, private val channel
         require(input.size % channels == 0)
         val frames = input.size / channels
         if (frames == 0) return input
-        if (outputScratch.size < input.size) {
+        if (outputScratch.size != input.size) {
             outputScratch = FloatArray(input.size)
             DspPerformanceMonitor.recordAllocation()
         }
@@ -27,7 +27,7 @@ internal class FirFftConvolver(private val taps: FloatArray, private val channel
             processBlock(input, output, offset, blockFrames)
             offset += blockFrames
         }
-        return if (output.size == input.size) output else output.copyOf(input.size)
+        return output
     }
 
 

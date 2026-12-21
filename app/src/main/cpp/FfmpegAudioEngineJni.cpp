@@ -146,7 +146,8 @@ jfloatArray process(JNIEnv* env, jfloatArray input, jint channels, jfloat preamp
     // preamp and limiter in that situation.
     const jfloat* data = static_cast<const jfloat*>(env->GetPrimitiveArrayCritical(input, nullptr));
     if (data == nullptr) return nullptr;
-    std::vector<float> output(static_cast<size_t>(length));
+    static thread_local std::vector<float> output;
+    output.resize(static_cast<size_t>(length));
     const float gain = std::pow(10.0f, preamp_db / 20.0f);
     for (jsize i = 0; i < length; ++i) {
         float sample = data[i] * gain;
@@ -198,6 +199,9 @@ struct FilterGraph {
     std::vector<std::string> stageFilters;
     std::deque<float> outputFifo;
     std::vector<float> scratch;
+    AVFrame* inFrame = nullptr;
+    AVFrame* outFrame = nullptr;
+    jint destLength = 0;
     static constexpr size_t kMaxFifoSamples = 384000 * 2;
 
     template <typename T> bool symbol(void* lib, const char* name, T& target) {
@@ -281,17 +285,22 @@ struct FilterGraph {
         if (sampleRate > 0 && channels > 0) open(sampleRate, channels, filterSpec);
     }
     ~FilterGraph() {
+        if (inFrame && frameFree) frameFree(&inFrame);
+        if (outFrame && frameFree) frameFree(&outFrame);
         if (graph && graphFree) graphFree(&graph);
         if (filterLib) dlclose(filterLib);
         if (utilLib) dlclose(utilLib);
     }
-    jfloatArray run(JNIEnv* env, jfloatArray input) {
+    jfloatArray run(JNIEnv* env, jfloatArray input, jfloatArray dest = nullptr) {
+        destLength = dest != nullptr ? -1 : 0;
         if (!input || !graph) return nullptr;
         const jsize length = env->GetArrayLength(input);
         if (length <= 0 || length % channels != 0) return nullptr;
-        AVFrame* in = frameAlloc();
-        AVFrame* out = frameAlloc();
-        if (!in || !out) { if (in) frameFree(&in); if (out) frameFree(&out); return nullptr; }
+        if (!inFrame) inFrame = frameAlloc();
+        if (!outFrame) outFrame = frameAlloc();
+        AVFrame* in = inFrame;
+        AVFrame* out = outFrame;
+        if (!in || !out) return nullptr;
         in->format = AV_SAMPLE_FMT_FLT;
         in->sample_rate = sampleRate;
         in->nb_samples = length / channels;
@@ -337,15 +346,26 @@ struct FilterGraph {
                         scratch[i] = outputFifo.front();
                         outputFifo.pop_front();
                     }
-                    result = env->NewFloatArray(static_cast<jsize>(count));
-                    if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());
+                    if (dest != nullptr) {
+                        if (env->GetArrayLength(dest) < static_cast<jsize>(count)) {
+                            frameUnref(in);
+                            frameUnref(out);
+                            return nullptr;
+                        }
+                        if (count > 0) env->SetFloatArrayRegion(dest, 0, static_cast<jsize>(count), scratch.data());
+                        destLength = static_cast<jint>(count);
+                    } else {
+                        result = env->NewFloatArray(static_cast<jsize>(count));
+                        if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());
+                    }
                 }
             } else {
                 __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d frames=%d expected=%d", addResult, getResult, out->nb_samples, expectedFrames);
             }
         }
-        frameFree(&in);
-        frameFree(&out);
+        frameUnref(in);
+        frameUnref(out);
+        if (dest != nullptr) return destLength >= 0 ? dest : nullptr;
         return result;
     }
 
@@ -476,6 +496,15 @@ Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcessFi
     JNIEnv* env, jclass, jlong handle, jfloatArray input) {
     if (!handle) return nullptr;
     return reinterpret_cast<FilterGraph*>(handle)->run(env, input);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcessFilterGraphInto(
+    JNIEnv* env, jclass, jlong handle, jfloatArray input, jfloatArray output) {
+    if (!handle || output == nullptr) return -1;
+    auto* graph = reinterpret_cast<FilterGraph*>(handle);
+    if (graph->run(env, input, output) == nullptr) return -1;
+    return graph->destLength;
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL

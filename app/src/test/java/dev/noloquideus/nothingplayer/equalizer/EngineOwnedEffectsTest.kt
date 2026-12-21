@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.equalizer
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +54,42 @@ class EngineOwnedEffectsTest {
         val after = effects.gainReductionDb()
         assertTrue("Limiter meter never rose: during=$during", during > 0.2f)
         assertTrue("Limiter meter stayed latched: during=$during after=$after", after < during * 0.5f)
+    }
+
+
+    @Test
+    fun inactiveAndFlatBellBandsAreSkipped() {
+        val effects = EngineOwnedEffects(applyEqBands = true)
+        effects.configure(48_000, 2)
+        effects.setSettings(
+            EqualizerSettings(
+                enabled = true,
+                limiterEnabled = false,
+                gains = List(10) { 0f },
+            ),
+        )
+        effects.process(FloatArray(64) { 0.1f })
+        assertEquals(0, effects.activeFilters())
+        effects.setSettings(
+            EqualizerSettings(
+                enabled = true,
+                limiterEnabled = false,
+                gains = List(10) { 0f },
+                filterTypes = List(10) { if (it == 0) ParametricFilterType.LOW_PASS else ParametricFilterType.BELL },
+            ),
+        )
+        effects.process(FloatArray(64) { 0.1f })
+        assertEquals(1, effects.activeFilters())
+        effects.setSettings(
+            EqualizerSettings(
+                enabled = true,
+                limiterEnabled = false,
+                gains = List(10) { if (it == 5) .5f else 0f },
+                bandEnabled = List(10) { it != 5 },
+            ),
+        )
+        effects.process(FloatArray(64) { 0.1f })
+        assertEquals(0, effects.activeFilters())
     }
 
 

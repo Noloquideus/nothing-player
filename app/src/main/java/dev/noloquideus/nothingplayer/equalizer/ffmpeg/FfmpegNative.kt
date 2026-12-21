@@ -45,6 +45,9 @@ object FfmpegNative {
     fun processFilterGraph(handle: Long, pcm: FloatArray): FloatArray? =
         if (libraryLoaded && handle != 0L) runCatching { nativeProcessFilterGraph(handle, pcm) }.getOrNull() else null
 
+    fun processFilterGraphInto(handle: Long, pcm: FloatArray, output: FloatArray): Int =
+        if (libraryLoaded && handle != 0L) runCatching { nativeProcessFilterGraphInto(handle, pcm, output) }.getOrDefault(-1) else -1
+
     fun drainFilterGraph(handle: Long): FloatArray? =
         if (libraryLoaded && handle != 0L) runCatching { nativeDrainFilterGraph(handle) }.getOrNull() else null
 
@@ -75,6 +78,7 @@ object FfmpegNative {
 
     private external fun nativeCreateFilterGraph(sampleRate: Int, channels: Int, filterSpec: String): Long
     private external fun nativeProcessFilterGraph(handle: Long, pcm: FloatArray): FloatArray?
+    private external fun nativeProcessFilterGraphInto(handle: Long, pcm: FloatArray, output: FloatArray): Int
     private external fun nativeDrainFilterGraph(handle: Long): FloatArray?
     private external fun nativeUpdateFilterGraph(handle: Long, filterSpec: String): Boolean
     private external fun nativeUpdateFilterGraphStatus(handle: Long, filterSpec: String): Int

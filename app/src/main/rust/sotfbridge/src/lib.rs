@@ -204,6 +204,45 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNative_nativeProcessInto(
+    env: JNIEnv, _class: JClass, handle: jlong, input: JFloatArray, output: JFloatArray,
+) -> jni::sys::jint {
+    if handle == 0 { return -1; }
+    let engine = unsafe { &mut *(handle as *mut Engine) };
+    let Ok(length) = env.get_array_length(&input) else { return -1; };
+    let Ok(out_length) = env.get_array_length(&output) else { return -1; };
+    let len = length as usize;
+    if len == 0 || len % engine.channels != 0 || (out_length as usize) < len { return -1; }
+    engine.input.resize(len, 0.0);
+    engine.output.resize(len, 0.0);
+    engine.eq_output.resize(len, 0.0);
+    if env.get_float_array_region(&input, 0, &mut engine.input).is_err() { return -1; }
+    for start in (0..len).step_by(engine.channels * 2048) {
+        let end = (start + engine.channels * 2048).min(len);
+        let ctx = ProcessContext::new(engine.rate, (end - start) / engine.channels);
+        let input_chunk = &engine.input[start..end];
+        let output_chunk = &mut engine.output[start..end];
+        let eq_chunk = &mut engine.eq_output[start..end];
+        if engine.gain.process(input_chunk, output_chunk, &ctx).is_err() { return -1; }
+        for stage in &mut engine.eq_stages {
+            if stage.process(output_chunk, eq_chunk, &ctx).is_err() { return -1; }
+            output_chunk.copy_from_slice(eq_chunk);
+        }
+        if engine.dynamic_bass_enabled && engine.dynamic_eq.process_in_place(output_chunk, &ctx).is_err() { return -1; }
+        if engine.loudness_enabled && engine.loudness.process_in_place(output_chunk, &ctx).is_err() { return -1; }
+        if engine.compressor_enabled && engine.compressor.process_in_place(output_chunk, &ctx).is_err() { return -1; }
+        if engine.width != 1.0 {
+            if let Some(imager) = &mut engine.imager {
+                if imager.process_in_place(output_chunk, &ctx).is_err() { return -1; }
+            }
+        }
+        if engine.limiter_enabled && engine.limiter.process_in_place(output_chunk, &ctx).is_err() { return -1; }
+    }
+    if env.set_float_array_region(&output, 0, &engine.output).is_err() { return -1; }
+    length
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNative_nativeRelease(
     _env: JNIEnv, _class: JClass, handle: jlong,
 ) {

@@ -60,12 +60,17 @@ class AudioSignalMeter {
             val values = source.asShortBuffer()
             for (index in 0 until sampleCount) decodeScratch[index] = values.get() / 32768f
         }
-        observeInterleaved(decodeScratch, sampleCount)
+        observeInterleavedInternal(decodeScratch, sampleCount)
     }
 
 
     fun observeInterleaved(samples: FloatArray) {
         observeInterleaved(samples, samples.size)
+    }
+
+
+    fun observeInterleaved(samples: FloatArray, sampleCount: Int) {
+        observeInterleavedInternal(samples, sampleCount)
     }
 
 
@@ -98,7 +103,7 @@ class AudioSignalMeter {
     }
 
 
-    private fun observeInterleaved(samples: FloatArray, sampleCount: Int) {
+    private fun observeInterleavedInternal(samples: FloatArray, sampleCount: Int) {
         if (onMetrics == null || sampleCount <= 0) return
         startWorker()
         val copy = obtain(sampleCount)

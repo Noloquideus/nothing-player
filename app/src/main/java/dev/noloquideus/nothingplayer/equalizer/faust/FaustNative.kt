@@ -37,6 +37,8 @@ object FaustNative {
     }
     fun process(handle: Long, pcm: FloatArray, channels: Int): FloatArray? =
         if (handle != 0L) runCatching { nativeProcess(handle, pcm, channels) }.getOrNull() else null
+    fun processInto(handle: Long, pcm: FloatArray, output: FloatArray, channels: Int): Int =
+        if (handle != 0L) runCatching { nativeProcessInto(handle, pcm, output, channels) }.getOrDefault(-1) else -1
     fun drain(handle: Long, channels: Int): FloatArray? =
         if (handle != 0L) runCatching { nativeDrain(handle, channels) }.getOrNull() else null
     fun latencySamples(handle: Long): Int =
@@ -58,6 +60,7 @@ object FaustNative {
         stereoWidth: Float,
     ): Boolean
     private external fun nativeProcess(handle: Long, input: FloatArray, channels: Int): FloatArray?
+    private external fun nativeProcessInto(handle: Long, input: FloatArray, output: FloatArray, channels: Int): Int
     private external fun nativeDrain(handle: Long, channels: Int): FloatArray?
     private external fun nativeLatencySamples(handle: Long): Int
     private external fun nativeReset(handle: Long)
