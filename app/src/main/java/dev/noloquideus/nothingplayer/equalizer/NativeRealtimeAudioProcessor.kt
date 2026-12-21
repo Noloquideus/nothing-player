@@ -126,7 +126,7 @@ class NativeRealtimeAudioProcessor(
                 drainScratch = FloatArray(room)
                 DspPerformanceMonitor.recordAllocation()
             }
-            val extra = engine.drainPendingInto(drainScratch)
+            val extra = engine.drainPendingInto(drainScratch, room)
             if (extra <= 0) break
             drainScratch.copyInto(processedScratch, processedCount, 0, extra)
             processedCount += extra

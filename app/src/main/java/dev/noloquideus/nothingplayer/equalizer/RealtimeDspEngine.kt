@@ -76,7 +76,8 @@ interface RealtimeDspEngine : AutoCloseable {
         return count
     }
     fun pendingOutputSamples(): Int = 0
-    fun drainPendingInto(output: FloatArray): Int = 0
+    fun drainPendingInto(output: FloatArray): Int = drainPendingInto(output, output.size)
+    fun drainPendingInto(output: FloatArray, maxSamples: Int): Int = 0
     /** Flushes delayed samples after the input stream has reached EOS. */
     fun drain(): FloatArray = floatArrayOf()
     fun latencySamples(): Int = 0
@@ -443,13 +444,24 @@ internal class PcmFifo(capacity: Int = 8_192, private val maxSamples: Int = 384_
     fun write(samples: FloatArray, channels: Int = 2, count: Int = samples.size): Boolean {
         if (count <= 0) return true
         if (size + count > maxSamples) return false
-        ensure(size + count)
-        for (index in 0 until count) {
+        return writeFrom(samples, count, channels) == count
+    }
+
+
+    fun writeFrom(samples: FloatArray, count: Int = samples.size, channels: Int = 2): Int {
+        if (count <= 0) return 0
+        val width = channels.coerceAtLeast(1)
+        val room = (maxSamples - size).coerceAtLeast(0)
+        val raw = minOf(count, samples.size, room)
+        val accepted = if (count % width == 0) raw - (raw % width) else raw
+        if (accepted <= 0) return 0
+        ensure(size + accepted)
+        for (index in 0 until accepted) {
             data[(start + size) % data.size] = samples[index]
             size++
         }
-        producedFrames += count / channels.coerceAtLeast(1)
-        return true
+        producedFrames += accepted / width
+        return accepted
     }
 
 
@@ -461,9 +473,12 @@ internal class PcmFifo(capacity: Int = 8_192, private val maxSamples: Int = 384_
     }
 
 
-    fun readInto(dest: FloatArray, count: Int): Int {
-        val take = count.coerceAtMost(size).coerceAtMost(dest.size).coerceAtLeast(0)
-        for (index in 0 until take) dest[index] = data[(start + index) % data.size]
+    fun readInto(dest: FloatArray, count: Int): Int = readInto(dest, 0, count)
+
+
+    fun readInto(dest: FloatArray, offset: Int, count: Int): Int {
+        val take = count.coerceAtMost(size).coerceAtMost((dest.size - offset).coerceAtLeast(0)).coerceAtLeast(0)
+        for (index in 0 until take) dest[offset + index] = data[(start + index) % data.size]
         start = if (data.isEmpty()) 0 else (start + take) % data.size
         size -= take
         return take
@@ -516,6 +531,7 @@ private class ExclusiveEngine(private val delegate: RealtimeDspEngine) : Realtim
 
 
     override fun drainPendingInto(output: FloatArray): Int = delegate.drainPendingInto(output)
+    override fun drainPendingInto(output: FloatArray, maxSamples: Int): Int = delegate.drainPendingInto(output, maxSamples)
 
 
     override fun drain(): FloatArray = delegate.drain()
@@ -600,6 +616,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var skipActiveFrames = 0
     @Volatile private var publishedLatencySamples = 0
     @Volatile private var publishedFilterCount = 0
+    @Volatile internal var lostOutputSamples = 0
     internal var transitionFifoMaxSamples = 384_000
     internal var maxCatchUpRounds = 64
     internal var catchUpDeadlineMs = 1_500L
@@ -873,6 +890,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         skipActiveFrames = 0
         pendingLiveApply = false
         catchUpStartedNs = 0L
+        lostOutputSamples = 0
     }
 
 
@@ -1156,9 +1174,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Synchronized override fun pendingOutputSamples(): Int = pendingOutput.size
 
 
-    @Synchronized override fun drainPendingInto(output: FloatArray): Int {
-        if (pendingOutput.isEmpty() || output.isEmpty()) return 0
-        val count = minOf(pendingOutput.size, output.size)
+    @Synchronized override fun drainPendingInto(output: FloatArray): Int = drainPendingInto(output, output.size)
+
+
+    @Synchronized override fun drainPendingInto(output: FloatArray, maxSamples: Int): Int {
+        if (pendingOutput.isEmpty() || output.isEmpty() || maxSamples <= 0) return 0
+        val width = channels.coerceAtLeast(1)
+        val count = minOf(pendingOutput.size, output.size, maxSamples).let { it - (it % width) }
+        if (count <= 0) return 0
         pendingOutput.copyInto(output, endIndex = count)
         if (count == pendingOutput.size) {
             pendingOutput = FloatArray(0)
@@ -1290,7 +1313,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     private fun copyOut(source: FloatArray, output: FloatArray): Int {
-        val count = minOf(source.size, output.size)
+        val width = channels.coerceAtLeast(1)
+        val count = minOf(source.size, output.size).let { it - (it % width) }
         source.copyInto(output, endIndex = count)
         if (count < source.size) stashPending(source, count, source.size)
         return count
@@ -1300,10 +1324,12 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private fun stashPending(source: FloatArray, from: Int, to: Int) {
         val extra = to - from
         if (extra <= 0) return
-        val limit = 384_000 * channels.coerceAtLeast(1)
+        val width = channels.coerceAtLeast(1)
+        val limit = 384_000 * width
         val kept = pendingOutput
         val room = (limit - kept.size).coerceAtLeast(0)
-        val take = extra.coerceAtMost(room)
+        val take = extra.coerceAtMost(room).let { it - (it % width) }
+        if (take < extra) lostOutputSamples += extra - take
         if (take <= 0) return
         pendingScratch = ensureScratch(pendingScratch, kept.size + take)
         kept.copyInto(pendingScratch)
@@ -1589,21 +1615,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
         val oldBlock = concatInto(fading.pendingOld, oldDelayed, true)
         val newBlock = concatInto(fading.pendingNew, newDelayed, false)
-        val pendingLimit = transitionFifoMaxSamples
-        if (oldBlock.size > pendingLimit || newBlock.size > pendingLimit) {
-            fading.pendingOld = floatArrayOf()
-            fading.pendingNew = floatArrayOf()
-            return concat(mixAvailable(fading), finishTransition(fading, takeNewContinuation(fading)))
-        }
         writePending(fading, oldBlock, newBlock)
-        if (fading.pendingOld.size + fading.pendingNew.size > pendingLimit) {
+        val pendingLimit = transitionFifoMaxSamples
+        if (fading.pendingOld.size > pendingLimit || fading.pendingNew.size > pendingLimit || fading.pendingOld.size + fading.pendingNew.size > pendingLimit) {
+            val mixed = mixAvailable(fading)
+            val continuation = concat(fading.pendingNew, takeNewContinuation(fading))
             fading.pendingOld = floatArrayOf()
             fading.pendingNew = floatArrayOf()
-            return concat(mixAvailable(fading), finishTransition(fading, takeNewContinuation(fading)))
-        }
-        if (fading.pendingOld.isNotEmpty() || fading.pendingNew.isNotEmpty()) {
-            val mixed = mixAvailable(fading)
-            return if (mixed.isEmpty()) oldAligned else mixed
+            return concat(mixed, finishTransition(fading, continuation))
         }
         val mixed = mixAvailable(fading)
         if (fading.elapsedFrames >= fading.totalFrames) return concat(mixed, finishTransition(fading, takeNewContinuation(fading)))
@@ -1621,9 +1640,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     private fun leftoverAfter(samples: FloatArray, written: Int): FloatArray {
         if (written >= samples.size) return floatArrayOf()
-        val leftover = samples.copyOfRange(written, samples.size)
-        val pendingLimit = transitionFifoMaxSamples
-        return if (leftover.size <= pendingLimit) leftover else leftover.copyOf(pendingLimit)
+        return samples.copyOfRange(written, samples.size)
     }
 
 
@@ -1765,6 +1782,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val fading = transition
         if (fading != null) {
             fading.elapsedFrames = fading.totalFrames
+            pendingOutput += fading.pendingNew
+            fading.pendingNew = floatArrayOf()
             pendingOutput += fading.newFifo.drain()
             finishTransition(fading, floatArrayOf())
         }
@@ -1961,9 +1980,14 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
     override fun pendingOutputSamples(): Int = pendingOutput.size
 
 
-    override fun drainPendingInto(output: FloatArray): Int {
-        if (pendingOutput.isEmpty() || output.isEmpty()) return 0
-        val count = minOf(pendingOutput.size, output.size)
+    override fun drainPendingInto(output: FloatArray): Int = drainPendingInto(output, output.size)
+
+
+    override fun drainPendingInto(output: FloatArray, maxSamples: Int): Int {
+        if (pendingOutput.isEmpty() || output.isEmpty() || maxSamples <= 0) return 0
+        val width = channels.coerceAtLeast(1)
+        val count = minOf(pendingOutput.size, output.size, maxSamples).let { it - (it % width) }
+        if (count <= 0) return 0
         pendingOutput.copyInto(output, endIndex = count)
         pendingOutput = if (count == pendingOutput.size) FloatArray(0) else pendingOutput.copyOfRange(count, pendingOutput.size)
         return count

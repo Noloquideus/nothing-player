@@ -253,13 +253,13 @@ class PcmContinuityTest {
             val repeated = counts.filter { it.value > 128 }
             assertTrue("PCM markers repeated across the switch: $repeated", repeated.isEmpty())
             assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
-            val ordered = markers.filter { value -> counts.getValue(value) == 128 }.distinct()
-            assertTrue("Switch dropped PCM markers: seen=${ordered.size} generated=${marker - 1}", ordered.size >= 8)
-            for (index in 1 until ordered.size) {
-                assertTrue("PCM markers left chronological order: ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
+            val ordered = markers.map { value -> kotlin.math.round(value * 10_000f).toInt() }
+            val unique = ordered.distinct()
+            assertEquals("Switch repeated PCM markers: $ordered", unique.size, ordered.chunked(128).size)
+            for (index in 1 until unique.size) {
+                assertEquals("PCM markers left chronological order", unique[index - 1] + 1, unique[index])
             }
-            val expectedFrames = (marker - 1) * 128
-            assertTrue("Switch lost PCM frames: output=${markers.size} input=$expectedFrames", markers.size + 128 >= expectedFrames)
+            assertEquals("Switch dropped PCM markers: seen=${unique.size} generated=${marker - 1}", marker - 1, unique.last())
         } finally {
             router.close()
         }
@@ -531,13 +531,59 @@ class PcmContinuityTest {
                 val scaled = value * 10_000f
                 val nearest = kotlin.math.round(scaled).toInt()
                 if (nearest >= 1 && abs(scaled - nearest) < 0.05f) nearest else null
-            }.distinct()
-            assertTrue("FIR never became active after FIFO overflow", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
-            assertTrue("FIFO overflow dropped leftover markers: seen=${ordered.size} generated=${marker - 1}", ordered.size >= 8)
-            for (index in 1 until ordered.size) {
-                assertTrue("FIFO overflow leftover frames left chronological order: ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
             }
+            assertTrue("FIR never became active after FIFO overflow", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            val unique = ordered.distinct()
+            for (index in 1 until unique.size) {
+                assertEquals("FIFO overflow leftover frames left chronological order", unique[index - 1] + 1, unique[index])
+            }
+            assertEquals("FIFO overflow dropped leftover markers: seen=${unique.size} generated=${marker - 1}", marker - 1, unique.last())
             assertTrue("Transition pending grew past the FIFO cap: ${router.transitionPendingSamples()}", router.transitionPendingSamples() <= router.transitionFifoMaxSamples * 2)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun drainPendingIntoHonorsTheCallerRoomAndKeepsFrameAlignment() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f }))
+            val input = FloatArray(256) { index -> (index + 1) / 1_000f }
+            val first = FloatArray(64)
+            assertEquals(64, router.processInto(input, first))
+            val oversized = FloatArray(512)
+            val drained = router.drainPendingInto(oversized, 32)
+            assertEquals(32, drained)
+            assertEquals(router.pendingOutputSamples() + 32 + 64, input.size)
+            for (index in 0 until 32) {
+                assertEquals(input[64 + index], oversized[index], 0.0001f)
+            }
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun sixChannelShortOutputKeepsInterleavedFramesIntact() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 6)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f }))
+            val input = FloatArray(60) { index -> (index + 1).toFloat() }
+            val first = FloatArray(5)
+            val written = router.processInto(input, first)
+            assertEquals(0, written % 6)
+            val rest = FloatArray(60)
+            val drained = router.drainPendingInto(rest, rest.size)
+            val combined = first.copyOf(written) + rest.copyOf(drained)
+            assertEquals(0, combined.size % 6)
+            for (index in combined.indices) {
+                assertEquals(input[index], combined[index], 0.0001f)
+            }
         } finally {
             router.close()
         }
