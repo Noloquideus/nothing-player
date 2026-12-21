@@ -26,6 +26,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Prepare release signing key
         shell: bash
@@ -57,7 +58,16 @@ jobs:
           cp app/src/main/rust/songrecfp/target/aarch64-linux-android/release/libsongrecfp.so app/src/main/jniLibs/arm64-v8a/
 
       - name: Verify unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon :app:testDebugUnitTest; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
 
       - name: Build signed release APK
         shell: bash
@@ -69,7 +79,18 @@ jobs:
           ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon :app:assembleRelease
+          assembled=0
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon :app:assembleRelease; then
+              assembled=1
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
+          test "$assembled" -eq 1
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
           sha256sum "release/nothing-player-${APP_VERSION_NAME#v}.apk" > "release/nothing-player-${APP_VERSION_NAME#v}.apk.sha256"

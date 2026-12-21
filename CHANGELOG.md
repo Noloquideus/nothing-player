@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Retry Gradle plugin downloads in CI so a transient KSP resolution failure does not fail the build.
+
 ## [0.10.38] - 2026-12-21
 
 ### Fixed

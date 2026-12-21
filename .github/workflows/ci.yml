@@ -20,6 +20,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Verify release signing preflight
         run: bash scripts/test-release-signing.sh
       - name: Set up Android SDK
@@ -34,7 +35,16 @@ jobs:
       - name: Prepare Rust audio target
         run: rustup toolchain install stable --profile minimal --target aarch64-linux-android
       - name: Verify debug build
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintVitalRelease
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintVitalRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
       - name: Native instrumentation stays off GitHub x86
         run: |
           echo "Native instrumentation requires a connected arm64 device."
