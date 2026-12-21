@@ -99,6 +99,21 @@ class EqualizerControllerAudioFxHandoffTest {
 
 
     @Test
+    fun failedActivationRestoresTheSoftwareOwner() {
+        PcmOwnerCoordinator.markActive(AudioEngineType.NOTHING_DSP)
+        PcmOwnerCoordinator.request(AudioEngineType.ANDROID_AUDIO_FX)
+        PcmOwnerCoordinator.markAudioFxActive()
+        controller.apply(audioFxSettings(enabled = true))
+        assertTrue(audioFx.activated)
+        audioFx.failActivate = true
+        controller.apply(audioFxSettings(enabled = true))
+        assertTrue(PcmOwnerCoordinator.audioFxActivationFailed)
+        assertTrue(PcmOwnerCoordinator.ownsNothingDsp())
+        assertFalse(PcmOwnerCoordinator.ownsAudioFx())
+    }
+
+
+    @Test
     fun concurrentCoordinatorAndControllerApplyDoNotDeadlock() {
         val finished = CountDownLatch(2)
         PcmOwnerCoordinator.setListener { controller.apply(audioFxSettings(enabled = true)) }
@@ -156,6 +171,7 @@ class EqualizerControllerAudioFxHandoffTest {
         var activated = false
         var released = false
         var failAttach = false
+        var failActivate = false
         var lastActivate: Boolean? = null
 
 
@@ -165,7 +181,7 @@ class EqualizerControllerAudioFxHandoffTest {
                 lastActivate = false
                 return true
             }
-            if (failAttach || audioSessionId <= 0) return false
+            if (failAttach || audioSessionId <= 0 || (failActivate && activate)) return false
             attached = true
             released = false
             activated = activate

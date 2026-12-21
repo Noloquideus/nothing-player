@@ -46,10 +46,20 @@ class EqualizerController(
         val owner = PcmOwnerCoordinator.ownsAudioFx()
         val requested = PcmOwnerCoordinator.requested == AudioEngineType.ANDROID_AUDIO_FX
         when {
-            owner -> keepOrActivateAudioFx(settings)
+            owner && requested -> keepOrActivateAudioFx(settings)
+            owner -> disarmAudioFx()
             requested -> prepareAudioFx(settings)
-            else -> androidAudioFx.release()
+            else -> {
+                androidAudioFx.release()
+                PcmOwnerCoordinator.markAudioFxDisarmed()
+            }
         }
+    }
+
+
+    private fun disarmAudioFx() {
+        androidAudioFx.apply(heldAudioFx.copy(enabled = false), activate = false)
+        PcmOwnerCoordinator.markAudioFxDisarmed()
     }
 
 
@@ -64,7 +74,8 @@ class EqualizerController(
             androidAudioFx.apply(fx, activate = false)
             return
         }
-        androidAudioFx.attach(sessionId, fx, activate = true)
+        val activated = androidAudioFx.attach(sessionId, fx, activate = true)
+        if (!activated) PcmOwnerCoordinator.rejectAudioFxActivation()
     }
 
 

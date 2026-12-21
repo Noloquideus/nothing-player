@@ -55,11 +55,13 @@ class PcmContinuityTest {
             val input = FloatArray(512) { 0.4f }
             repeat(8) { router.process(input) }
             router.setSettings(enabled.copy(enabled = false))
-            repeat(24) {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && !router.disabledBypassSettled()) {
                 router.process(input)
-                Thread.sleep(10)
             }
+            repeat(8) { router.process(input) }
             val tail = router.drain()
+            assertTrue("Disabled DSP never settled", router.disabledBypassSettled())
             assertEquals(0, tail.size)
         } finally {
             router.close()
@@ -354,6 +356,39 @@ class PcmContinuityTest {
             assertTrue("AudioFX switch hung after confirmation; active=${PcmOwnerCoordinator.active}", completed)
         } finally {
             PcmOwnerCoordinator.setListener(null)
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxPassthroughKeepsHeldAlignment() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val fir = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false, gains = List(10) { if (it == 5) .4f else 0f })
+            router.setSettings(fir)
+            val input = FloatArray(256) { 0.2f }
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                router.process(input)
+                Thread.sleep(5)
+            }
+            repeat(8) { router.process(input) }
+            assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            router.setSettings(fir.copy(selectedEngine = AudioEngineType.ANDROID_AUDIO_FX, gains = List(10) { 0f }))
+            var aligned = false
+            while (System.currentTimeMillis() < deadline) {
+                val output = router.process(input)
+                if (PcmOwnerCoordinator.ownsAudioFx()) {
+                    assertEquals(input.size, output.size)
+                    aligned = router.latencySamples() > 0
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("AudioFX passthrough dropped held alignment", aligned)
+        } finally {
             router.close()
         }
     }

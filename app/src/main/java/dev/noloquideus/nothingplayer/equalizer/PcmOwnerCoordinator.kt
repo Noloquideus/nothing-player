@@ -12,6 +12,12 @@ object PcmOwnerCoordinator {
         private set
     @Volatile var audioFxPrepared: Boolean = false
         private set
+    @Volatile var audioFxDisarmed: Boolean = false
+        private set
+    @Volatile var audioFxActivationFailed: Boolean = false
+        private set
+    @Volatile var softwareOwner: AudioEngineType = AudioEngineType.NOTHING_DSP
+        private set
     @Volatile private var listener: (() -> Unit)? = null
 
 
@@ -19,12 +25,15 @@ object PcmOwnerCoordinator {
         synchronized(this) {
             requested = engine
             preparing = engine != active
+            audioFxActivationFailed = false
             if (engine != AudioEngineType.ANDROID_AUDIO_FX) {
                 audioFxReady = false
                 audioFxPrepared = false
+                if (active == AudioEngineType.ANDROID_AUDIO_FX) audioFxDisarmed = false
             } else if (active != AudioEngineType.ANDROID_AUDIO_FX) {
                 audioFxReady = false
                 audioFxPrepared = false
+                audioFxDisarmed = false
             }
         }
         notifyListener()
@@ -44,9 +53,13 @@ object PcmOwnerCoordinator {
             if (engine == AudioEngineType.ANDROID_AUDIO_FX) {
                 audioFxPrepared = true
                 audioFxReady = true
+                audioFxDisarmed = false
             } else {
+                softwareOwner = engine
                 audioFxReady = false
                 audioFxPrepared = false
+                audioFxDisarmed = false
+                audioFxActivationFailed = false
             }
             ownerChanged
         }
@@ -59,7 +72,37 @@ object PcmOwnerCoordinator {
             preparing = false
             audioFxReady = false
             audioFxPrepared = false
+            audioFxDisarmed = false
         }
+    }
+
+
+    fun leavingAudioFxNeedsRelease(): Boolean = synchronized(this) {
+        listener != null && active == AudioEngineType.ANDROID_AUDIO_FX && requested != AudioEngineType.ANDROID_AUDIO_FX && !audioFxDisarmed
+    }
+
+
+    fun markAudioFxDisarmed() {
+        synchronized(this) { audioFxDisarmed = true }
+    }
+
+
+    fun rejectAudioFxActivation() {
+        synchronized(this) {
+            audioFxActivationFailed = true
+            audioFxReady = false
+            audioFxPrepared = false
+            audioFxDisarmed = true
+            preparing = false
+            active = softwareOwner
+            requested = softwareOwner
+        }
+        notifyListener()
+    }
+
+
+    fun clearAudioFxActivationFailure() {
+        audioFxActivationFailed = false
     }
 
 
@@ -104,6 +147,9 @@ object PcmOwnerCoordinator {
             preparing = false
             audioFxReady = false
             audioFxPrepared = false
+            audioFxDisarmed = false
+            audioFxActivationFailed = false
+            softwareOwner = AudioEngineType.NOTHING_DSP
         }
     }
 

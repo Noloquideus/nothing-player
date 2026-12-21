@@ -4,6 +4,13 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Bypass a disabled DSP immediately so drain does not keep an enabled engine tail, and keep held alignment across an AudioFX passthrough.
+- Stop replaying already emitted PCM when latency grows, and mix FIFO overflow by frame time instead of concatenating both tails.
+- Disarm Android AudioFX before software DSP takes PCM, and restore the previous software owner if system activation fails.
+- Warm a prepared engine without sharing it with live setting changes, catch up only the new PCM, and clear a failed catch-up.
+
 ## [0.10.36] - 2026-12-21
 
 ### Fixed
