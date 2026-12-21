@@ -26,6 +26,7 @@ class NativeRealtimeAudioProcessor(
     private val outputMeter = AudioSignalMeter()
     private var sampleScratch = FloatArray(0)
     private var encodeScratch: ByteBuffer? = null
+    var signalMonitoringEnabled = true
 
     fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
@@ -95,7 +96,10 @@ class NativeRealtimeAudioProcessor(
         if (!input.hasRemaining()) return
         val source = input.slice().order(ByteOrder.LITTLE_ENDIAN)
         val sampleCount = if (format.encoding == C.ENCODING_PCM_FLOAT) source.remaining() / 4 else source.remaining() / 2
-        if (sampleScratch.size < sampleCount) sampleScratch = FloatArray(sampleCount)
+        if (sampleScratch.size < sampleCount) {
+            sampleScratch = FloatArray(sampleCount)
+            DspPerformanceMonitor.recordAllocation()
+        }
         val samples = sampleScratch
         if (format.encoding == C.ENCODING_PCM_FLOAT) {
             source.asFloatBuffer().get(samples, 0, sampleCount)
@@ -104,10 +108,18 @@ class NativeRealtimeAudioProcessor(
             for (index in 0 until sampleCount) samples[index] = values.get() / 32768f
         }
         val frame = if (sampleCount == samples.size) samples else samples.copyOf(sampleCount)
+        val started = System.nanoTime()
         val processed = if (bypassUnsupportedChannels) frame else engine.process(frame)
+        DspPerformanceMonitor.recordProcess(
+            sampleRate = format.sampleRate,
+            frames = sampleCount / format.channelCount.coerceAtLeast(1),
+            elapsedNs = System.nanoTime() - started,
+            activeFilters = engine.activeFilterCount(),
+            fifoOccupancy = engine.fifoOccupancy(),
+        )
         outputMeter.gainReductionDb = outputGainReductionDb()
         outputMeter.excludesSystemPostEffect = settings.engine == AudioEngineType.ANDROID_AUDIO_FX || PcmOwnerCoordinator.ownsAudioFx()
-        outputMeter.observeInterleaved(processed)
+        if (signalMonitoringEnabled) outputMeter.observeInterleaved(processed)
         output = encode(processed)
         output.position(0)
         input.position(input.limit())
@@ -118,7 +130,10 @@ class NativeRealtimeAudioProcessor(
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val bytes = samples.size * bytesPerSample
         val existing = encodeScratch
-        val buffer = if (existing != null && existing.capacity() >= bytes) existing else ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN).also { encodeScratch = it }
+        val buffer = if (existing != null && existing.capacity() >= bytes) existing else ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN).also {
+            encodeScratch = it
+            DspPerformanceMonitor.recordAllocation()
+        }
         buffer.clear()
         buffer.order(ByteOrder.LITTLE_ENDIAN)
         if (format.encoding == C.ENCODING_PCM_FLOAT) buffer.asFloatBuffer().put(samples)
@@ -135,7 +150,7 @@ class NativeRealtimeAudioProcessor(
         if (tail.isNotEmpty()) {
             outputMeter.gainReductionDb = outputGainReductionDb()
             outputMeter.excludesSystemPostEffect = settings.engine == AudioEngineType.ANDROID_AUDIO_FX || PcmOwnerCoordinator.ownsAudioFx()
-            outputMeter.observeInterleaved(tail)
+            if (signalMonitoringEnabled) outputMeter.observeInterleaved(tail)
             output = encode(tail)
         }
         inputEnded = true

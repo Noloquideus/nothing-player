@@ -4,26 +4,32 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Overlap-save FFT convolution. The output has the same length as the input
- * and contains the full FIR history, so it adds no extra block of latency. */
 internal class FirFftConvolver(private val taps: FloatArray, private val channels: Int) {
     init { require(taps.isNotEmpty() && channels > 0) }
     private val tails = Array(channels) { DoubleArray((taps.size - 1).coerceAtLeast(0)) }
     private val spectra = mutableMapOf<Int, Pair<DoubleArray, DoubleArray>>()
+    private val workspaces = mutableMapOf<Int, FftWorkspace>()
+    private var outputScratch = FloatArray(0)
+
 
     fun process(input: FloatArray): FloatArray {
         require(input.size % channels == 0)
         val frames = input.size / channels
-        if (frames == 0) return input.copyOf()
-        val output = FloatArray(input.size)
+        if (frames == 0) return input
+        if (outputScratch.size < input.size) {
+            outputScratch = FloatArray(input.size)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        val output = outputScratch
         var offset = 0
         while (offset < frames) {
             val blockFrames = minOf(4096, frames - offset)
             processBlock(input, output, offset, blockFrames)
             offset += blockFrames
         }
-        return output
+        return if (output.size == input.size) output else output.copyOf(input.size)
     }
+
 
     private fun processBlock(input: FloatArray, output: FloatArray, offset: Int, frames: Int) {
         val tailSize = taps.size - 1
@@ -32,12 +38,15 @@ internal class FirFftConvolver(private val taps: FloatArray, private val channel
         val (tapReal, tapImag) = spectra.getOrPut(fftSize) {
             val real = DoubleArray(fftSize) { if (it < taps.size) taps[it].toDouble() else 0.0 }
             val imag = DoubleArray(fftSize)
-            transform(real, imag, false)
+            workspace(fftSize).transform(real, imag, false)
             real to imag
         }
+        val workspace = workspace(fftSize)
         for (channel in 0 until channels) {
-            val real = DoubleArray(fftSize)
-            val imag = DoubleArray(fftSize)
+            val real = workspace.real
+            val imag = workspace.imag
+            real.fill(0.0)
+            imag.fill(0.0)
             tails[channel].copyInto(real)
             for (frame in 0 until frames) real[tailSize + frame] = input[(offset + frame) * channels + channel].toDouble()
             if (frames >= tailSize) {
@@ -46,26 +55,72 @@ internal class FirFftConvolver(private val taps: FloatArray, private val channel
                 tails[channel].copyInto(tails[channel], 0, frames, tailSize)
                 for (frame in 0 until frames) tails[channel][tailSize - frames + frame] = real[tailSize + frame]
             }
-            transform(real, imag, false)
+            workspace.transform(real, imag, false)
             for (index in real.indices) {
                 val re = real[index] * tapReal[index] - imag[index] * tapImag[index]
                 imag[index] = real[index] * tapImag[index] + imag[index] * tapReal[index]
                 real[index] = re
             }
-            transform(real, imag, true)
+            workspace.transform(real, imag, true)
             for (frame in 0 until frames) output[(offset + frame) * channels + channel] = real[tailSize + frame].toFloat()
         }
     }
 
+
     fun reset() { tails.forEach { it.fill(0.0) } }
 
-    private fun transform(real: DoubleArray, imag: DoubleArray, inverse: Boolean) {
-        val n = real.size
+
+    private fun workspace(fftSize: Int): FftWorkspace = workspaces.getOrPut(fftSize) { FftWorkspace(fftSize) }
+}
+
+
+private class FftWorkspace(private val size: Int) {
+    val real = DoubleArray(size)
+    val imag = DoubleArray(size)
+    private val reverse = IntArray(size)
+    private val twiddleReal = HashMap<Int, DoubleArray>()
+    private val twiddleImag = HashMap<Int, DoubleArray>()
+
+
+    init {
         var j = 0
-        for (i in 1 until n) {
-            var bit = n shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+        for (i in 1 until size) {
+            var bit = size shr 1
+            while (j and bit != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
             j = j xor bit
+            reverse[i] = j
+        }
+        var length = 2
+        while (length <= size) {
+            val half = length / 2
+            val wr = DoubleArray(half)
+            val wi = DoubleArray(half)
+            val angle = -2.0 * PI / length
+            val wrStep = cos(angle)
+            val wiStep = sin(angle)
+            var currentWr = 1.0
+            var currentWi = 0.0
+            for (offset in 0 until half) {
+                wr[offset] = currentWr
+                wi[offset] = currentWi
+                val nextWr = currentWr * wrStep - currentWi * wiStep
+                currentWi = currentWr * wiStep + currentWi * wrStep
+                currentWr = nextWr
+            }
+            twiddleReal[length] = wr
+            twiddleImag[length] = wi
+            length = length shl 1
+        }
+    }
+
+
+    fun transform(real: DoubleArray, imag: DoubleArray, inverse: Boolean) {
+        val n = real.size
+        for (i in 1 until n) {
+            val j = reverse[i]
             if (i < j) {
                 val re = real[i]; real[i] = real[j]; real[j] = re
                 val im = imag[i]; imag[i] = imag[j]; imag[j] = im
@@ -73,25 +128,21 @@ internal class FirFftConvolver(private val taps: FloatArray, private val channel
         }
         var length = 2
         while (length <= n) {
-            val angle = (if (inverse) 2.0 else -2.0) * PI / length
-            val wrStep = cos(angle)
-            val wiStep = sin(angle)
+            val wrTable = twiddleReal.getValue(length)
+            val wiTable = twiddleImag.getValue(length)
             var start = 0
             while (start < n) {
-                var wr = 1.0
-                var wi = 0.0
                 for (offset in 0 until length / 2) {
                     val a = start + offset
                     val b = a + length / 2
+                    val wr = wrTable[offset]
+                    val wi = if (inverse) -wiTable[offset] else wiTable[offset]
                     val tr = wr * real[b] - wi * imag[b]
                     val ti = wr * imag[b] + wi * real[b]
                     real[b] = real[a] - tr
                     imag[b] = imag[a] - ti
                     real[a] += tr
                     imag[a] += ti
-                    val nextWr = wr * wrStep - wi * wiStep
-                    wi = wr * wiStep + wi * wrStep
-                    wr = nextWr
                 }
                 start += length
             }

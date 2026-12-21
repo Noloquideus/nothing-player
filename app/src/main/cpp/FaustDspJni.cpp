@@ -30,6 +30,9 @@ struct FaustInstance {
     int channels = 2;
     int sample_rate = 48000;
     bool limiter_on = false;
+    std::vector<float> left;
+    std::vector<float> right;
+    std::vector<float> output;
 };
 
 FaustInstance* instance(jlong handle) { return reinterpret_cast<FaustInstance*>(handle); }
@@ -123,24 +126,24 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeProcess(
     const jfloat* source = static_cast<const jfloat*>(env->GetPrimitiveArrayCritical(input, nullptr));
     if (source == nullptr) return nullptr;
     const int frames = length / channels;
-    std::vector<float> left(static_cast<size_t>(frames));
-    std::vector<float> right(static_cast<size_t>(frames));
-    std::vector<float> output(static_cast<size_t>(length));
+    value->left.resize(static_cast<size_t>(frames));
+    value->right.resize(static_cast<size_t>(frames));
+    value->output.resize(static_cast<size_t>(length));
     for (int i = 0; i < frames; ++i) {
-        left[static_cast<size_t>(i)] = source[i * channels];
-        right[static_cast<size_t>(i)] = channels == 2 ? source[i * channels + 1] : left[static_cast<size_t>(i)];
+        value->left[static_cast<size_t>(i)] = source[i * channels];
+        value->right[static_cast<size_t>(i)] = channels == 2 ? source[i * channels + 1] : value->left[static_cast<size_t>(i)];
     }
     env->ReleasePrimitiveArrayCritical(input, const_cast<jfloat*>(source), JNI_ABORT);
     value->channels = channels;
-    float* inputs[] = { left.data(), right.data() };
-    float* outputs[] = { left.data(), right.data() };
+    float* inputs[] = { value->left.data(), value->right.data() };
+    float* outputs[] = { value->left.data(), value->right.data() };
     value->dsp.compute(frames, inputs, outputs);
     for (int i = 0; i < frames; ++i) {
-        output[static_cast<size_t>(i * channels)] = left[static_cast<size_t>(i)];
-        if (channels == 2) output[static_cast<size_t>(i * channels + 1)] = right[static_cast<size_t>(i)];
+        value->output[static_cast<size_t>(i * channels)] = value->left[static_cast<size_t>(i)];
+        if (channels == 2) value->output[static_cast<size_t>(i * channels + 1)] = value->right[static_cast<size_t>(i)];
     }
     jfloatArray result = env->NewFloatArray(length);
-    if (result != nullptr) env->SetFloatArrayRegion(result, 0, length, output.data());
+    if (result != nullptr) env->SetFloatArrayRegion(result, 0, length, value->output.data());
     return result;
 }
 

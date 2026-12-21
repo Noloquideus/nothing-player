@@ -53,6 +53,18 @@ class ParametricEqAudioProcessor : AudioProcessor {
      */
     @Volatile private var standaloneMode = false
     private var reportedStatus: String? = null
+    private var outputScratch: ByteBuffer? = null
+    private var frameScratch = FloatArray(0)
+    private var preampGain = 1f
+    private var compressorAttack = .001f
+    private var compressorRelease = .0001f
+    private var limiterAttack = .05f
+    private var limiterRelease = .0001f
+    private var limiterCeiling = .8912509f
+    private var stereoWidth = 1f
+    var signalMonitoringEnabled = true
+    private var coefficientSettings: EqualizerSettings? = null
+    private var coefficientRate = 0
 
     fun setSettings(value: EqualizerSettings) {
         settings = value
@@ -82,6 +94,8 @@ class ParametricEqAudioProcessor : AudioProcessor {
         limiterDequeValues = FloatArray(dequeCapacity)
         limiterDequeHead = 0; limiterDequeTail = 0; limiterDequeCount = 0; limiterAbsolutePosition = 0
         limiterDelayPosition = 0
+        frameScratch = FloatArray(channels)
+        refreshCoefficients(settings)
         resetMonitor()
         inputEnded = false
         processingKey = null
@@ -98,9 +112,15 @@ class ParametricEqAudioProcessor : AudioProcessor {
         val current = if (standaloneMode && format.sampleRate > 0) settings.acceptedForRuntime(format.sampleRate) else settings
         if (!standaloneMode) publishNothingDspStatus(current, processingPcm = true)
         ensureProcessingState(current)
-        inputMeter.observeByteBuffer(input, format.encoding)
+        if (signalMonitoringEnabled) inputMeter.observeByteBuffer(input, format.encoding)
         val bytes = input.remaining()
-        output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val existing = outputScratch
+        output = if (existing != null && existing.capacity() >= bytes) existing else ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN).also {
+            outputScratch = it
+            DspPerformanceMonitor.recordAllocation()
+        }
+        output.clear()
+        output.order(ByteOrder.LITTLE_ENDIAN)
         if (!standaloneMode || !current.enabled) {
             lastGainReductionDb = 0f
             output.put(input.slice())
@@ -109,8 +129,14 @@ class ParametricEqAudioProcessor : AudioProcessor {
             return
         }
         ensureFilters(current)
+        if (coefficientSettings != current || coefficientRate != format.sampleRate) {
+            refreshCoefficients(current)
+            coefficientSettings = current
+            coefficientRate = format.sampleRate
+        }
         val channels = format.channelCount.coerceAtLeast(1)
-        val frame = FloatArray(channels)
+        if (frameScratch.size < channels) frameScratch = FloatArray(channels)
+        val frame = frameScratch
         if (format.encoding == C.ENCODING_PCM_FLOAT) {
             val source = input.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
             val target = output.asFloatBuffer()
@@ -184,14 +210,14 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private fun processFrame(frame: FloatArray, current: EqualizerSettings) {
         val effectsEnabled = current.parametric || standaloneMode
         // Mono is left untouched; stereo width is bounded to prevent phase inversion explosions.
-        if (effectsEnabled && frame.size >= 2 && current.stereoWidth != 1f) {
+        if (effectsEnabled && frame.size >= 2 && stereoWidth != 1f) {
             val mid = (frame[0] + frame[1]) * .5f
-            val side = (frame[0] - frame[1]) * .5f * current.stereoWidth.coerceIn(0f, 2f)
+            val side = (frame[0] - frame[1]) * .5f * stereoWidth
             frame[0] = mid + side
             frame[1] = mid - side
         }
         for (channel in frame.indices) {
-            var sample = frame[channel] * 10f.pow(current.preampDb / 20f)
+            var sample = frame[channel] * preampGain
             filters.getOrNull(channel)?.forEach { sample = it.process(sample) }
             frame[channel] = sample
         }
@@ -217,8 +243,8 @@ class ParametricEqAudioProcessor : AudioProcessor {
     /** Stereo-linked soft-knee compressor with automatic makeup gain. */
     private fun applyLinkedCompressor(frame: FloatArray, current: EqualizerSettings) {
         val linkedMagnitude = frame.maxOfOrNull { abs(it) } ?: 0f
-        val attack = (1f - exp(-1f / (format.sampleRate * .020f))).coerceIn(.001f, 1f)
-        val release = (1f - exp(-1f / (format.sampleRate * .150f))).coerceIn(.0001f, 1f)
+        val attack = compressorAttack
+        val release = compressorRelease
         compressorEnvelope += (linkedMagnitude - compressorEnvelope) * if (linkedMagnitude > compressorEnvelope) attack else release
         val envelopeDb = 20f * log10(compressorEnvelope.coerceAtLeast(.00001f))
         val threshold = current.compressorThresholdDb
@@ -262,10 +288,10 @@ class ParametricEqAudioProcessor : AudioProcessor {
         limiterDequeValues[limiterDequeTail] = peak
         limiterDequeTail = (limiterDequeTail + 1) % limiterDequeIndices.size
         limiterDequeCount++
-        val ceiling = 10f.pow(-1f / 20f)
+        val ceiling = limiterCeiling
         val targetGain = if (peak > ceiling) ceiling / peak else 1f
-        val attack = (1f - exp(-1f / (format.sampleRate * .001f))).coerceIn(.05f, 1f)
-        val release = (1f - exp(-1f / (format.sampleRate * .100f))).coerceIn(.0001f, 1f)
+        val attack = limiterAttack
+        val release = limiterRelease
         limiterGain += (targetGain - limiterGain) * if (targetGain < limiterGain) attack else release
         monitorReductionDb = maxOf(monitorReductionDb, -20f * log10(limiterGain.coerceAtLeast(1e-6f)))
         for (channel in frame.indices) frame[channel] = delayedSamples[channel] * limiterGain
@@ -286,32 +312,47 @@ class ParametricEqAudioProcessor : AudioProcessor {
             current.gains.toList(), current.frequenciesHz.toList(), current.q.toList(), current.filterTypes.toList(), current.bandEnabled.toList(),
             current.bassBoostDb, current.loudnessEnabled, current.dynamicBassEnabled, current.clarityEnabled,
         )
-        if (config == filterConfig && filters.isNotEmpty()) return
+        if (config == filterConfig && filterConfig != null) return
         filterConfig = config
         val base = minOf(current.gains.size, current.frequenciesHz.size, current.q.size)
         val effectsEnabled = current.parametric || standaloneMode
         val bassEnabled = effectsEnabled && current.bassBoostDb > .001f
         val loudnessEnabled = effectsEnabled && current.loudnessEnabled
         val clarityEnabled = effectsEnabled && current.clarityEnabled
-        val count = base + (if (bassEnabled) 1 else 0) + (if (loudnessEnabled) 2 else 0) + (if (clarityEnabled) 1 else 0)
         val sampleRate = format.sampleRate.toFloat()
         filters = Array(format.channelCount.coerceAtLeast(1)) {
-            Array(count) { index ->
-                when {
-                    index < base -> createParametricFilter(index, current, sampleRate)
-                    bassEnabled && index == base -> Biquad.lowShelf(100f, current.bassBoostDb.coerceIn(0f, 12f), .7f, sampleRate)
-                    else -> createExtraFilter(index - base - if (bassEnabled) 1 else 0, current, sampleRate, loudnessEnabled, clarityEnabled)
+            buildList {
+                for (index in 0 until base) createParametricFilter(index, current, sampleRate)?.let(::add)
+                if (bassEnabled) add(Biquad.lowShelf(100f, current.bassBoostDb.coerceIn(0f, 12f), .7f, sampleRate))
+                if (loudnessEnabled) {
+                    add(Biquad.lowShelf(90f, 2.5f, .7f, sampleRate))
+                    add(Biquad.highShelf(9_000f.coerceAtMost(sampleRate / 2f - 20f), 2f, .7f, sampleRate))
                 }
-            }
+                if (clarityEnabled) add(Biquad.peaking(3_500f.coerceAtMost(sampleRate / 2f - 20f), 2.5f, 1f, sampleRate))
+            }.toTypedArray()
         }
     }
 
-    private fun createParametricFilter(index: Int, current: EqualizerSettings, sampleRate: Float): Biquad {
-        if (current.bandEnabled.getOrElse(index) { true }.not()) return Biquad.identity()
+
+    private fun refreshCoefficients(current: EqualizerSettings) {
+        preampGain = 10f.pow(current.preampDb / 20f)
+        val rate = format.sampleRate.coerceAtLeast(8_000)
+        compressorAttack = (1f - exp(-1f / (rate * .020f))).coerceIn(.001f, 1f)
+        compressorRelease = (1f - exp(-1f / (rate * .150f))).coerceIn(.0001f, 1f)
+        limiterAttack = (1f - exp(-1f / (rate * .001f))).coerceIn(.05f, 1f)
+        limiterRelease = (1f - exp(-1f / (rate * .100f))).coerceIn(.0001f, 1f)
+        limiterCeiling = 10f.pow(-1f / 20f)
+        stereoWidth = current.stereoWidth.coerceIn(0f, 2f)
+    }
+
+    private fun createParametricFilter(index: Int, current: EqualizerSettings, sampleRate: Float): Biquad? {
+        if (current.bandEnabled.getOrElse(index) { true }.not()) return null
         val frequency = current.frequenciesHz[index].coerceIn(20f, sampleRate / 2f - 20f)
         val gain = current.gains[index].coerceIn(-1f, 1f) * 12f
         val q = current.q[index].coerceIn(.1f, 10f)
-        return when (current.filterTypes.getOrElse(index) { ParametricFilterType.BELL }) {
+        val type = current.filterTypes.getOrElse(index) { ParametricFilterType.BELL }
+        if (type == ParametricFilterType.BELL && abs(gain) < .001f) return null
+        return when (type) {
             ParametricFilterType.BELL -> Biquad.peaking(frequency, gain, q, sampleRate)
             ParametricFilterType.LOW_SHELF -> Biquad.lowShelf(frequency, gain, q.coerceIn(.1f, 2f), sampleRate)
             ParametricFilterType.HIGH_SHELF -> Biquad.highShelf(frequency, gain, q.coerceIn(.1f, 2f), sampleRate)

@@ -34,7 +34,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphStudioScreen
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
@@ -49,6 +51,7 @@ import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.DeviceProfilesScreen
 import dev.noloquideus.nothingplayer.ui.audiolab.AudioLabScreen
+import dev.noloquideus.nothingplayer.ui.dsp.DspPerformanceScreen
 import dev.noloquideus.nothingplayer.ui.mixer.MixerScreen
 import dev.noloquideus.nothingplayer.ui.visualizer.VisualizerScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
@@ -104,6 +107,7 @@ private object Routes {
     const val Albums = "albums"
     const val Settings = "settings"
     const val DeviceProfiles = "device_profiles"
+    const val DspPerformance = "dsp_performance"
     const val Integrations = "integrations"
     const val Shazam = "shazam"
 }
@@ -148,6 +152,10 @@ fun NothingPlayerApp(
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
+    val runtime = (LocalContext.current.applicationContext as NothingPlayerApplication).playbackRuntime
+    LaunchedEffect(currentRoute) {
+        runtime.setSignalMonitoring(currentRoute == Routes.Studio || currentRoute == Routes.AudioLab)
+    }
     val currentTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
     val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
     var nowPlayingRevealed by remember { mutableStateOf(false) }
@@ -318,7 +326,11 @@ fun NothingPlayerApp(
                 onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
                 onOpenSmartSearch = { navController.navigate(Routes.SmartSearch) },
                 onOpenAcousticLab = { navController.navigate(Routes.DeviceProfiles) },
+                onOpenDspPerformance = { navController.navigate(Routes.DspPerformance) },
             )
+        }
+        composable(Routes.DspPerformance) {
+            DspPerformanceScreen(navController::popBackStack)
         }
         composable(Routes.SmartSearch) {
             SmartSearchScreen(

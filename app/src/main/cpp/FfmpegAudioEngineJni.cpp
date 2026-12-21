@@ -197,6 +197,7 @@ struct FilterGraph {
     std::vector<std::string> stageNames;
     std::vector<std::string> stageFilters;
     std::deque<float> outputFifo;
+    std::vector<float> scratch;
     static constexpr size_t kMaxFifoSamples = 384000 * 2;
 
     template <typename T> bool symbol(void* lib, const char* name, T& target) {
@@ -331,13 +332,13 @@ struct FilterGraph {
                     outputFifo.clear();
                 } else {
                     const size_t count = outputFifo.size();
-                    std::vector<float> samples(count);
+                    scratch.resize(count);
                     for (size_t i = 0; i < count; ++i) {
-                        samples[i] = outputFifo.front();
+                        scratch[i] = outputFifo.front();
                         outputFifo.pop_front();
                     }
                     result = env->NewFloatArray(static_cast<jsize>(count));
-                    if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), samples.data());
+                    if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());
                 }
             } else {
                 __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d frames=%d expected=%d", addResult, getResult, out->nb_samples, expectedFrames);
@@ -369,10 +370,10 @@ struct FilterGraph {
         if (outputFifo.empty()) return env->NewFloatArray(0);
         if (outputFifo.size() > kMaxFifoSamples) return nullptr;
         const size_t count = outputFifo.size();
-        std::vector<float> samples(count);
-        for (size_t i = 0; i < count; ++i) { samples[i] = outputFifo.front(); outputFifo.pop_front(); }
+        scratch.resize(count);
+        for (size_t i = 0; i < count; ++i) { scratch[i] = outputFifo.front(); outputFifo.pop_front(); }
         jfloatArray result = env->NewFloatArray(static_cast<jsize>(count));
-        if (result) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), samples.data());
+        if (result) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());
         return result;
     }
 

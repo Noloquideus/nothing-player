@@ -105,10 +105,18 @@ class SignalMonitorTapTest {
         }
 
 
-        fun requireInput(): AudioSignalMetrics = requireNotNull(input) { "pre-DSP monitor published nothing" }
+        fun requireInput(): AudioSignalMetrics {
+            val deadline = System.currentTimeMillis() + 1_000
+            while (input == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            return requireNotNull(input) { "pre-DSP monitor published nothing" }
+        }
 
 
-        fun requireOutput(): AudioSignalMetrics = requireNotNull(output) { "post-DSP monitor published nothing" }
+        fun requireOutput(): AudioSignalMetrics {
+            val deadline = System.currentTimeMillis() + 1_000
+            while (output == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            return requireNotNull(output) { "post-DSP monitor published nothing" }
+        }
 
 
         fun close() {

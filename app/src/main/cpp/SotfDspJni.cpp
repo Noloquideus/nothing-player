@@ -9,6 +9,7 @@ int g_sample_rate = 48000;
 int g_channels = 2;
 float g_low_state[2] = {0.f, 0.f};
 float g_compressor_envelope = 0.f;
+std::vector<float> g_output;
 
 float dbToGain(float db) { return std::pow(10.f, db / 20.f); }
 
@@ -40,7 +41,8 @@ Java_dev_noloquideus_nothingplayer_equalizer_SotfNative_nativeProcess(
     if (length <= 0 || length % channels != 0) return nullptr;
     jfloat* source = static_cast<jfloat*>(env->GetPrimitiveArrayCritical(input, nullptr));
     if (source == nullptr) return nullptr;
-    std::vector<float> output(static_cast<size_t>(length));
+    g_output.resize(static_cast<size_t>(length));
+    auto& output = g_output;
     const float gain = dbToGain(std::clamp(preamp_db, -24.f, 12.f));
     const float width = std::clamp(stereo_width, 0.f, 2.f);
     const float bass = dbToGain(std::clamp(bass_boost_db, -12.f, 12.f));

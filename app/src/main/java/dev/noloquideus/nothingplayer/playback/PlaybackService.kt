@@ -59,6 +59,12 @@ class PlaybackService : MediaLibraryService() {
         parametricEq.onInputMetrics = runtime::publishInputSignalMetrics
         nativeDsp.onOutputMetrics = runtime::publishSignalMetrics
         nativeDsp.outputGainReductionDb = { nativeDsp.engineGainReductionDb() }
+        widgetScope.launch {
+            runtime.signalMonitoring.collect { enabled ->
+                parametricEq.signalMonitoringEnabled = enabled
+                nativeDsp.signalMonitoringEnabled = enabled
+            }
+        }
         equalizer.setParametricProcessor(parametricEq)
         player = ExoPlayer.Builder(this)
             .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, nativeDsp))

@@ -2,8 +2,12 @@ package dev.noloquideus.nothingplayer.playback
 
 import androidx.media3.common.C
 import dev.noloquideus.nothingplayer.dna.NativeLoudnessMeter
+import dev.noloquideus.nothingplayer.equalizer.DspPerformanceMonitor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -22,6 +26,13 @@ class AudioSignalMeter {
     private var monitorTruePeak = 0f
     private var previousSamples = FloatArray(0)
     private var loudnessMeter: NativeLoudnessMeter? = null
+    private var decodeScratch = FloatArray(0)
+    private val queue = ArrayBlockingQueue<FloatArray>(8)
+    private val pool = ArrayBlockingQueue<FloatArray>(8)
+    private val running = AtomicBoolean(false)
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "nothing-signal-monitor").apply { isDaemon = true }
+    }
 
 
     fun configure(sampleRate: Int, channels: Int) {
@@ -31,36 +42,30 @@ class AudioSignalMeter {
         loudnessMeter?.close()
         loudnessMeter = if (this.channels <= 2) runCatching { NativeLoudnessMeter(this.sampleRate, this.channels) }.getOrNull() else null
         reset()
+        startWorker()
     }
 
 
     fun observeByteBuffer(buffer: ByteBuffer, encoding: Int) {
         if (onMetrics == null || !buffer.hasRemaining()) return
         val source = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
+        val sampleCount = if (encoding == C.ENCODING_PCM_FLOAT) source.remaining() / 4 else source.remaining() / 2
+        if (decodeScratch.size < sampleCount) {
+            decodeScratch = FloatArray(sampleCount)
+            DspPerformanceMonitor.recordAllocation()
+        }
         if (encoding == C.ENCODING_PCM_FLOAT) {
-            val values = source.asFloatBuffer()
-            val samples = FloatArray(values.remaining())
-            values.get(samples)
-            observeInterleaved(samples)
+            source.asFloatBuffer().get(decodeScratch, 0, sampleCount)
         } else {
             val values = source.asShortBuffer()
-            val samples = FloatArray(values.remaining()) { values.get() / 32768f }
-            observeInterleaved(samples)
+            for (index in 0 until sampleCount) decodeScratch[index] = values.get() / 32768f
         }
+        observeInterleaved(decodeScratch, sampleCount)
     }
 
 
     fun observeInterleaved(samples: FloatArray) {
-        if (onMetrics == null || samples.isEmpty()) return
-        val frame = FloatArray(channels)
-        var index = 0
-        while (index < samples.size) {
-            for (channel in 0 until channels) {
-                frame[channel] = samples.getOrElse(index + channel) { 0f }
-            }
-            observeFrame(frame)
-            index += channels
-        }
+        observeInterleaved(samples, samples.size)
     }
 
 
@@ -75,16 +80,62 @@ class AudioSignalMeter {
 
 
     fun resetStream() {
+        queue.clear()
         reset()
         runCatching { loudnessMeter?.reset() }
     }
 
 
     fun release() {
+        running.set(false)
+        queue.clear()
+        pool.clear()
         reset()
         loudnessMeter?.close()
         loudnessMeter = null
         previousSamples = FloatArray(0)
+        decodeScratch = FloatArray(0)
+    }
+
+
+    private fun observeInterleaved(samples: FloatArray, sampleCount: Int) {
+        if (onMetrics == null || sampleCount <= 0) return
+        startWorker()
+        val copy = obtain(sampleCount)
+        samples.copyInto(copy, endIndex = sampleCount)
+        if (!queue.offer(copy)) {
+            queue.poll()?.let(::recycle)
+            if (!queue.offer(copy)) recycle(copy)
+        }
+    }
+
+
+    private fun startWorker() {
+        if (!running.compareAndSet(false, true)) return
+        worker.execute {
+            while (running.get()) {
+                val samples = queue.poll()
+                if (samples == null) {
+                    Thread.sleep(4)
+                    continue
+                }
+                analyze(samples)
+                recycle(samples)
+            }
+        }
+    }
+
+
+    private fun analyze(samples: FloatArray) {
+        val frame = FloatArray(channels)
+        var index = 0
+        while (index < samples.size) {
+            for (channel in 0 until channels) {
+                frame[channel] = samples.getOrElse(index + channel) { 0f }
+            }
+            observeFrame(frame)
+            index += channels
+        }
     }
 
 
@@ -121,5 +172,18 @@ class AudioSignalMeter {
             )
             reset()
         }
+    }
+
+
+    private fun obtain(size: Int): FloatArray {
+        val recycled = pool.poll()
+        if (recycled != null && recycled.size == size) return recycled
+        DspPerformanceMonitor.recordAllocation()
+        return FloatArray(size)
+    }
+
+
+    private fun recycle(samples: FloatArray) {
+        pool.offer(samples)
     }
 }

@@ -31,6 +31,19 @@ internal class EngineOwnedEffects(
     private var limiterDequeCount = 0
     private var limiterAbsolutePosition = 0
     private var monitorReductionDb = 0f
+    private var outputScratch = FloatArray(0)
+    private var frameScratch = FloatArray(0)
+    private var drainScratch = FloatArray(0)
+    private var preampGain = 1f
+    private var compressorAttack = .001f
+    private var compressorRelease = .0001f
+    private var limiterAttack = .05f
+    private var limiterRelease = .0001f
+    private var limiterCeiling = .8912509f
+    private var activeFilterCount = 0
+
+
+    fun activeFilters(): Int = activeFilterCount
 
 
     fun configure(sampleRate: Int, channels: Int) {
@@ -44,8 +57,10 @@ internal class EngineOwnedEffects(
         val dequeCapacity = limiterDelaySamples + 1
         limiterDequeIndices = IntArray(dequeCapacity)
         limiterDequeValues = FloatArray(dequeCapacity)
+        frameScratch = FloatArray(this.channels)
         filters = emptyArray()
         filterKey = null
+        refreshCoefficients()
         reset()
     }
 
@@ -54,35 +69,42 @@ internal class EngineOwnedEffects(
         val topologyChanged = this.settings.enabled != settings.enabled || this.settings.limiterEnabled != settings.limiterEnabled
         this.settings = settings
         filterKey = null
+        refreshCoefficients()
         if (topologyChanged) resetLimiterState()
     }
 
 
     fun process(input: FloatArray): FloatArray {
-        if (input.isEmpty()) return input.copyOf()
+        if (input.isEmpty()) return input
         ensureFilters()
-        val output = FloatArray(input.size)
-        val frame = FloatArray(channels)
+        if (outputScratch.size < input.size) {
+            outputScratch = FloatArray(input.size)
+            DspPerformanceMonitor.recordAllocation()
+        }
+        val output = outputScratch
+        val frame = frameScratch
         val frames = input.size / channels
         for (index in 0 until frames) {
             for (channel in 0 until channels) frame[channel] = input[index * channels + channel]
             processFrame(frame)
             for (channel in 0 until channels) output[index * channels + channel] = frame[channel]
         }
-        return output
+        return if (output.size == input.size) output else output.copyOf(input.size)
     }
 
 
     fun drain(): FloatArray {
         if (limiterDelaySamples <= 0 || !settings.limiterEnabled) return floatArrayOf()
-        val output = FloatArray(limiterDelaySamples * channels)
-        val frame = FloatArray(channels)
+        val needed = limiterDelaySamples * channels
+        if (drainScratch.size < needed) drainScratch = FloatArray(needed)
+        val output = drainScratch
+        val frame = frameScratch
         repeat(limiterDelaySamples) { index ->
             frame.fill(0f)
             applyLimiter(frame)
             for (channel in 0 until channels) output[index * channels + channel] = frame[channel]
         }
-        return output
+        return if (output.size == needed) output else output.copyOf(needed)
     }
 
 
@@ -132,9 +154,8 @@ internal class EngineOwnedEffects(
             frame[0] = mid + side
             frame[1] = mid - side
         }
-        val preamp = 10f.pow(settings.preampDb / 20f)
         for (channel in frame.indices) {
-            var sample = frame[channel] * preamp
+            var sample = frame[channel] * preampGain
             filters.getOrNull(channel)?.forEach { sample = it.process(sample) }
             frame[channel] = sample
         }
@@ -160,8 +181,8 @@ internal class EngineOwnedEffects(
 
     private fun applyCompressor(frame: FloatArray) {
         val linkedMagnitude = frame.maxOfOrNull { abs(it) } ?: 0f
-        val attack = (1f - exp(-1f / (sampleRate * .020f))).coerceIn(.001f, 1f)
-        val release = (1f - exp(-1f / (sampleRate * .150f))).coerceIn(.0001f, 1f)
+        val attack = compressorAttack
+        val release = compressorRelease
         compressorEnvelope += (linkedMagnitude - compressorEnvelope) * if (linkedMagnitude > compressorEnvelope) attack else release
         val envelopeDb = 20f * log10(compressorEnvelope.coerceAtLeast(.00001f))
         val threshold = settings.compressorThresholdDb
@@ -206,10 +227,10 @@ internal class EngineOwnedEffects(
         limiterDequeTail = (limiterDequeTail + 1) % limiterDequeIndices.size
         limiterDequeCount++
         val windowPeak = if (limiterDequeCount > 0) limiterDequeValues[limiterDequeHead] else peak
-        val ceiling = 10f.pow(-1f / 20f)
+        val ceiling = limiterCeiling
         val targetGain = if (windowPeak > ceiling) ceiling / windowPeak else 1f
-        val attack = (1f - exp(-1f / (sampleRate * .001f))).coerceIn(.05f, 1f)
-        val release = (1f - exp(-1f / (sampleRate * .100f))).coerceIn(.0001f, 1f)
+        val attack = limiterAttack
+        val release = limiterRelease
         limiterGain += (targetGain - limiterGain) * if (targetGain < limiterGain) attack else release
         if (targetGain < limiterGain) limiterGain = targetGain
         val delayedPeak = delayedSamples.maxOfOrNull { abs(it) } ?: 0f
@@ -224,32 +245,46 @@ internal class EngineOwnedEffects(
 
     private fun ensureFilters() {
         val key = settings.hashCode() * 31 + sampleRate + if (applyEqBands) 1 else 0
-        if (key == filterKey && filters.isNotEmpty()) return
+        if (key == filterKey && filterKey != null) return
         filterKey = key
         val rate = sampleRate.toFloat()
         val bands = if (applyEqBands) minOf(settings.gains.size, settings.frequenciesHz.size, settings.q.size) else 0
         val bassEnabled = settings.bassBoostDb > .001f
         val loudnessEnabled = settings.loudnessEnabled
         val clarityEnabled = settings.clarityEnabled
-        val count = bands + (if (bassEnabled) 1 else 0) + (if (loudnessEnabled) 2 else 0) + (if (clarityEnabled) 1 else 0)
-        filters = Array(channels) {
-            Array(count) { index ->
-                when {
-                    index < bands -> createBand(index, rate)
-                    bassEnabled && index == bands -> OwnedBiquad(BiquadDesign.lowShelf(100f, settings.bassBoostDb.coerceIn(0f, 12f), .7f, rate))
-                    else -> createExtra(index - bands - if (bassEnabled) 1 else 0, rate, loudnessEnabled, clarityEnabled)
-                }
-            }
+        val built = ArrayList<OwnedBiquad>()
+        for (index in 0 until bands) {
+            createBand(index, rate)?.let(built::add)
         }
+        if (bassEnabled) built += OwnedBiquad(BiquadDesign.lowShelf(100f, settings.bassBoostDb.coerceIn(0f, 12f), .7f, rate))
+        if (loudnessEnabled) {
+            built += OwnedBiquad(BiquadDesign.lowShelf(90f, 2.5f, .7f, rate))
+            built += OwnedBiquad(BiquadDesign.highShelf(9_000f.coerceAtMost(rate / 2f - 20f), 2f, .7f, rate))
+        }
+        if (clarityEnabled) built += OwnedBiquad(BiquadDesign.peaking(3_500f.coerceAtMost(rate / 2f - 20f), 2.5f, 1f, rate))
+        activeFilterCount = built.size
+        filters = Array(channels) { built.map { OwnedBiquad(it.coefficients()) }.toTypedArray() }
     }
 
 
-    private fun createBand(index: Int, sampleRate: Float): OwnedBiquad {
-        if (!settings.bandEnabled.getOrElse(index) { true }) return OwnedBiquad(BiquadDesign.identity())
+    private fun refreshCoefficients() {
+        preampGain = 10f.pow(settings.preampDb / 20f)
+        compressorAttack = (1f - exp(-1f / (sampleRate * .020f))).coerceIn(.001f, 1f)
+        compressorRelease = (1f - exp(-1f / (sampleRate * .150f))).coerceIn(.0001f, 1f)
+        limiterAttack = (1f - exp(-1f / (sampleRate * .001f))).coerceIn(.05f, 1f)
+        limiterRelease = (1f - exp(-1f / (sampleRate * .100f))).coerceIn(.0001f, 1f)
+        limiterCeiling = 10f.pow(-1f / 20f)
+    }
+
+
+    private fun createBand(index: Int, sampleRate: Float): OwnedBiquad? {
+        if (!settings.bandEnabled.getOrElse(index) { true }) return null
         val frequency = settings.frequenciesHz[index].coerceIn(20f, sampleRate / 2f - 20f)
         val gain = settings.gains[index].coerceIn(-1f, 1f) * 12f
         val q = settings.q[index].coerceIn(.1f, 10f)
-        val coefficients = when (settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }) {
+        val type = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }
+        if (type == ParametricFilterType.BELL && kotlin.math.abs(gain) < .001f) return null
+        val coefficients = when (type) {
             ParametricFilterType.BELL -> BiquadDesign.peaking(frequency, gain, q, sampleRate)
             ParametricFilterType.LOW_SHELF -> BiquadDesign.lowShelf(frequency, gain, q.coerceIn(.1f, 2f), sampleRate)
             ParametricFilterType.HIGH_SHELF -> BiquadDesign.highShelf(frequency, gain, q.coerceIn(.1f, 2f), sampleRate)
@@ -272,12 +307,15 @@ internal class EngineOwnedEffects(
 }
 
 
-private class OwnedBiquad(coefficients: BiquadCoefficients) {
-    private val b0 = coefficients.b0
-    private val b1 = coefficients.b1
-    private val b2 = coefficients.b2
-    private val a1 = coefficients.a1
-    private val a2 = coefficients.a2
+private class OwnedBiquad(private val coeffs: BiquadCoefficients) {
+    private val b0 = coeffs.b0
+    private val b1 = coeffs.b1
+    private val b2 = coeffs.b2
+    private val a1 = coeffs.a1
+    private val a2 = coeffs.a2
+
+
+    fun coefficients(): BiquadCoefficients = coeffs
     private var x1 = 0f
     private var x2 = 0f
     private var y1 = 0f
