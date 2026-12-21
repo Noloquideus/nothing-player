@@ -141,14 +141,15 @@ class SignalMonitorTapTest {
         val meter = AudioSignalMeter()
         meter.onMetrics = { }
         val samples = FloatArray(512) { 0.2f }
+        val baseline = monitorThreadCount()
         repeat(100) {
             meter.configure(48_000, 2)
             meter.observeInterleaved(samples)
             meter.release()
         }
         val deadline = System.currentTimeMillis() + 2_000
-        while (System.currentTimeMillis() < deadline && monitorThreadCount() > 0) Thread.sleep(10)
-        assertEquals(0, monitorThreadCount())
+        while (System.currentTimeMillis() < deadline && monitorThreadCount() > baseline) Thread.sleep(10)
+        assertTrue("Signal Monitor worker stayed alive after release", monitorThreadCount() <= baseline)
         meter.configure(48_000, 2)
         meter.observeInterleaved(samples)
         meter.release()

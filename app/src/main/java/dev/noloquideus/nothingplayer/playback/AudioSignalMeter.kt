@@ -39,6 +39,7 @@ class AudioSignalMeter {
     private val released = AtomicBoolean(false)
     private val skippedFrames = AtomicInteger(0)
     private val streamEpoch = AtomicInteger(0)
+    private val workerGeneration = AtomicInteger(0)
     @Volatile private var activeEpoch = 0
     @Volatile private var windowIncomplete = false
     @Volatile private var worker: ExecutorService = newWorker()
@@ -132,23 +133,29 @@ class AudioSignalMeter {
 
     private fun startWorker() {
         if (released.get() && control.peek() !is MeterCommand.Release) return
-        if (worker.isShutdown || worker.isTerminated) worker = newWorker()
+        if (worker.isShutdown || worker.isTerminated) {
+            worker = newWorker()
+            workerGeneration.incrementAndGet()
+        }
         if (!running.compareAndSet(false, true)) return
+        val generation = workerGeneration.get()
         try {
             worker.execute {
-                runWorker()
+                runWorker(generation)
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             running.set(false)
             worker = newWorker()
-            if (running.compareAndSet(false, true)) worker.execute { runWorker() }
+            workerGeneration.incrementAndGet()
+            val retryGeneration = workerGeneration.get()
+            if (running.compareAndSet(false, true)) worker.execute { runWorker(retryGeneration) }
         }
     }
 
 
-    private fun runWorker() {
+    private fun runWorker(generation: Int) {
             try {
-                while (running.get()) {
+                while (running.get() && workerGeneration.get() == generation) {
                     wake.take()
                     if (drainControl()) continue
                     while (true) {
@@ -167,7 +174,7 @@ class AudioSignalMeter {
             } finally {
                 runCatching { loudnessMeter?.close() }
                 loudnessMeter = null
-                running.set(false)
+                if (workerGeneration.get() == generation) running.set(false)
             }
     }
 
@@ -247,6 +254,7 @@ class AudioSignalMeter {
         previousSamples = FloatArray(0)
         applyReset()
         if (!released.get()) return
+        workerGeneration.incrementAndGet()
         running.set(false)
         wake.offer(true)
         worker.shutdownNow()
