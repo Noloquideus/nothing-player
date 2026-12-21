@@ -645,10 +645,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val totalFrames: Int,
         var elapsedFrames: Int = 0,
         var warmupFrames: Int = 0,
-        var warmupSkipFrames: Int = 0,
+        var holdDelayFrames: Int = 0,
         var nextFrame: Long = 0L,
         val oldFifo: PcmFifo = PcmFifo(),
         val newFifo: PcmFifo = PcmFifo(),
+        val warmupHold: PcmFifo = PcmFifo(),
         val oldAlign: FrameDelay? = null,
         var pendingOld: FloatArray = floatArrayOf(),
         var pendingNew: FloatArray = floatArrayOf(),
@@ -1287,9 +1288,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     oldDelay,
                     newDelay,
                     fadeFrames,
-                    warmupSkipFrames = 0,
                     oldFifo = PcmFifo(maxSamples = transitionFifoMaxSamples),
                     newFifo = PcmFifo(maxSamples = transitionFifoMaxSamples),
+                    warmupHold = PcmFifo(maxSamples = transitionFifoMaxSamples),
                     oldAlign = heldAlign,
                 )
             } else if (next.request.engine == AudioEngineType.ANDROID_AUDIO_FX) {
@@ -1608,12 +1609,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             ?: countedInto(newScratch, newCount, newCountedScratch) { newCountedScratch = it }
         val warmupTarget = maxOf(fading.oldDelay.delayFrames, fading.newDelay.delayFrames)
         val width = channels.coerceAtLeast(1)
-        if (fading.warmupFrames < warmupTarget) {
-            fading.warmupFrames += input.size / width
-            val delayedSilent = oldDelayed.isEmpty() || oldDelayed.maxOf { kotlin.math.abs(it) } < 1.0e-6f
-            return if (delayedSilent) oldAligned else oldDelayed
-        }
-        val oldBlock = concatInto(fading.pendingOld, oldDelayed, true)
+        val heldOld = if (warmupTarget > 0) emitWarmupHold(fading, oldAligned, warmupTarget, width) else oldDelayed
+        if (warmupTarget > 0 && fading.holdDelayFrames < warmupTarget) return heldOld
+        val oldBlock = concatInto(fading.pendingOld, heldOld, true)
         val newBlock = concatInto(fading.pendingNew, newDelayed, false)
         writePending(fading, oldBlock, newBlock)
         val pendingLimit = transitionFifoMaxSamples
@@ -1627,6 +1625,27 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val mixed = mixAvailable(fading)
         if (fading.elapsedFrames >= fading.totalFrames) return concat(mixed, finishTransition(fading, takeNewContinuation(fading)))
         return mixed
+    }
+
+
+    private fun emitWarmupHold(fading: Transition, oldAligned: FloatArray, warmupTarget: Int, width: Int): FloatArray {
+        val frames = oldAligned.size / width
+        if (frames <= 0) return floatArrayOf()
+        fading.warmupHold.writeFrom(oldAligned, frames * width, width)
+        val grow = minOf(warmupTarget - fading.holdDelayFrames, (frames - 1).coerceAtLeast(0))
+        fading.holdDelayFrames += grow
+        fading.warmupFrames += frames
+        val emitFrames = (fading.warmupHold.available() / width - fading.holdDelayFrames).coerceAtLeast(0)
+        return readWarmupHold(fading, emitFrames, width)
+    }
+
+
+    private fun readWarmupHold(fading: Transition, frames: Int, width: Int): FloatArray {
+        val count = frames.coerceAtLeast(0) * width
+        if (count <= 0) return floatArrayOf()
+        val output = FloatArray(count)
+        val read = fading.warmupHold.readInto(output, count)
+        return if (read == count) output else output.copyOf(read)
     }
 
 
@@ -1685,15 +1704,20 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         discardBefore(fading.newFifo, fading.nextFrame, width)
         val leftover = fading.newFifo.drain()
         fading.nextFrame += leftover.size / width
-        val oldLeft = fading.oldFifo.available() / width
+        val heldOld = fading.warmupHold.drain()
+        val oldLeft = fading.oldFifo.available() / width + heldOld.size / width
         if (leftover.isEmpty() && oldLeft > 0) {
-            discardBefore(fading.oldFifo, fading.nextFrame, width)
-            val oldTail = fading.oldFifo.drain()
+            val fifoTail = if (fading.oldFifo.available() > 0) {
+                discardBefore(fading.oldFifo, fading.nextFrame, width)
+                fading.oldFifo.drain()
+            } else floatArrayOf()
+            val oldTail = concat(fifoTail, heldOld)
             skipActiveFrames += oldTail.size / width
             fading.nextFrame += oldTail.size / width
             return oldTail
         }
         fading.oldFifo.clear()
+        fading.warmupHold.clear()
         return leftover
     }
 
@@ -1782,9 +1806,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val fading = transition
         if (fading != null) {
             fading.elapsedFrames = fading.totalFrames
-            pendingOutput += fading.pendingNew
-            fading.pendingNew = floatArrayOf()
-            pendingOutput += fading.newFifo.drain()
+            pendingOutput += collectTransitionOutput(fading)
             finishTransition(fading, floatArrayOf())
         }
         val current = active ?: return emitPending(floatArrayOf())
@@ -1799,7 +1821,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     override fun activeFilterCount(): Int = publishedFilterCount
-    @Synchronized override fun fifoOccupancy(): Int = (transition?.oldFifo?.available() ?: 0) + (transition?.newFifo?.available() ?: 0) + pendingOutput.size
+    @Synchronized override fun fifoOccupancy(): Int = (transition?.oldFifo?.available() ?: 0) + (transition?.newFifo?.available() ?: 0) + (transition?.warmupHold?.available() ?: 0) + pendingOutput.size
 
 
     @Synchronized override fun gainReductionDb(): Float {

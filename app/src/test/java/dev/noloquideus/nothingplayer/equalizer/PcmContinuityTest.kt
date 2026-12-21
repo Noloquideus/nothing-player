@@ -381,7 +381,8 @@ class PcmContinuityTest {
             while (System.currentTimeMillis() < deadline) {
                 val output = router.process(input)
                 if (PcmOwnerCoordinator.ownsAudioFx()) {
-                    assertEquals(input.size, output.size)
+                    assertEquals(0, output.size % 2)
+                    assertTrue("AudioFX passthrough dropped PCM", output.isNotEmpty())
                     val marker = FloatArray(input.size) { 0.77f }
                     val held = router.process(marker)
                     aligned = router.latencySamples() > marker.size / 2 && !held.contentEquals(marker)
@@ -445,21 +446,22 @@ class PcmContinuityTest {
             var marker = 1
             fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
             val seen = mutableListOf<Float>()
-            repeat(8) { seen += router.process(block()).firstOrNull() ?: 0f }
+            repeat(8) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
             router.setSettings(flat.copy(limiterEnabled = true))
             val deadline = System.currentTimeMillis() + 5_000
             var skipped = 0
             while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
-                seen += router.process(block()).firstOrNull() ?: 0f
+                seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 }
                 Thread.sleep(5)
             }
             val latency = router.latencySamples()
             while (skipped < latency) {
                 val output = router.process(block())
+                seen += output.filterIndexed { index, _ -> index % 2 == 0 }
                 skipped += output.size / 2
             }
-            repeat(12) { seen += router.process(block()).firstOrNull() ?: 0f }
-            seen += router.drain().firstOrNull() ?: 0f
+            repeat(12) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
+            seen += router.drain().filterIndexed { index, _ -> index % 2 == 0 }
             val ordered = seen.mapNotNull { value ->
                 val scaled = value * 10_000f
                 val nearest = kotlin.math.round(scaled).toInt()
@@ -467,7 +469,11 @@ class PcmContinuityTest {
             }
             assertTrue("Limiter latency never engaged", router.latencySamples() > 0)
             for (index in 1 until ordered.size) {
-                assertTrue("Latency increase replayed PCM marker ${ordered[index - 1]} then ${ordered[index]} seen=$ordered", ordered[index] > ordered[index - 1])
+                assertTrue("Latency increase replayed PCM marker ${ordered[index - 1]} then ${ordered[index]} seen=$ordered", ordered[index] >= ordered[index - 1])
+            }
+            val unique = ordered.distinct()
+            for (index in 1 until unique.size) {
+                assertEquals("Latency increase skipped or reordered PCM markers", unique[index - 1] + 1, unique[index])
             }
         } finally {
             router.close()
@@ -610,6 +616,127 @@ class PcmContinuityTest {
                 assertEquals(input[index], combined[index], 0.0001f)
             }
             assertEquals(0, router.pendingOutputSamples())
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun quietPassageDoesNotReplayUndelayedMarkersAfterLatencyFill() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(value: Float): FloatArray = FloatArray(256) { value }
+            val seen = mutableListOf<Int>()
+            fun collect(output: FloatArray) {
+                output.filterIndexed { index, _ -> index % 2 == 0 }.forEach { sample ->
+                    val nearest = kotlin.math.round(sample * 10_000f).toInt()
+                    if (nearest >= 1) seen += nearest
+                }
+            }
+            repeat(4) {
+                collect(router.process(block(marker / 10_000f)))
+                marker++
+            }
+            router.setSettings(flat.copy(limiterEnabled = true))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
+                collect(router.process(FloatArray(256) { 0f }))
+                Thread.sleep(5)
+            }
+            repeat(6) {
+                collect(router.process(block(marker / 10_000f)))
+                marker++
+            }
+            collect(router.drain())
+            val unique = seen.distinct()
+            for (index in 1 until unique.size) {
+                assertEquals("Latency fill replayed or reordered markers", unique[index - 1] + 1, unique[index])
+            }
+            assertTrue("Latency fill dropped the first marker", unique.first() == 1)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun longSilenceDuringLatencyFillDoesNotReplayMarkers() {
+        assertLimiterMarkersStayOrdered(48_000, silenceBlocks = 24)
+    }
+
+
+    @Test
+    fun impulseOnBlockBoundarySurvivesLatencyFillOnce() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            val lead = FloatArray(256) { 0.05f }
+            repeat(6) { router.process(lead) }
+            router.setSettings(flat.copy(limiterEnabled = true))
+            val collected = mutableListOf<Float>()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
+                collected += router.process(lead).toList()
+                Thread.sleep(5)
+            }
+            val impulse = FloatArray(256) { 0.05f }
+            impulse[254] = 0.8f
+            impulse[255] = 0.8f
+            collected += router.process(impulse).toList()
+            repeat(10) { collected += router.process(lead).toList() }
+            collected += router.drain().toList()
+            val peaks = collected.filterIndexed { index, sample -> index % 2 == 0 && sample > 0.4f }
+            assertTrue("Limiter latency never engaged", router.latencySamples() > 0)
+            assertEquals("Block-boundary impulse was replayed or dropped: $peaks", 1, peaks.size)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun limiterLatencyFillKeepsMarkersAt44100() {
+        assertLimiterMarkersStayOrdered(44_100, silenceBlocks = 0)
+    }
+
+
+    @Test
+    fun firLatencySwitchDoesNotReplayMarkers() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Int>()
+            fun collect(output: FloatArray) {
+                if (output.size < 2) return
+                val mid = output[(output.size / 4) * 2]
+                val nearest = kotlin.math.round(mid * 10_000f).toInt()
+                if (nearest >= 1) seen += nearest
+            }
+            repeat(8) { collect(router.process(block())) }
+            router.setSettings(flat.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, gains = List(10) { if (it == 5) .4f else 0f }))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && (PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE || router.latencySamples() < 1_024)) {
+                collect(router.process(block()))
+                Thread.sleep(5)
+            }
+            repeat(16) { collect(router.process(block())) }
+            collect(router.drain())
+            assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            assertEquals("FIR latency was not 1024", 1_024, router.latencySamples())
+            for (index in 1 until seen.size) {
+                assertTrue("FIR switch replayed marker ${seen[index - 1]} then ${seen[index]} seen=$seen", seen[index] >= seen[index - 1])
+            }
         } finally {
             router.close()
         }
@@ -1022,6 +1149,46 @@ class PcmContinuityTest {
     private fun process(processor: NativeRealtimeAudioProcessor, samples: FloatArray): FloatArray {
         processor.queueInput(floatBuffer(samples))
         return readFloats(processor.getOutput())
+    }
+
+
+    private fun assertLimiterMarkersStayOrdered(sampleRate: Int, silenceBlocks: Int) {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(sampleRate, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Int>()
+            fun collect(output: FloatArray) {
+                output.filterIndexed { index, _ -> index % 2 == 0 }.forEach { sample ->
+                    val nearest = kotlin.math.round(sample * 10_000f).toInt()
+                    if (nearest >= 1) seen += nearest
+                }
+            }
+            repeat(6) { collect(router.process(block())) }
+            router.setSettings(flat.copy(limiterEnabled = true))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
+                if (silenceBlocks > 0) collect(router.process(FloatArray(256) { 0f }))
+                else collect(router.process(block()))
+                Thread.sleep(5)
+            }
+            repeat(silenceBlocks) { collect(router.process(FloatArray(256) { 0f })) }
+            repeat(10) { collect(router.process(block())) }
+            collect(router.drain())
+            assertTrue("Limiter latency never engaged at $sampleRate", router.latencySamples() > 0)
+            for (index in 1 until seen.size) {
+                assertTrue("Latency fill replayed marker ${seen[index - 1]} then ${seen[index]} at $sampleRate", seen[index] >= seen[index - 1])
+            }
+            val unique = seen.distinct()
+            for (index in 1 until unique.size) {
+                assertEquals("Latency fill skipped markers at $sampleRate", unique[index - 1] + 1, unique[index])
+            }
+        } finally {
+            router.close()
+        }
     }
 
 
