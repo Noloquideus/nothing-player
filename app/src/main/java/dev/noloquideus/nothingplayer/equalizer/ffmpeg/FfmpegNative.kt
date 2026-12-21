@@ -8,6 +8,10 @@ import dev.noloquideus.nothingplayer.equalizer.toFfmpegFilterSpec
  * This does not invoke FFmpegKit's command runner or yt-dlp.
  */
 object FfmpegNative {
+    const val UPDATE_GRAPH_INVALID = 0
+    const val UPDATE_ROLLBACK_OK = 1
+    const val UPDATE_APPLIED = 2
+
     private val libraryLoaded = runCatching {
         System.loadLibrary("nothing_ffmpeg")
         true
@@ -50,6 +54,12 @@ object FfmpegNative {
     }
 
 
+    fun updateFilterGraphStatus(handle: Long, settings: EqualizerSettings, channels: Int): Int {
+        if (!libraryLoaded || handle == 0L) return UPDATE_GRAPH_INVALID
+        return runCatching { nativeUpdateFilterGraphStatus(handle, settings.toFfmpegFilterSpec(channels)) }.getOrDefault(UPDATE_GRAPH_INVALID)
+    }
+
+
     fun updateFilterGraphSpec(handle: Long, spec: String): Boolean {
         if (!libraryLoaded || handle == 0L) return false
         return runCatching { nativeUpdateFilterGraph(handle, spec) }.getOrDefault(false)
@@ -67,6 +77,7 @@ object FfmpegNative {
     private external fun nativeProcessFilterGraph(handle: Long, pcm: FloatArray): FloatArray?
     private external fun nativeDrainFilterGraph(handle: Long): FloatArray?
     private external fun nativeUpdateFilterGraph(handle: Long, filterSpec: String): Boolean
+    private external fun nativeUpdateFilterGraphStatus(handle: Long, filterSpec: String): Int
     private external fun nativeReleaseFilterGraph(handle: Long)
     private external fun nativeResetFilterGraph(handle: Long)
 

@@ -4,6 +4,12 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep mixed crossfade PCM ahead of leftover FIFO frames, drain held latency after DSP is turned off, and cap transition FIFOs.
+- Catch up prepared engines off the audio thread, finish an active crossfade before the next switch, and rebuild FFmpeg only after the live graph is actually lost.
+- Crossfade limiter and bypass latency changes, and wait for Android AudioFX to attach before treating that engine as confirmed.
+
 ## [0.10.34] - 2026-12-21
 
 ### Fixed

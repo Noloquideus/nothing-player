@@ -40,6 +40,24 @@ class PcmOwnerCoordinatorTest {
 
 
     @Test
+    fun audioFxActivationWaitsForControllerConfirmation() {
+        var notified = 0
+        PcmOwnerCoordinator.setListener { notified++ }
+        try {
+            PcmOwnerCoordinator.request(AudioEngineType.ANDROID_AUDIO_FX)
+            assertTrue(notified > 0)
+            assertTrue(PcmOwnerCoordinator.preparing)
+            assertFalse(PcmOwnerCoordinator.ownsAudioFx())
+            PcmOwnerCoordinator.markAudioFxReady(true)
+            assertTrue(PcmOwnerCoordinator.ownsAudioFx())
+            assertFalse(PcmOwnerCoordinator.preparing)
+        } finally {
+            PcmOwnerCoordinator.setListener(null)
+        }
+    }
+
+
+    @Test
     fun media3ParametricProcessorPassesSourcePcmToTheRouter() {
         PcmOwnerCoordinator.markActive(AudioEngineType.NOTHING_DSP)
         val processor = ParametricEqAudioProcessor()
@@ -67,7 +85,12 @@ class PcmOwnerCoordinatorTest {
                     preampDb = 6f,
                 ),
             )
-            val processed = router.process(input)
+            var processed = router.process(input)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && processed[0] <= 0.15f) {
+                processed = router.process(input)
+                Thread.sleep(10)
+            }
             assertTrue(processed[0] > 0.15f)
         } finally {
             router.close()

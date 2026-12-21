@@ -25,8 +25,9 @@ class EqualizerController {
         current = settings
         parametricProcessor?.setSettings(settings)
         if (sessionId > 0) {
-            if (PcmOwnerCoordinator.ownsAudioFx() && settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
-                androidAudioFx.attach(sessionId, settings)
+            val wantsAudioFx = settings.engine == AudioEngineType.ANDROID_AUDIO_FX && (PcmOwnerCoordinator.ownsAudioFx() || PcmOwnerCoordinator.requested == AudioEngineType.ANDROID_AUDIO_FX)
+            if (wantsAudioFx) {
+                PcmOwnerCoordinator.markAudioFxReady(androidAudioFx.attach(sessionId, settings))
             } else {
                 androidAudioFx.release()
             }

@@ -8,12 +8,16 @@ object PcmOwnerCoordinator {
         private set
     @Volatile var preparing: Boolean = false
         private set
+    @Volatile var audioFxReady: Boolean = false
+        private set
     @Volatile private var listener: (() -> Unit)? = null
 
 
     @Synchronized fun request(engine: AudioEngineType) {
         requested = engine
         preparing = engine != active
+        if (engine != AudioEngineType.ANDROID_AUDIO_FX) audioFxReady = false
+        listener?.invoke()
     }
 
 
@@ -32,6 +36,16 @@ object PcmOwnerCoordinator {
 
     @Synchronized fun markFailed() {
         preparing = false
+        audioFxReady = false
+    }
+
+
+    fun expectsAudioFxConfirmation(): Boolean = listener != null
+
+
+    @Synchronized fun markAudioFxReady(success: Boolean) {
+        audioFxReady = success
+        if (success) markActive(AudioEngineType.ANDROID_AUDIO_FX) else markFailed()
     }
 
 
@@ -51,5 +65,6 @@ object PcmOwnerCoordinator {
         requested = AudioEngineType.NOTHING_DSP
         active = AudioEngineType.NOTHING_DSP
         preparing = false
+        audioFxReady = false
     }
 }

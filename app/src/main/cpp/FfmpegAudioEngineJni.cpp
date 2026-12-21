@@ -394,20 +394,23 @@ struct FilterGraph {
         return true;
     }
 
-    bool update(const std::string& nextSpec) {
-        if (!graph || !sendCommand) return false;
+    int updateStatus(const std::string& nextSpec) {
+        if (!graph || !sendCommand) return 0;
         const std::string previous = filterSpec;
         if (applySpec(nextSpec)) {
             filterSpec = nextSpec;
-            return true;
+            return 2;
         }
-        if (!applySpec(previous)) {
-            if (graph && graphFree) graphFree(&graph);
-            graph = nullptr;
-            source = nullptr;
-            sink = nullptr;
-        }
-        return false;
+        if (applySpec(previous)) return 1;
+        if (graph && graphFree) graphFree(&graph);
+        graph = nullptr;
+        source = nullptr;
+        sink = nullptr;
+        return 0;
+    }
+
+    bool update(const std::string& nextSpec) {
+        return updateStatus(nextSpec) == 2;
     }
 
     bool applyStage(const std::string& target, const std::string& filterName, const std::string& args) {
@@ -490,6 +493,17 @@ Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeUpdateFil
     const std::string spec(chars);
     env->ReleaseStringUTFChars(filter_spec, chars);
     return reinterpret_cast<FilterGraph*>(handle)->update(spec) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeUpdateFilterGraphStatus(
+    JNIEnv* env, jclass, jlong handle, jstring filter_spec) {
+    if (!handle || filter_spec == nullptr) return 0;
+    const char* chars = env->GetStringUTFChars(filter_spec, nullptr);
+    if (chars == nullptr) return 0;
+    const std::string spec(chars);
+    env->ReleaseStringUTFChars(filter_spec, chars);
+    return reinterpret_cast<FilterGraph*>(handle)->updateStatus(spec);
 }
 
 extern "C" JNIEXPORT void JNICALL

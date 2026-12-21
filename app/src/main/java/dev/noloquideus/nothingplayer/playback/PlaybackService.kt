@@ -172,7 +172,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
         PcmOwnerCoordinator.setListener {
-            widgetScope.launch { equalizer.apply(runtime.equalizerSettings.value) }
+            equalizer.apply(runtime.equalizerSettings.value)
         }
         widgetScope.launch { runtime.equalizerSettings.collect { nativeDsp.setSettings(it); equalizer.apply(it) } }
         widgetJob = widgetScope.launch {

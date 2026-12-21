@@ -55,7 +55,10 @@ class PcmContinuityTest {
             val input = FloatArray(512) { 0.4f }
             repeat(8) { router.process(input) }
             router.setSettings(enabled.copy(enabled = false))
-            router.process(input)
+            repeat(24) {
+                router.process(input)
+                Thread.sleep(10)
+            }
             val tail = router.drain()
             assertEquals(0, tail.size)
         } finally {
@@ -246,6 +249,109 @@ class PcmContinuityTest {
             val repeated = counts.filter { it.value > 128 }
             assertTrue("PCM markers repeated across the switch: $repeated", repeated.isEmpty())
             assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            val ordered = seen.filter { value -> counts.getValue(value) == 128 }.distinct()
+            assertTrue("Switch dropped PCM markers: seen=${ordered.size} generated=${marker - 1}", ordered.size >= 8)
+            for (index in 1 until ordered.size) {
+                assertTrue("PCM markers left chronological order: ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
+            }
+            val expectedFrames = (marker - 1) * 128
+            assertTrue("Switch lost PCM frames: output=${seen.size} input=$expectedFrames", seen.size + 512 >= expectedFrames)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun drainEmitsHeldLatencyAlignmentTailWhenDspTurnsOff() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false, gains = List(10) { if (it == 5) .5f else 0f }))
+            val input = FloatArray(512) { 0.25f }
+            repeat(12) { router.process(input) }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            waitUntil(router, { input }, AudioEngineType.NOTHING_DSP)
+            repeat(4) { router.process(input) }
+            router.setSettings(EqualizerSettings(enabled = false, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            router.process(input)
+            val tail = router.drain()
+            assertTrue("Disabling DSP dropped the held latency tail: size=${tail.size}", tail.isNotEmpty())
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun limiterToggleKeepsPcmContinuous() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var phase = 0
+            fun tone(): FloatArray = FloatArray(512) { index ->
+                val sample = (.2 * kotlin.math.sin(2.0 * Math.PI * 1_000.0 * phase / 48_000.0)).toFloat()
+                if (index % 2 == 1) phase++
+                sample
+            }
+            repeat(12) { router.process(tone()) }
+            router.setSettings(flat.copy(limiterEnabled = true))
+            var previous = 0f
+            var maxJump = 0f
+            var silent = 0
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                val output = router.process(tone())
+                if (output.isEmpty() || output.maxOf { abs(it) } < 0.01f) silent++
+                if (output.size >= 2) {
+                    for (index in output.indices step 2) {
+                        maxJump = maxOf(maxJump, abs(output[index] - previous))
+                        previous = output[index]
+                    }
+                }
+                if (router.latencySamples() > 0 && silent == 0 && maxJump < 0.08f) break
+                Thread.sleep(5)
+            }
+            assertTrue("Limiter toggle inserted silence: silent=$silent", silent == 0)
+            assertTrue("Limiter toggle jumped PCM: maxJump=$maxJump", maxJump < 0.08f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun secondSwitchWaitsForTheActiveCrossfade() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            val fir = nothing.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            router.setSettings(nothing)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Float>()
+            repeat(6) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
+            router.setSettings(fir)
+            router.process(block())
+            router.setSettings(nothing)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.NOTHING_DSP) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+                Thread.sleep(5)
+            }
+            repeat(8) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+            }
+            val counts = seen.groupingBy { it }.eachCount()
+            val repeated = counts.filter { it.value > 128 }
+            assertTrue("Queued switch repeated PCM markers: $repeated", repeated.isEmpty())
+            val expectedFrames = (marker - 1) * 128
+            assertTrue("Queued switch lost PCM frames: output=${seen.size} input=$expectedFrames", seen.size + 768 >= expectedFrames)
         } finally {
             router.close()
         }

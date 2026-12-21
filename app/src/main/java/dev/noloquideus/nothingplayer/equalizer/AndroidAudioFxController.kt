@@ -22,11 +22,11 @@ class AndroidAudioFxController {
     private var sessionId: Int = 0
 
     @Synchronized
-    fun attach(audioSessionId: Int, settings: EqualizerSettings) {
+    fun attach(audioSessionId: Int, settings: EqualizerSettings): Boolean {
         if (audioSessionId <= 0) {
             release()
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "No audio session")
-            return
+            return false
         }
         if (sessionId != audioSessionId || equalizer == null) {
             release()
@@ -35,18 +35,19 @@ class AndroidAudioFxController {
             if (equalizer == null) {
                 sessionId = 0
                 DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, "Android Equalizer unavailable")
+                return false
             }
         }
-        apply(settings)
+        return apply(settings)
     }
 
     @Synchronized
-    fun apply(settings: EqualizerSettings) {
-        val effect = equalizer ?: return
+    fun apply(settings: EqualizerSettings): Boolean {
+        val effect = equalizer ?: return false
         if (!settings.enabled || !settings.androidAudioFx) {
             runCatching { effect.enabled = false }
             release()
-            return
+            return false
         }
         val failed = runCatching {
             if (!effect.hasControl()) error("Android AudioFX has no control of this session")
@@ -68,12 +69,12 @@ class AndroidAudioFxController {
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ACTIVE, "System Equalizer active (${effect.numberOfBands} bands)")
         }.exceptionOrNull()
         if (failed != null) {
-            // Some OEMs expose the class but reject control of the session.
-            // Keep playback alive and leave the effect disabled in that case.
             runCatching { effect.enabled = false }
             release()
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, failed.message ?: "System Equalizer rejected the session")
+            return false
         }
+        return true
     }
 
     @Synchronized
