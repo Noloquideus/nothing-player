@@ -26,6 +26,7 @@ class NativeRealtimeAudioProcessor(
     private val outputMeter = AudioSignalMeter()
     private var sampleScratch = FloatArray(0)
     private var processedScratch = FloatArray(0)
+    private var drainScratch = FloatArray(0)
     private var encodeScratch: ByteBuffer? = null
     var signalMonitoringEnabled = true
 
@@ -109,21 +110,34 @@ class NativeRealtimeAudioProcessor(
             for (index in 0 until sampleCount) samples[index] = values.get() / 32768f
         }
         val frame = if (sampleCount == samples.size) samples else samples.copyOf(sampleCount)
-        if (processedScratch.size < sampleCount + 8_192) {
-            processedScratch = FloatArray(sampleCount + 8_192)
+        val needed = sampleCount + engine.pendingOutputSamples() + 8_192
+        if (processedScratch.size < needed) {
+            processedScratch = FloatArray(needed)
             DspPerformanceMonitor.recordAllocation()
         }
         val started = System.nanoTime()
-        val processedCount = if (bypassUnsupportedChannels) {
+        var processedCount = if (bypassUnsupportedChannels) {
             frame.copyInto(processedScratch)
             sampleCount
         } else engine.processInto(frame, processedScratch)
+        while (!bypassUnsupportedChannels && engine.pendingOutputSamples() > 0 && processedCount < processedScratch.size) {
+            val room = processedScratch.size - processedCount
+            if (drainScratch.size < room) {
+                drainScratch = FloatArray(room)
+                DspPerformanceMonitor.recordAllocation()
+            }
+            val extra = engine.drainPendingInto(drainScratch)
+            if (extra <= 0) break
+            drainScratch.copyInto(processedScratch, processedCount, 0, extra)
+            processedCount += extra
+        }
         DspPerformanceMonitor.recordProcess(
             sampleRate = format.sampleRate,
             frames = sampleCount / format.channelCount.coerceAtLeast(1),
             elapsedNs = System.nanoTime() - started,
             activeFilters = engine.activeFilterCount(),
             fifoOccupancy = engine.fifoOccupancy(),
+            latencySamples = engine.latencySamples(),
         )
         outputMeter.gainReductionDb = outputGainReductionDb()
         outputMeter.excludesSystemPostEffect = settings.engine == AudioEngineType.ANDROID_AUDIO_FX || PcmOwnerCoordinator.ownsAudioFx()

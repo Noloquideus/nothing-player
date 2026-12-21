@@ -10,6 +10,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Keep leftover realtime PCM in a bounded output FIFO, stop FFmpeg from reprocessing a consumed block, and restore software DSP with a new generation after an AudioFX failure.
+- Count Signal Monitor skipped frames, cap crossfade pending buffers, fill latency without silence or marker replay, and publish DSP deadline misses separately from AudioTrack underruns.
 - Keep FIFO overflow blocks, and warm restored software DSP from history after an AudioFX failure.
 - Reuse realtime PCM, FFT and JNI buffers on the audio callback, skip inactive EQ bands, precompute per-frame coefficients, queue live DSP settings off the process lock, and move Signal Monitor analysis off the audio thread.
 - Keep the previous DSP engine running when preparation exceeds its budget, and pause Signal Monitor analysis while Studio and Audio Lab are closed.

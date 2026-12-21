@@ -347,13 +347,11 @@ struct FilterGraph {
                         outputFifo.pop_front();
                     }
                     if (dest != nullptr) {
-                        if (env->GetArrayLength(dest) < static_cast<jsize>(count)) {
-                            frameUnref(in);
-                            frameUnref(out);
-                            return nullptr;
-                        }
-                        if (count > 0) env->SetFloatArrayRegion(dest, 0, static_cast<jsize>(count), scratch.data());
-                        destLength = static_cast<jint>(count);
+                        const jsize capacity = env->GetArrayLength(dest);
+                        const jsize written = std::min(capacity, static_cast<jsize>(count));
+                        if (written > 0) env->SetFloatArrayRegion(dest, 0, written, scratch.data());
+                        for (size_t i = static_cast<size_t>(written); i < count; ++i) outputFifo.push_back(scratch[i]);
+                        destLength = written;
                     } else {
                         result = env->NewFloatArray(static_cast<jsize>(count));
                         if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());

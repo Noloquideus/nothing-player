@@ -74,6 +74,8 @@ interface RealtimeDspEngine : AutoCloseable {
         processed.copyInto(output, endIndex = count)
         return count
     }
+    fun pendingOutputSamples(): Int = 0
+    fun drainPendingInto(output: FloatArray): Int = 0
     /** Flushes delayed samples after the input stream has reached EOS. */
     fun drain(): FloatArray = floatArrayOf()
     fun latencySamples(): Int = 0
@@ -531,7 +533,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var heavyFuture: ScheduledFuture<*>? = null
     private var pcmHistory = SampleRing(4_096 * 2)
     private var outputHistory = SampleRing(4_096 * 2)
-    private var transition: Transition? = null
+    @Volatile private var transition: Transition? = null
     private var outputAlign: FrameDelay? = null
     private var outputAlignFrames = 0
     private var drained = false
@@ -549,8 +551,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     internal var maxCatchUpRounds = 64
     internal var catchUpDeadlineMs = 1_500L
     internal var engineFactory: ((AudioEngineType) -> RealtimeDspEngine?)? = null
-    private val settingsLock = Any()
-    @Volatile private var queuedSettings: EqualizerSettings? = null
+    private val settingsRef = java.util.concurrent.atomic.AtomicReference<EqualizerSettings?>(null)
+    private val historyLock = Any()
+    @Volatile private var resetPending = false
     private var oldScratch = FloatArray(0)
     private var newScratch = FloatArray(0)
     private var mixScratch = FloatArray(0)
@@ -558,6 +561,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var oldConcatScratch = FloatArray(0)
     private var newConcatScratch = FloatArray(0)
     private var processScratch = FloatArray(0)
+    private var oldCountedScratch = FloatArray(0)
+    private var newCountedScratch = FloatArray(0)
+    private var delayCountedScratch = FloatArray(0)
+    private var fifoChunkScratch = FloatArray(0)
+    private var pendingScratch = FloatArray(0)
 
 
     private data class Transition(
@@ -567,6 +575,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val totalFrames: Int,
         var elapsedFrames: Int = 0,
         var warmupFrames: Int = 0,
+        var warmupSkipFrames: Int = 0,
         var nextFrame: Long = 0L,
         val oldFifo: PcmFifo = PcmFifo(),
         val newFifo: PcmFifo = PcmFifo(),
@@ -584,14 +593,19 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         private var index = 0
 
 
+        var lastCount = 0
+            private set
+
+
         fun process(input: FloatArray, count: Int = input.size): FloatArray {
+            lastCount = count
             if (delay == 0) {
                 if (count == input.size) return input
-                if (outputScratch.size != count) outputScratch = FloatArray(count)
+                if (outputScratch.size < count) outputScratch = FloatArray(count)
                 input.copyInto(outputScratch, endIndex = count)
                 return outputScratch
             }
-            if (outputScratch.size != count) outputScratch = FloatArray(count)
+            if (outputScratch.size < count) outputScratch = FloatArray(count)
             val output = outputScratch
             val frames = count / channels
             for (frame in 0 until frames) {
@@ -847,7 +861,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
     override fun setSettings(settings: EqualizerSettings) {
-        synchronized(settingsLock) { queuedSettings = settings }
+        settingsRef.set(settings)
     }
 
 
@@ -857,12 +871,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    @Synchronized private fun applyQueuedSettings() {
-        val next = synchronized(settingsLock) {
-            val pending = queuedSettings
-            queuedSettings = null
-            pending
-        } ?: return
+    private fun applyQueuedSettings() {
+        val next = settingsRef.getAndSet(null) ?: return
         applySettingsNow(next)
     }
 
@@ -941,7 +951,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         preparation = prepareExecutor.submit {
             if (closed || revision != generation) return@submit
             val latest = synchronized(this) { this.settings }
-            val snapshot = synchronized(this) { Triple(pcmHistory.snapshot(), historySerial, historySamples) }
+            val snapshot = synchronized(historyLock) { Triple(pcmHistory.snapshot(), historySerial, historySamples) }
             val engine = newEngine(latest.engine)
             val prepareStarted = System.nanoTime()
             val result = runCatching {
@@ -1046,24 +1056,51 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
     }
 
-    @Synchronized override fun process(input: FloatArray): FloatArray {
+    override fun process(input: FloatArray): FloatArray {
         applyQueuedSettings()
-        if (processScratch.size < input.size + pendingOutput.size + 8_192) {
-            processScratch = FloatArray(input.size + pendingOutput.size + 8_192)
-            DspPerformanceMonitor.recordAllocation()
+        val produced = produceLocked(input)
+        if (pendingOutput.isEmpty()) return produced.copyOf()
+        val combined = FloatArray(produced.size + pendingOutput.size)
+        produced.copyInto(combined)
+        pendingOutput.copyInto(combined, produced.size)
+        pendingOutput = FloatArray(0)
+        return combined
+    }
+
+
+    override fun processInto(input: FloatArray, output: FloatArray): Int {
+        applyQueuedSettings()
+        return copyOut(produceLocked(input), output)
+    }
+
+
+    override fun pendingOutputSamples(): Int = pendingOutput.size
+
+
+    override fun drainPendingInto(output: FloatArray): Int {
+        if (pendingOutput.isEmpty() || output.isEmpty()) return 0
+        val count = minOf(pendingOutput.size, output.size)
+        pendingOutput.copyInto(output, endIndex = count)
+        if (count == pendingOutput.size) {
+            pendingOutput = FloatArray(0)
+        } else {
+            val remain = pendingOutput.size - count
+            pendingScratch = ensureScratch(pendingScratch, remain)
+            pendingOutput.copyInto(pendingScratch, startIndex = count, endIndex = pendingOutput.size)
+            pendingOutput = pendingScratch.copyOf(remain)
         }
-        val count = processIntoLocked(input, processScratch)
-        return processScratch.copyOf(count)
+        return count
     }
 
 
-    @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
-        applyQueuedSettings()
-        return processIntoLocked(input, output)
-    }
+    internal fun transitionPendingSamples(): Int = (transition?.pendingOld?.size ?: 0) + (transition?.pendingNew?.size ?: 0)
 
 
-    private fun processIntoLocked(input: FloatArray, output: FloatArray): Int {
+    private fun produceLocked(input: FloatArray): FloatArray {
+        if (resetPending) {
+            resetPending = false
+            active?.engine?.reset()
+        }
         hasProcessedAudio = true
         drained = false
         if (PcmOwnerCoordinator.audioFxActivationFailed && settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
@@ -1073,10 +1110,10 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             restoreSoftwareAfterAudioFxFailure()
         }
         if (prepared == null && transition == null && active?.engine == null) {
-            val aligned = outputAlign?.process(input) ?: input
+            val aligned = countedDelay(outputAlign, input, input.size, delayCountedScratch) { delayCountedScratch = it } ?: input
             rememberHistory(input)
             rememberOutput(aligned)
-            return copyOut(emitPending(concat(aligned, flushDisabledHold(input))), output)
+            return emitPending(concat(aligned, flushDisabledHold(input)))
         }
         var candidate = prepared?.takeIf {
             it.request.revision == generation &&
@@ -1118,7 +1155,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 rememberHistory(input)
                 val held = processActive(input)
                 rememberOutput(held)
-                return copyOut(emitPending(held), output)
+                return emitPending(held)
             }
             val previous = active
             active = next
@@ -1138,6 +1175,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 val fadeFrames = (sampleRate * 0.04f).toInt().coerceAtLeast(1)
                 val oldExtra = (target - oldLatency).coerceAtLeast(0)
                 val newExtra = (target - newLatency).coerceAtLeast(0)
+                val warmupTarget = maxOf(oldExtra, newExtra)
                 val oldDelay = FrameDelay(channels, oldExtra)
                 val newDelay = FrameDelay(channels, newExtra)
                 outputAlign = null
@@ -1147,6 +1185,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     oldDelay,
                     newDelay,
                     fadeFrames,
+                    warmupSkipFrames = 0,
                     oldFifo = PcmFifo(maxSamples = transitionFifoMaxSamples),
                     newFifo = PcmFifo(maxSamples = transitionFifoMaxSamples),
                     oldAlign = heldAlign,
@@ -1167,14 +1206,30 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         markProcessed(input)
         rememberHistory(input)
         rememberOutput(produced)
-        return copyOut(emitPending(concat(produced, flushDisabledHold(input))), output)
+        return emitPending(concat(produced, flushDisabledHold(input)))
     }
 
 
     private fun copyOut(source: FloatArray, output: FloatArray): Int {
         val count = minOf(source.size, output.size)
         source.copyInto(output, endIndex = count)
+        if (count < source.size) stashPending(source, count, source.size)
         return count
+    }
+
+
+    private fun stashPending(source: FloatArray, from: Int, to: Int) {
+        val extra = to - from
+        if (extra <= 0) return
+        val limit = 384_000 * channels.coerceAtLeast(1)
+        val kept = pendingOutput
+        val room = (limit - kept.size).coerceAtLeast(0)
+        val take = extra.coerceAtMost(room)
+        if (take <= 0) return
+        pendingScratch = ensureScratch(pendingScratch, kept.size + take)
+        kept.copyInto(pendingScratch)
+        source.copyInto(pendingScratch, kept.size, from, from + take)
+        pendingOutput = pendingScratch.copyOf(kept.size + take)
     }
 
 
@@ -1240,7 +1295,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             return
         }
         catchUpRevision = revision
-        val work = CatchWork(candidate, pcmHistory.snapshot(), historySerial, historySamples)
+        val work = CatchWork(candidate, synchronized(historyLock) { pcmHistory.snapshot() }, historySerial, historySamples)
         prepareExecutor.execute {
             var followUp: Prepared? = null
             try {
@@ -1285,10 +1340,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     private fun catchUpExpired(candidate: Prepared): Boolean {
+        if (candidate.warmedOnce && candidate.catchUpRounds < maxCatchUpRounds) return false
         if (candidate.catchUpRounds >= maxCatchUpRounds) return true
         if (catchUpStartedNs == 0L) return false
         val elapsed = (System.nanoTime() - catchUpStartedNs) / 1_000_000L
-        return elapsed >= catchUpDeadlineMs && candidate.historySerial == 0L
+        return elapsed >= catchUpDeadlineMs && !candidate.warmedOnce
     }
 
 
@@ -1313,13 +1369,18 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             engine.reset()
             engine.setSettings(settings)
             if (engine.configurationAccepted()) {
+                val snapshot = synchronized(historyLock) { Triple(pcmHistory.snapshot(), historySerial, historySamples) }
+                val warmed = if (snapshot.first.isEmpty()) floatArrayOf() else engine.process(snapshot.first)
+                val revision = ++generation
+                catchUpRevision = 0L
+                catchUpStartedNs = 0L
                 prepared = saved.copy(
-                    request = saved.request.copy(settings = settings, engine = owner, sampleRate = sampleRate, channels = channels),
-                    historySerial = 0L,
-                    warmedOnce = false,
-                    warmedSamples = 0L,
+                    request = saved.request.copy(revision = revision, settings = settings, engine = owner, sampleRate = sampleRate, channels = channels),
+                    warmed = warmed,
+                    historySerial = snapshot.second,
+                    warmedOnce = true,
+                    warmedSamples = snapshot.third,
                 )
-                scheduleCatchUp(prepared!!)
                 return
             }
             engine.close()
@@ -1384,14 +1445,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             input.copyInto(oldScratch)
             input.size
         }
-        val aligned = outputAlign?.process(oldScratch, processedCount) ?: if (processedCount == oldScratch.size) oldScratch else {
-            if (mixScratch.size != processedCount) {
-                mixScratch = FloatArray(processedCount)
-                DspPerformanceMonitor.recordAllocation()
-            }
-            oldScratch.copyInto(mixScratch, endIndex = processedCount)
-            mixScratch
-        }
+        val aligned = countedDelay(outputAlign, oldScratch, processedCount, delayCountedScratch) { delayCountedScratch = it }
+            ?: countedInto(oldScratch, processedCount, oldCountedScratch) { oldCountedScratch = it }
         if (skipActiveFrames <= 0) return aligned
         val width = channels.coerceAtLeast(1)
         val frames = aligned.size / width
@@ -1399,12 +1454,29 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         skipActiveFrames -= skip
         if (skip >= frames) return floatArrayOf()
         val kept = aligned.size - skip * width
-        if (mixScratch.size != kept) {
-            mixScratch = FloatArray(kept)
+        mixScratch = ensureScratch(mixScratch, kept)
+        aligned.copyInto(mixScratch, startIndex = skip * width, endIndex = aligned.size)
+        return countedInto(mixScratch, kept, oldCountedScratch) { oldCountedScratch = it }
+    }
+
+
+    private fun countedInto(source: FloatArray, count: Int, scratch: FloatArray, store: (FloatArray) -> Unit): FloatArray {
+        if (source.size == count) return source
+        var dest = scratch
+        if (dest.size < count) {
+            dest = FloatArray(count)
+            store(dest)
             DspPerformanceMonitor.recordAllocation()
         }
-        aligned.copyInto(mixScratch, startIndex = skip * width, endIndex = aligned.size)
-        return mixScratch
+        source.copyInto(dest, endIndex = count)
+        return if (dest.size == count) dest else dest.copyOf(count)
+    }
+
+
+    private fun countedDelay(delay: FrameDelay?, input: FloatArray, count: Int, scratch: FloatArray, store: (FloatArray) -> Unit): FloatArray? {
+        if (delay == null) return null
+        val output = delay.process(input, count)
+        return countedInto(output, delay.lastCount, scratch, store)
     }
 
 
@@ -1420,8 +1492,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             input.copyInto(oldScratch)
             input.size
         }
-        val oldAligned = fading.oldAlign?.process(oldScratch, oldCount) ?: oldScratch
-        val oldAlignedCount = if (fading.oldAlign == null) oldCount else oldAligned.size
+        val oldAligned = countedDelay(fading.oldAlign, oldScratch, oldCount, delayCountedScratch) { delayCountedScratch = it }
+            ?: countedInto(oldScratch, oldCount, oldCountedScratch) { oldCountedScratch = it }
+        val oldAlignedCount = oldAligned.size
         val newCount = if (current?.request?.settings?.enabled == true) current.engine?.processInto(input, newScratch) ?: run {
             input.copyInto(newScratch)
             input.size
@@ -1429,25 +1502,69 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             input.copyInto(newScratch)
             input.size
         }
-        val oldDelayed = fading.oldDelay.process(oldAligned, oldAlignedCount)
-        val newDelayed = fading.newDelay.process(newScratch, newCount)
+        val oldDelayed = countedDelay(fading.oldDelay, oldAligned, oldAlignedCount, oldCountedScratch) { oldCountedScratch = it } ?: oldAligned
+        val newDelayed = countedDelay(fading.newDelay, newScratch, newCount, newCountedScratch) { newCountedScratch = it }
+            ?: countedInto(newScratch, newCount, newCountedScratch) { newCountedScratch = it }
         val warmupTarget = maxOf(fading.oldDelay.delayFrames, fading.newDelay.delayFrames)
+        val width = channels.coerceAtLeast(1)
         if (fading.warmupFrames < warmupTarget) {
-            fading.warmupFrames += input.size / channels.coerceAtLeast(1)
-            return oldDelayed
+            fading.warmupFrames += input.size / width
+            val delayedSilent = oldDelayed.isEmpty() || oldDelayed.maxOf { kotlin.math.abs(it) } < 1.0e-6f
+            return if (delayedSilent) oldAligned else oldDelayed
         }
         val oldBlock = concatInto(fading.pendingOld, oldDelayed, true)
         val newBlock = concatInto(fading.pendingNew, newDelayed, false)
-        val oldWritten = oldBlock.isEmpty() || fading.oldFifo.write(oldBlock, channels)
-        val newWritten = newBlock.isEmpty() || fading.newFifo.write(newBlock, channels)
-        fading.pendingOld = if (oldWritten) floatArrayOf() else oldBlock.copyOf()
-        fading.pendingNew = if (newWritten) floatArrayOf() else newBlock.copyOf()
-        if (!oldWritten || !newWritten) {
-            return mixAvailable(fading)
+        val pendingLimit = transitionFifoMaxSamples
+        if (oldBlock.size > pendingLimit || newBlock.size > pendingLimit) {
+            fading.pendingOld = floatArrayOf()
+            fading.pendingNew = floatArrayOf()
+            return concat(mixAvailable(fading), finishTransition(fading, takeNewContinuation(fading)))
+        }
+        writePending(fading, oldBlock, newBlock)
+        if (fading.pendingOld.size + fading.pendingNew.size > pendingLimit) {
+            fading.pendingOld = floatArrayOf()
+            fading.pendingNew = floatArrayOf()
+            return concat(mixAvailable(fading), finishTransition(fading, takeNewContinuation(fading)))
+        }
+        if (fading.pendingOld.isNotEmpty() || fading.pendingNew.isNotEmpty()) {
+            val mixed = mixAvailable(fading)
+            return if (mixed.isEmpty()) oldAligned else mixed
         }
         val mixed = mixAvailable(fading)
         if (fading.elapsedFrames >= fading.totalFrames) return concat(mixed, finishTransition(fading, takeNewContinuation(fading)))
         return mixed
+    }
+
+
+    private fun writePending(fading: Transition, oldBlock: FloatArray, newBlock: FloatArray) {
+        val oldWritten = writeFifoChunks(fading.oldFifo, oldBlock)
+        val newWritten = writeFifoChunks(fading.newFifo, newBlock)
+        fading.pendingOld = leftoverAfter(oldBlock, oldWritten)
+        fading.pendingNew = leftoverAfter(newBlock, newWritten)
+    }
+
+
+    private fun leftoverAfter(samples: FloatArray, written: Int): FloatArray {
+        if (written >= samples.size) return floatArrayOf()
+        val leftover = samples.copyOfRange(written, samples.size)
+        val pendingLimit = transitionFifoMaxSamples
+        return if (leftover.size <= pendingLimit) leftover else leftover.copyOf(pendingLimit)
+    }
+
+
+    private fun writeFifoChunks(fifo: PcmFifo, samples: FloatArray): Int {
+        if (samples.isEmpty()) return 0
+        var offset = 0
+        val chunk = 2_048 * channels.coerceAtLeast(1)
+        fifoChunkScratch = ensureScratch(fifoChunkScratch, chunk)
+        while (offset < samples.size) {
+            val end = minOf(samples.size, offset + chunk)
+            val count = end - offset
+            samples.copyInto(fifoChunkScratch, 0, offset, end)
+            if (!fifo.write(fifoChunkScratch, channels, count)) return offset
+            offset = end
+        }
+        return samples.size
     }
 
 
@@ -1529,9 +1646,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     private fun rememberHistory(input: FloatArray) {
-        pcmHistory.append(input)
-        historySamples += input.size.toLong()
-        historySerial++
+        synchronized(historyLock) {
+            pcmHistory.append(input)
+            historySamples += input.size.toLong()
+            historySerial++
+        }
     }
 
 
@@ -1575,7 +1694,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
         val current = active ?: return emitPending(floatArrayOf())
         val tail = if (current.request.settings.enabled && current.processedEnabled) current.engine?.drain() ?: floatArrayOf() else floatArrayOf()
-        val aligned = outputAlign?.process(tail) ?: tail
+        val aligned = countedDelay(outputAlign, tail, tail.size, delayCountedScratch) { delayCountedScratch = it } ?: tail
         val held = outputAlign?.drain() ?: floatArrayOf()
         outputAlign = null
         outputAlignFrames = 0
@@ -1762,11 +1881,24 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
     }
 
 
+    override fun pendingOutputSamples(): Int = pendingOutput.size
+
+
+    override fun drainPendingInto(output: FloatArray): Int {
+        if (pendingOutput.isEmpty() || output.isEmpty()) return 0
+        val count = minOf(pendingOutput.size, output.size)
+        pendingOutput.copyInto(output, endIndex = count)
+        pendingOutput = if (count == pendingOutput.size) FloatArray(0) else pendingOutput.copyOfRange(count, pendingOutput.size)
+        return count
+    }
+
+
     override fun processInto(input: FloatArray, output: FloatArray): Int {
         val jniStarted = System.nanoTime()
-        val written = FfmpegNative.processFilterGraphInto(graph, input, output)
+        val written = if (graph != 0L) FfmpegNative.processFilterGraphInto(graph, input, output) else -1
         DspPerformanceMonitor.recordJni(System.nanoTime() - jniStarted)
         if (written >= 0) return compensateDelayInto(output, written, output)
+        if (graph != 0L) return 0
         return super.processInto(input, output)
     }
 
@@ -1825,15 +1957,18 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
             return 0
         }
         if (pendingCount == 0) {
-            if (source !== output) source.copyInto(output, endIndex = sourceCount)
-            return sourceCount
+            val written = minOf(sourceCount, output.size)
+            if (source !== output) source.copyInto(output, endIndex = written)
+            if (written < sourceCount) pendingOutput = source.copyOfRange(written, sourceCount)
+            return written
         }
-        if (output.size < total) return 0
-        if (source === output) source.copyInto(output, pendingCount, 0, sourceCount)
-        else source.copyInto(output, pendingCount, 0, sourceCount)
-        pendingOutput.copyInto(output, endIndex = pendingCount)
-        pendingOutput = FloatArray(0)
-        return total
+        val written = minOf(total, output.size)
+        val combined = if (delayScratch.size < total) FloatArray(total).also { delayScratch = it } else delayScratch
+        pendingOutput.copyInto(combined, endIndex = pendingCount)
+        source.copyInto(combined, pendingCount, 0, sourceCount)
+        combined.copyInto(output, endIndex = written)
+        pendingOutput = if (written < total) combined.copyOfRange(written, total) else FloatArray(0)
+        return written
     }
 }
 

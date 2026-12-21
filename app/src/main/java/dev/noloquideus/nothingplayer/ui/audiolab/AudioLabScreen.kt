@@ -96,8 +96,8 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
             ) {
                 Text(title, color = Color.White, fontWeight = FontWeight.Bold)
                 Text(
-                    if (active) "LIVE" else "WAITING",
-                    color = if (active) Color(0xFF3FC98A) else Color.Gray,
+                    if (!active) "WAITING" else if (metrics.incomplete) "INCOMPLETE" else "LIVE",
+                    color = if (active && !metrics.incomplete) Color(0xFF3FC98A) else Color.Gray,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }

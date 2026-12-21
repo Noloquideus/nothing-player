@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.equalizer
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import dev.noloquideus.nothingplayer.playback.AudioSignalMeter
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -77,6 +78,49 @@ class SignalMonitorTapTest {
         } finally {
             chain.close()
         }
+    }
+
+
+    @Test
+    fun resetAndReleaseDuringAnalysisDoNotCrashTheWorker() {
+        val meter = AudioSignalMeter()
+        meter.onMetrics = { }
+        meter.configure(48_000, 2)
+        val samples = FloatArray(512) { 0.2f }
+        val worker = Thread {
+            repeat(200) { meter.observeInterleaved(samples) }
+        }
+        worker.start()
+        repeat(40) {
+            meter.resetStream()
+            meter.reset()
+        }
+        worker.join(2_000)
+        meter.release()
+        meter.configure(48_000, 2)
+        meter.observeInterleaved(samples)
+        meter.release()
+        assertFalse(worker.isAlive)
+    }
+
+
+    @Test
+    fun fullAnalysisQueueCountsSkippedFramesAndMarksMetricsIncomplete() {
+        val meter = AudioSignalMeter()
+        var latest: AudioSignalMetrics? = null
+        meter.onMetrics = { latest = it }
+        meter.configure(48_000, 2)
+        val samples = FloatArray(4_096) { 0.25f }
+        repeat(400) { meter.observeInterleaved(samples) }
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline && (latest == null || meter.skippedFrameCount() == 0)) {
+            meter.observeInterleaved(samples)
+            Thread.sleep(5)
+        }
+        assertTrue("Signal Monitor skipped no frames after queue overflow", meter.skippedFrameCount() > 0)
+        val published = latest
+        if (published != null) assertTrue(published.incomplete)
+        meter.release()
     }
 
 

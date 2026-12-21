@@ -23,6 +23,7 @@ data class AudioSignalMetrics(
     val clipping: Boolean = false,
     val available: Boolean = false,
     val excludesSystemPostEffect: Boolean = false,
+    val incomplete: Boolean = false,
 ) {
     /** Keeps snapshots safe for UI rendering even if a processor reports bad input. */
     fun sanitized(): AudioSignalMetrics = copy(

@@ -1,8 +1,8 @@
 package dev.noloquideus.nothingplayer.ui.dsp
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,7 +35,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 @Composable
 fun DspPerformanceScreen(onBack: () -> Unit) {
     val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
-    val stable = snapshot.live && snapshot.budgetUsage < 0.5f && snapshot.processingMs <= snapshot.budgetMs
+    val live = snapshot.live
+    val stable = live && snapshot.stable
     Surface(color = MaterialTheme.colorScheme.background) {
         ScreenChrome("DSP PERFORMANCE", "Realtime budget", onBack) {
             Column(
@@ -41,42 +46,58 @@ fun DspPerformanceScreen(onBack: () -> Unit) {
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Interactive model of PCM budget", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(if (stable) "STABLE" else if (snapshot.live) "LOAD" else "WAITING", color = if (stable) Color(0xFF3FC98A) else NothingRed, style = MaterialTheme.typography.labelSmall)
+                            Text("Realtime CPU budget", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(if (!live) "WAITING" else if (stable) "LIVE · STABLE" else "LIVE · LOAD", color = if (stable) Color(0xFF3FC98A) else NothingRed, style = MaterialTheme.typography.labelSmall)
                         }
+                        Text(if (live) "${"%.1f".format(snapshot.budgetUsage * 100f)}%" else "--", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                        BudgetChart(snapshot.history, Modifier.fillMaxWidth().height(120.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PerfChip("Sample rate", if (snapshot.live) sampleRateLabel(snapshot.sampleRate) else "--", Modifier.weight(1f))
-                            PerfChip("Frames / block", if (snapshot.live) snapshot.framesPerBlock.toString() else "--", Modifier.weight(1f))
-                        }
-                        Text("Estimated realtime budget usage", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                        Text("${"%.1f".format(snapshot.budgetUsage * 100f)}%", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                        Box(Modifier.fillMaxWidth().height(8.dp).background(Color(0xFF2A2A2A), RoundedCornerShape(8.dp))) {
-                            Box(
-                                Modifier.fillMaxWidth(snapshot.budgetUsage.coerceIn(0f, 1f)).height(8.dp)
-                                    .background(if (snapshot.budgetUsage < 0.5f) Color(0xFF3FC98A) else NothingRed, RoundedCornerShape(8.dp)),
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PerfChip("Block duration", if (snapshot.live) "${"%.2f".format(snapshot.budgetMs)} ms" else "--", Modifier.weight(1f))
-                            PerfChip("Processing time", if (snapshot.live) "${"%.2f".format(snapshot.processingMs)} ms" else "--", Modifier.weight(1f))
+                            PerfChip("P50", if (live) "${"%.2f".format(snapshot.p50Ms)} ms" else "--", Modifier.weight(1f))
+                            PerfChip("P95", if (live) "${"%.2f".format(snapshot.p95Ms)} ms" else "--", Modifier.weight(1f))
+                            PerfChip("P99", if (live) "${"%.2f".format(snapshot.p99Ms)} ms" else "--", Modifier.weight(1f))
                         }
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PerfChip("DSP deadline misses", snapshot.deadlineMisses.toString(), Modifier.weight(1f))
+                    PerfChip("Audio underruns", snapshot.underruns.toString(), Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PerfChip("Active filters", snapshot.activeFilters.toString(), Modifier.weight(1f))
+                    PerfChip("JNI duration", if (live) "${"%.2f".format(snapshot.jniMs)} ms" else "--", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PerfChip("DSP latency", if (live) "${"%.2f".format(snapshot.latencyMs)} ms" else "--", Modifier.weight(1f))
+                    PerfChip("Preparation", "${"%.2f".format(snapshot.prepareMs)} ms", Modifier.weight(1f))
+                }
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Recommended diagnostics", color = Color.White, fontWeight = FontWeight.Bold)
-                        PerfRow("P50 / P95 / P99 processing time", if (snapshot.live) "${"%.2f".format(snapshot.p50Ms)} / ${"%.2f".format(snapshot.p95Ms)} / ${"%.2f".format(snapshot.p99Ms)} ms" else "--")
-                        PerfRow("Maximum processing time", if (snapshot.live) "${"%.2f".format(snapshot.maxProcessingMs)} ms" else "--")
-                        PerfRow("Audio underruns", snapshot.underruns.toString())
-                        PerfRow("Allocations per second", snapshot.allocationsPerSecond.toString())
-                        PerfRow("DSP preparation time", "${"%.2f".format(snapshot.prepareMs)} ms")
-                        PerfRow("JNI processing time", "${"%.2f".format(snapshot.jniMs)} ms")
-                        PerfRow("Active filters", snapshot.activeFilters.toString())
-                        PerfRow("PCM FIFO occupancy", snapshot.fifoOccupancy.toString())
+                        PerfRow("Sample rate", if (live) sampleRateLabel(snapshot.sampleRate) else "--")
+                        PerfRow("Frames / block", if (live) snapshot.framesPerBlock.toString() else "--")
+                        PerfRow("Engine processing time", if (live) "${"%.2f".format(snapshot.processingMs)} ms" else "--")
+                        PerfRow("Tracked buffer allocations/sec", snapshot.allocationsPerSecond.toString())
+                        PerfRow("Buffered frames / capacity", "${snapshot.fifoOccupancy} / ${snapshot.fifoCapacity}")
                     }
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun BudgetChart(history: FloatArray, modifier: Modifier) {
+    Canvas(modifier.background(Color(0xFF111111), RoundedCornerShape(14.dp)).padding(8.dp)) {
+        val limitY = size.height * 0.2f
+        drawLine(Color(0x66FF3B30), Offset(0f, limitY), Offset(size.width, limitY), strokeWidth = 2f)
+        if (history.size < 2) return@Canvas
+        val path = Path()
+        history.forEachIndexed { index, value ->
+            val x = size.width * index / (history.size - 1).coerceAtLeast(1)
+            val y = size.height * (1f - value.coerceIn(0f, 1.2f) / 1.2f)
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, Color(0xFF3FC98A), style = Stroke(width = 4f, cap = StrokeCap.Round))
     }
 }
 

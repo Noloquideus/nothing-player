@@ -448,9 +448,15 @@ class PcmContinuityTest {
             repeat(8) { seen += router.process(block()).firstOrNull() ?: 0f }
             router.setSettings(flat.copy(limiterEnabled = true))
             val deadline = System.currentTimeMillis() + 5_000
+            var skipped = 0
             while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
                 seen += router.process(block()).firstOrNull() ?: 0f
                 Thread.sleep(5)
+            }
+            val latency = router.latencySamples()
+            while (skipped < latency) {
+                val output = router.process(block())
+                skipped += output.size / 2
             }
             repeat(12) { seen += router.process(block()).firstOrNull() ?: 0f }
             seen += router.drain().firstOrNull() ?: 0f
@@ -461,7 +467,7 @@ class PcmContinuityTest {
             }
             assertTrue("Limiter latency never engaged", router.latencySamples() > 0)
             for (index in 1 until ordered.size) {
-                assertTrue("Latency increase replayed PCM marker ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
+                assertTrue("Latency increase replayed PCM marker ${ordered[index - 1]} then ${ordered[index]} seen=$ordered", ordered[index] > ordered[index - 1])
             }
         } finally {
             router.close()
@@ -531,6 +537,99 @@ class PcmContinuityTest {
             for (index in 1 until ordered.size) {
                 assertTrue("FIFO overflow leftover frames left chronological order: ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
             }
+            assertTrue("Transition pending grew past the FIFO cap: ${router.transitionPendingSamples()}", router.transitionPendingSamples() <= router.transitionFifoMaxSamples * 2)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun shortProcessIntoKeepsLeftoverMarkersForTheNextDrain() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f }))
+            val input = FloatArray(256) { index -> (index + 1) / 1_000f }
+            val first = FloatArray(64)
+            val written = router.processInto(input, first)
+            assertEquals(64, written)
+            assertTrue(router.pendingOutputSamples() > 0)
+            val rest = FloatArray(router.pendingOutputSamples())
+            val drained = router.drainPendingInto(rest)
+            assertEquals(rest.size, drained)
+            val combined = first + rest
+            assertEquals(input.size, combined.size)
+            for (index in input.indices) {
+                assertEquals(input[index], combined[index], 0.0001f)
+            }
+            assertEquals(0, router.pendingOutputSamples())
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun limiterLatencyFillDoesNotInsertSilenceOnANonZeroInput() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            val input = FloatArray(256) { 0.22f }
+            repeat(8) { router.process(input) }
+            router.setSettings(flat.copy(limiterEnabled = true))
+            var silent = 0
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
+                val output = router.process(input)
+                if (output.isEmpty() || output.maxOf { abs(it) } < 0.01f) silent++
+                Thread.sleep(5)
+            }
+            repeat(8) {
+                val output = router.process(input)
+                if (output.isEmpty() || output.maxOf { abs(it) } < 0.01f) silent++
+            }
+            assertTrue("Limiter latency never engaged", router.latencySamples() > 0)
+            assertTrue("Latency fill inserted silence on a non-zero input: silent=$silent", silent == 0)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxActivationFailureRestoresSoftwareOwnerWithoutStickingBypass() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, preampDb = 6f)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.ANDROID_AUDIO_FX))
+            val ready = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < ready && !PcmOwnerCoordinator.ownsAudioFx()) {
+                router.process(input)
+                Thread.sleep(5)
+            }
+            assertTrue("AudioFX never became the PCM owner", PcmOwnerCoordinator.ownsAudioFx())
+            PcmOwnerCoordinator.rejectAudioFxActivation()
+            var restored = false
+            var peak = 0f
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                peak = maxOf(peak, router.process(input).maxOf { abs(it) })
+                if (PcmOwnerCoordinator.ownsNothingDsp()) {
+                    restored = true
+                    repeat(8) { peak = maxOf(peak, router.process(input).maxOf { abs(it) }) }
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("Software DSP did not return after AudioFX activation failed", restored)
+            assertTrue("Software restore left bypass stuck: peak=$peak", peak > 0.25f)
         } finally {
             router.close()
         }

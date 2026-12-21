@@ -8,6 +8,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -17,32 +18,33 @@ class AudioSignalMeter {
     var onMetrics: ((AudioSignalMetrics) -> Unit)? = null
     var excludesSystemPostEffect = false
     var gainReductionDb = 0f
-    private var sampleRate = 48_000
-    private var channels = 2
+    @Volatile private var sampleRate = 48_000
+    @Volatile private var channels = 2
     private var monitorFrames = 0
     private var monitorSumSquares = 0.0
     private var monitorLeftPeak = 0f
     private var monitorRightPeak = 0f
     private var monitorTruePeak = 0f
     private var previousSamples = FloatArray(0)
+    private var frameScratch = FloatArray(2)
     private var loudnessMeter: NativeLoudnessMeter? = null
     private var decodeScratch = FloatArray(0)
-    private val queue = ArrayBlockingQueue<FloatArray>(8)
+    private val queue = ArrayBlockingQueue<MeterCommand>(16)
     private val pool = ArrayBlockingQueue<FloatArray>(8)
     private val running = AtomicBoolean(false)
+    private val skippedFrames = AtomicInteger(0)
+    @Volatile private var windowIncomplete = false
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "nothing-signal-monitor").apply { isDaemon = true }
     }
 
 
+    fun skippedFrameCount(): Int = skippedFrames.get()
+
+
     fun configure(sampleRate: Int, channels: Int) {
-        this.sampleRate = sampleRate.coerceAtLeast(1)
-        this.channels = channels.coerceAtLeast(1)
-        previousSamples = FloatArray(this.channels)
-        loudnessMeter?.close()
-        loudnessMeter = if (this.channels <= 2) runCatching { NativeLoudnessMeter(this.sampleRate, this.channels) }.getOrNull() else null
-        reset()
         startWorker()
+        offerControl(MeterCommand.Configure(sampleRate.coerceAtLeast(1), channels.coerceAtLeast(1)))
     }
 
 
@@ -75,6 +77,85 @@ class AudioSignalMeter {
 
 
     fun reset() {
+        offerControl(MeterCommand.Reset)
+    }
+
+
+    fun resetStream() {
+        offerControl(MeterCommand.ResetStream)
+    }
+
+
+    fun release() {
+        offerControl(MeterCommand.Release)
+    }
+
+
+    private fun observeInterleavedInternal(samples: FloatArray, sampleCount: Int) {
+        if (onMetrics == null || sampleCount <= 0) return
+        startWorker()
+        val copy = obtain(sampleCount)
+        samples.copyInto(copy, endIndex = sampleCount)
+        if (!queue.offer(MeterCommand.Process(copy, sampleCount))) {
+            skippedFrames.addAndGet(sampleCount / channels.coerceAtLeast(1))
+            windowIncomplete = true
+            recycle(copy)
+        }
+    }
+
+
+    private fun offerControl(command: MeterCommand) {
+        startWorker()
+        if (queue.offer(command)) return
+        val kept = ArrayList<MeterCommand>(queue.size)
+        queue.drainTo(kept)
+        kept.forEach { queued ->
+            if (queued is MeterCommand.Process) {
+                skippedFrames.addAndGet(queued.sampleCount / channels.coerceAtLeast(1))
+                windowIncomplete = true
+                recycle(queued.samples)
+            }
+        }
+        queue.offer(command)
+    }
+
+
+    private fun startWorker() {
+        if (!running.compareAndSet(false, true)) return
+        worker.execute {
+            while (running.get()) {
+                val command = queue.poll()
+                if (command == null) {
+                    Thread.sleep(4)
+                    continue
+                }
+                when (command) {
+                    is MeterCommand.Configure -> applyConfigure(command.sampleRate, command.channels)
+                    MeterCommand.Reset -> applyReset()
+                    MeterCommand.ResetStream -> applyResetStream()
+                    MeterCommand.Release -> applyRelease()
+                    is MeterCommand.Process -> {
+                        analyze(command.samples, command.sampleCount)
+                        recycle(command.samples)
+                    }
+                }
+            }
+        }
+    }
+
+
+    private fun applyConfigure(sampleRate: Int, channels: Int) {
+        this.sampleRate = sampleRate
+        this.channels = channels
+        previousSamples = FloatArray(this.channels)
+        frameScratch = FloatArray(this.channels)
+        loudnessMeter?.close()
+        loudnessMeter = if (this.channels <= 2) runCatching { NativeLoudnessMeter(this.sampleRate, this.channels) }.getOrNull() else null
+        applyReset()
+    }
+
+
+    private fun applyReset() {
         monitorFrames = 0
         monitorSumSquares = 0.0
         monitorLeftPeak = 0f
@@ -84,18 +165,22 @@ class AudioSignalMeter {
     }
 
 
-    fun resetStream() {
-        queue.clear()
-        reset()
+    private fun applyResetStream() {
+        queue.removeIf { command ->
+            if (command is MeterCommand.Process) {
+                recycle(command.samples)
+                true
+            } else false
+        }
+        applyReset()
+        windowIncomplete = false
+        skippedFrames.set(0)
         runCatching { loudnessMeter?.reset() }
     }
 
 
-    fun release() {
-        running.set(false)
-        queue.clear()
-        pool.clear()
-        reset()
+    private fun applyRelease() {
+        applyResetStream()
         loudnessMeter?.close()
         loudnessMeter = null
         previousSamples = FloatArray(0)
@@ -103,43 +188,16 @@ class AudioSignalMeter {
     }
 
 
-    private fun observeInterleavedInternal(samples: FloatArray, sampleCount: Int) {
-        if (onMetrics == null || sampleCount <= 0) return
-        startWorker()
-        val copy = obtain(sampleCount)
-        samples.copyInto(copy, endIndex = sampleCount)
-        if (!queue.offer(copy)) {
-            queue.poll()?.let(::recycle)
-            if (!queue.offer(copy)) recycle(copy)
-        }
-    }
-
-
-    private fun startWorker() {
-        if (!running.compareAndSet(false, true)) return
-        worker.execute {
-            while (running.get()) {
-                val samples = queue.poll()
-                if (samples == null) {
-                    Thread.sleep(4)
-                    continue
-                }
-                analyze(samples)
-                recycle(samples)
-            }
-        }
-    }
-
-
-    private fun analyze(samples: FloatArray) {
-        val frame = FloatArray(channels)
+    private fun analyze(samples: FloatArray, sampleCount: Int) {
+        val width = channels.coerceAtLeast(1)
+        if (frameScratch.size < width) frameScratch = FloatArray(width)
         var index = 0
-        while (index < samples.size) {
-            for (channel in 0 until channels) {
-                frame[channel] = samples.getOrElse(index + channel) { 0f }
+        while (index < sampleCount) {
+            for (channel in 0 until width) {
+                frameScratch[channel] = samples.getOrElse(index + channel) { 0f }
             }
-            observeFrame(frame)
-            index += channels
+            observeFrame(frameScratch)
+            index += width
         }
     }
 
@@ -160,6 +218,7 @@ class AudioSignalMeter {
             val loudness = runCatching { loudnessMeter?.snapshot() }.getOrNull()
             val nativeTruePeak = loudness?.truePeakDbtp
             val truePeakLinear = nativeTruePeak?.let { Math.pow(10.0, it / 20.0).toFloat() }
+            val incomplete = windowIncomplete || skippedFrames.get() > 0
             onMetrics?.invoke(
                 AudioSignalMetrics(
                     leftPeakDbfs = db(monitorLeftPeak),
@@ -173,9 +232,11 @@ class AudioSignalMeter {
                     clipping = (truePeakLinear ?: monitorTruePeak) >= .999f,
                     available = true,
                     excludesSystemPostEffect = excludesSystemPostEffect,
+                    incomplete = incomplete,
                 ),
             )
-            reset()
+            applyReset()
+            windowIncomplete = skippedFrames.get() > 0
         }
     }
 
@@ -190,5 +251,14 @@ class AudioSignalMeter {
 
     private fun recycle(samples: FloatArray) {
         pool.offer(samples)
+    }
+
+
+    private sealed class MeterCommand {
+        class Configure(val sampleRate: Int, val channels: Int) : MeterCommand()
+        class Process(val samples: FloatArray, val sampleCount: Int) : MeterCommand()
+        data object Reset : MeterCommand()
+        data object ResetStream : MeterCommand()
+        data object Release : MeterCommand()
     }
 }

@@ -11,6 +11,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.LibraryResult
@@ -22,6 +23,7 @@ import dev.noloquideus.nothingplayer.equalizer.EqualizerController
 import dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
+import dev.noloquideus.nothingplayer.equalizer.DspPerformanceMonitor
 import dev.noloquideus.nothingplayer.equalizer.PcmOwnerCoordinator
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +78,16 @@ class PlaybackService : MediaLibraryService() {
                 true,
             )
             exoPlayer.setHandleAudioBecomingNoisy(true)
+            exoPlayer.addAnalyticsListener(object : AnalyticsListener {
+                override fun onAudioUnderrun(
+                    eventTime: AnalyticsListener.EventTime,
+                    bufferSize: Int,
+                    bufferSizeMs: Long,
+                    elapsedSinceLastFeedMs: Long,
+                ) {
+                    DspPerformanceMonitor.recordUnderrun()
+                }
+            })
             exoPlayer.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                     errorMediaId = null
