@@ -248,7 +248,8 @@ class AudioSignalMeter {
         applyReset()
         if (!released.get()) return
         running.set(false)
-        worker.shutdown()
+        wake.offer(true)
+        worker.shutdownNow()
     }
 
 
