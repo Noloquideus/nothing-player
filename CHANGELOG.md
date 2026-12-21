@@ -4,7 +4,15 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
-## [0.10.35] - 2026-12-21
+## [0.10.36] - 2026-12-21
+
+### Fixed
+
+- Prepare Android AudioFX without taking PCM ownership, then activate it only after the router switches to passthrough.
+- Catch up prepared engines off the audio thread without holding the router lock, and keep limiter and engine switches continuous without replaying recent PCM.
+- Keep FIFO overflow leftovers in chronological order, drain held latency after DSP is turned off, and follow FFmpeg applied settings for preamp, limiter, and latency.
+
+
 
 ### Fixed
 
