@@ -11,6 +11,7 @@ All notable changes to Nothing Player are documented here.
 - Report FFmpeg consume and error status so a failed graph no longer looks like a silent zero-length block or a second pass over accepted PCM.
 - Fill DSP latency from real frame counts and hold outgoing PCM so a delay increase cannot replay or skip markers.
 - Snapshot catch-up history with its serial and enforce one deadline from preparation through activation.
+- Recover software DSP after an AudioFX failure on the prepare worker, with a temporary bypass until the candidate is ready.
 
 ## [0.10.39] - 2026-12-21
 

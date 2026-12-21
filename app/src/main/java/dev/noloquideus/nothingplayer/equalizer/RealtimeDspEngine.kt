@@ -1493,30 +1493,51 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val saved = recovery
         val owner = PcmOwnerCoordinator.softwareOwner
         recovery = null
-        if (saved?.engine != null && saved.request.engine == owner) {
-            val engine = saved.engine
-            engine.reset()
-            engine.setSettings(settings)
-            if (engine.configurationAccepted()) {
-                val snapshot = captureHistorySnapshot()
-                val warmed = if (snapshot.first.isEmpty()) floatArrayOf() else engine.process(snapshot.first)
-                val revision = ++generation
-                catchUpRevision = 0L
-                catchUpStartedNs = 0L
+        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.FALLBACK, "AudioFX failed; temporary bypass until software DSP is ready")
+        if (saved?.engine == null || saved.request.engine != owner) {
+            saved?.engine?.let { engine ->
+                if (transition?.previous !== saved) prepareExecutor.execute { engine.close() }
+            }
+            scheduleHeavyPreparation()
+            return
+        }
+        val engine = saved.engine
+        val revision = ++generation
+        catchUpRevision = 0L
+        catchUpStartedNs = catchUpNowNs()
+        val rate = sampleRate
+        val count = channels
+        val latest = settings
+        prepareExecutor.execute {
+            val accepted = runCatching {
+                synchronized(engine) {
+                    engine.reset()
+                    engine.setSettings(latest)
+                    engine.configurationAccepted()
+                }
+            }.getOrDefault(false)
+            if (!accepted) {
+                engine.close()
+                synchronized(this) { if (!closed) scheduleHeavyPreparation() }
+                return@execute
+            }
+            val snapshot = captureHistorySnapshot()
+            val warmed = if (snapshot.first.isEmpty()) floatArrayOf() else synchronized(engine) { engine.process(snapshot.first) }
+            synchronized(this) {
+                if (closed || revision != generation) {
+                    if (transition?.previous?.engine !== engine) engine.close()
+                    return@synchronized
+                }
+                prepared?.let { stale -> if (stale.engine !== engine) stale.engine?.close() }
                 prepared = saved.copy(
-                    request = saved.request.copy(revision = revision, settings = settings, engine = owner, sampleRate = sampleRate, channels = channels),
+                    request = saved.request.copy(revision = revision, settings = latest, engine = owner, sampleRate = rate, channels = count),
                     warmed = warmed,
                     historySerial = snapshot.second,
                     warmedOnce = true,
                     warmedSamples = snapshot.third,
                 )
-                return
             }
-            engine.close()
-        } else {
-            saved?.engine?.close()
         }
-        scheduleHeavyPreparation()
     }
 
 

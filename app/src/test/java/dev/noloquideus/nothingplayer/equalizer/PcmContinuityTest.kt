@@ -794,15 +794,82 @@ class PcmContinuityTest {
             val deadline = System.currentTimeMillis() + 5_000
             while (System.currentTimeMillis() < deadline) {
                 peak = maxOf(peak, router.process(input).maxOf { abs(it) })
-                if (PcmOwnerCoordinator.ownsNothingDsp()) {
+                if (PcmOwnerCoordinator.ownsNothingDsp() && peak > 0.25f) {
                     restored = true
-                    repeat(8) { peak = maxOf(peak, router.process(input).maxOf { abs(it) }) }
                     break
                 }
                 Thread.sleep(5)
             }
             assertTrue("Software DSP did not return after AudioFX activation failed", restored)
             assertTrue("Software restore left bypass stuck: peak=$peak", peak > 0.25f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxFailureDuringFadeRestoresSoftwareOnce() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, preampDb = 6f)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(nothing.copy(limiterEnabled = true))
+            repeat(2) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.ANDROID_AUDIO_FX, limiterEnabled = true))
+            val ready = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < ready && !PcmOwnerCoordinator.ownsAudioFx()) {
+                router.process(input)
+                Thread.sleep(5)
+            }
+            PcmOwnerCoordinator.rejectAudioFxActivation()
+            var restored = false
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                router.process(input)
+                if (PcmOwnerCoordinator.ownsNothingDsp()) {
+                    restored = true
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("Software DSP did not return after AudioFX failed during fade", restored)
+            assertTrue("Restored software stayed silent", router.process(input).maxOf { abs(it) } > 0.05f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxFailureThenSeekKeepsSoftwareAudible() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, preampDb = 6f)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.ANDROID_AUDIO_FX))
+            val ready = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < ready && !PcmOwnerCoordinator.ownsAudioFx()) {
+                router.process(input)
+                Thread.sleep(5)
+            }
+            PcmOwnerCoordinator.rejectAudioFxActivation()
+            router.process(input)
+            router.reset()
+            var peak = 0f
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                peak = maxOf(peak, router.process(input).maxOf { abs(it) })
+                if (PcmOwnerCoordinator.ownsNothingDsp() && peak > 0.05f) break
+                Thread.sleep(5)
+            }
+            assertTrue("Seek after AudioFX failure silenced software DSP: peak=$peak", peak > 0.05f)
         } finally {
             router.close()
         }
