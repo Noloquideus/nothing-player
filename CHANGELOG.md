@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.35] - 2026-12-21
+
 ### Fixed
 
 - Keep mixed crossfade PCM ahead of leftover FIFO frames, drain held latency after DSP is turned off, and cap transition FIFOs.

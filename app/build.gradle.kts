@@ -33,8 +33,8 @@ android {
         applicationId = "dev.noloquideus.nothingplayer"
         minSdk = 33
         targetSdk = 36
-        versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 14
-        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.10.34"
+        versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 15
+        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.10.35"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
