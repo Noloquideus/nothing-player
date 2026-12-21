@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.34] - 2026-12-21
+
 ### Fixed
 
 - Keep one PCM owner across Nothing DSP and native engines so a switch cannot apply preamp twice.
