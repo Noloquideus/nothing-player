@@ -71,6 +71,60 @@ class DspOwnershipTest {
 
 
     @Test
+    fun closeDuringEnginePreparationClosesThePreparedEngine() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val created = CopyOnWriteArrayList<GuardEngine>()
+        val router = NativeRealtimeDspRouter()
+        router.configure(48_000, 2)
+        router.engineFactory = { type ->
+            GuardEngine(type, configureEntered = entered, configureRelease = release).also { created += it }
+        }
+        val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+        router.setSettings(nothing)
+        router.process(FloatArray(256) { 0.2f })
+        router.setSettings(nothing.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        val closer = Thread { router.close() }
+        closer.start()
+        Thread.sleep(30)
+        release.countDown()
+        closer.join(2_000)
+        assertFalse(closer.isAlive)
+        created.filter { it.name == AudioEngineType.FIR_CONVOLUTION_ENGINE.name }.forEach { engine ->
+            assertEquals("prepared engine closed ${engine.closeCount.get()} times", 1, engine.closeCount.get())
+        }
+    }
+
+
+    @Test
+    fun staleInitialEngineIsNotActivatedAfterSettingsChange() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val created = CopyOnWriteArrayList<GuardEngine>()
+        val router = NativeRealtimeDspRouter()
+        router.engineFactory = { type ->
+            GuardEngine(type, configureEntered = entered, configureRelease = release).also { created += it }
+        }
+        val first = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, preampDb = 0f)
+        router.setSettings(first)
+        val configuring = Thread { router.configure(48_000, 2) }
+        configuring.start()
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        router.setSettings(first.copy(preampDb = 6f))
+        release.countDown()
+        configuring.join(2_000)
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline && created.none { it.settings.preampDb == 6f && it.closeCount.get() == 0 }) {
+            router.process(FloatArray(256) { 0.1f })
+            Thread.sleep(10)
+        }
+        assertTrue("Router activated an engine with stale settings", created.any { it.settings.preampDb == 6f && it.closeCount.get() == 0 })
+        router.close()
+    }
+
+
+    @Test
     fun closeDuringBlockedProcessWaitsAndClosesOnce() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -105,6 +159,8 @@ class DspOwnershipTest {
         private val type: AudioEngineType,
         private val entered: CountDownLatch? = null,
         private val release: CountDownLatch? = null,
+        private val configureEntered: CountDownLatch? = null,
+        private val configureRelease: CountDownLatch? = null,
     ) : RealtimeDspEngine {
         override val name: String = type.name
         val overlap = AtomicBoolean(false)
@@ -112,10 +168,14 @@ class DspOwnershipTest {
         val closeCount = AtomicInteger(0)
         private val busy = AtomicInteger(0)
         private val closed = AtomicBoolean(false)
-        private var settings = EqualizerSettings()
+        @Volatile var settings = EqualizerSettings()
+            private set
 
 
-        override fun configure(sampleRate: Int, channels: Int) = Unit
+        override fun configure(sampleRate: Int, channels: Int) {
+            configureEntered?.countDown()
+            configureRelease?.await(2, TimeUnit.SECONDS)
+        }
 
 
         override fun setSettings(settings: EqualizerSettings) {

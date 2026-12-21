@@ -16,6 +16,7 @@ All notable changes to Nothing Player are documented here.
 - Stop the Signal Monitor worker on release, keep decode scratch on the producer, and wake the worker without 4 ms polling.
 - Keep DSP engine close and configure off the playback lock, and replace a prepared engine only at a PCM block boundary.
 - Bind each Signal Monitor loudness meter to its worker and analyze queued PCM after control commands.
+- Close DSP engines even after the prepare executor stops, finish reset off the caller lock, and reject a stale initial engine configuration.
 
 ## [0.10.39] - 2026-12-21
 

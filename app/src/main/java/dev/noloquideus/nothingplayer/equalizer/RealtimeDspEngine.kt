@@ -741,7 +741,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         pendingLiveApply = false
         preparation?.cancel(false)
         preparation = null
-        prepared?.let { stale -> prepareExecutor.execute { stale.engine?.close() } }
+        prepared?.let { stale -> retire(stale.engine) }
         prepared = null
     }
 
@@ -802,7 +802,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             val revision = candidate.request.revision
             val engine = candidate.engine
             catchUpRevision = revision
-            prepareExecutor.execute {
+            retireSubmit {
                 val accepted = synchronized(engine) {
                     engine.setSettings(next)
                     engine.configurationAccepted()
@@ -885,7 +885,16 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     private fun retire(engine: RealtimeDspEngine?) {
         engine ?: return
-        prepareExecutor.execute { runCatching { engine.close() } }
+        retireSubmit { runCatching { engine.close() } }
+    }
+
+
+    private fun retireSubmit(task: () -> Unit) {
+        try {
+            prepareExecutor.execute(task)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            task()
+        }
     }
 
 
@@ -920,12 +929,60 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         return true
     }
 
+    private fun installEngineBeforeAudio() {
+        val desired: EqualizerSettings
+        val rate: Int
+        val count: Int
+        val previous: RealtimeDspEngine?
+        synchronized(this) {
+            applyQueuedSettings()
+            if (closed || hasProcessedAudio || !formatConfigured) return
+            if (active?.request?.engine == settings.engine && active?.request?.sampleRate == sampleRate && active?.request?.channels == channels && active?.request?.settings == settings) return
+            desired = settings
+            rate = sampleRate
+            count = channels
+            previous = active?.engine
+            active = null
+        }
+        val replacement = newEngine(desired.engine)
+        val installed = runCatching {
+            replacement?.configure(rate, count)
+            replacement?.setSettings(desired)
+            Prepared(replacement, DspRequest(0L, desired.engine, rate, count, desired))
+        }.getOrElse {
+            retire(replacement)
+            DspRuntimeStatusRegistry.update(desired.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
+            null
+        }
+        synchronized(this) {
+            if (installed == null || closed || hasProcessedAudio || settings != desired || sampleRate != rate || channels != count) {
+                retire(replacement)
+                if (previous != null && active == null && !closed) active = Prepared(previous, DspRequest(generation, desired.engine, rate, count, desired))
+                return
+            }
+            val next = installed.copy(request = installed.request.copy(revision = ++generation))
+            if (!acceptPrepared(next)) {
+                active = Prepared(null, next.request)
+                retire(previous)
+                publishTelemetry()
+                return
+            }
+            replacement?.let { DspRuntimeStatusRegistry.activate(desired.engine, it) }
+            active = next
+            markOwner(desired.engine)
+            publishTelemetry()
+        }
+        if (previous !== replacement) retire(previous)
+    }
+
+
     override fun configure(sampleRate: Int, channels: Int) {
         val retiring = ArrayList<RealtimeDspEngine>(3)
         var createInitial = false
         var rate = sampleRate
         var count = channels
         var desired = settings
+        var startedGeneration = 0L
         synchronized(this) {
             applyQueuedSettings()
             if (prepareExecutor.isShutdown) prepareExecutor = newExecutor()
@@ -956,6 +1013,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             count = this.channels
             desired = this.settings
             createInitial = active == null
+            startedGeneration = generation
             if (!createInitial && !matchesDesired(active)) scheduleHeavyPreparation()
             publishTelemetry()
         }
@@ -967,8 +1025,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             initial?.setSettings(desired)
             val candidate = Prepared(initial, DspRequest(0L, desired.engine, rate, count, desired))
             synchronized(this) {
-                if (closed || active != null || this.sampleRate != rate || this.channels != count || settings.engine != desired.engine) {
+                if (closed || active != null || generation != startedGeneration || this.sampleRate != rate || this.channels != count || settings != desired) {
                     retire(initial)
+                    if (!closed && active == null) scheduleHeavyPreparation()
                     return@synchronized
                 }
                 val prepared = candidate.copy(request = candidate.request.copy(revision = ++generation))
@@ -1017,6 +1076,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val previous = appliedSettings()
         this.settings = effectiveSettings()
         if (!formatConfigured || closed) return
+        if (!hasProcessedAudio) return
         if (previous == this.settings && matchesDesired(active)) {
             cancelHeavySchedule()
             invalidatePreparation()
@@ -1031,32 +1091,12 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 pendingOutput += collectTransitionOutput(fading)
                 outputAlign = fading.newDelay
                 outputAlignFrames = fading.newDelay.delayFrames
-                prepareExecutor.execute { fading.previous.engine?.close() }
+                retire(fading.previous.engine)
                 transition = null
             }
             val current = active
             if (current != null) {
                 active = current.copy(request = current.request.copy(settings = this.settings), processedEnabled = false)
-            }
-            return
-        }
-        if (!hasProcessedAudio && active?.request?.engine != this.settings.engine) {
-            cancelHeavySchedule()
-            invalidatePreparation()
-            val replacement = newEngine(this.settings.engine)
-            runCatching {
-                replacement?.configure(sampleRate, channels)
-                replacement?.setSettings(this.settings)
-                val next = Prepared(replacement, DspRequest(++generation, this.settings.engine, sampleRate, channels, this.settings))
-                if (!acceptPrepared(next)) return@runCatching
-                replacement?.let { DspRuntimeStatusRegistry.activate(this.settings.engine, it) }
-                val old = active
-                active = next
-                markOwner(this.settings.engine)
-                old?.engine?.let { retire(it) }
-            }.onFailure {
-                retire(replacement)
-                DspRuntimeStatusRegistry.update(this.settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
             }
             return
         }
@@ -1186,7 +1226,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
     }
 
-    @Synchronized override fun process(input: FloatArray): FloatArray {
+    override fun process(input: FloatArray): FloatArray {
+        installEngineBeforeAudio()
+        return processLocked(input)
+    }
+
+
+    @Synchronized private fun processLocked(input: FloatArray): FloatArray {
+        if (closed) return input.copyOf()
         applyQueuedSettings()
         applyPendingLiveSettings()
         val produced = produceLocked(input)
@@ -1200,7 +1247,18 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
+    override fun processInto(input: FloatArray, output: FloatArray): Int {
+        installEngineBeforeAudio()
+        return processIntoLocked(input, output)
+    }
+
+
+    @Synchronized private fun processIntoLocked(input: FloatArray, output: FloatArray): Int {
+        if (closed) {
+            val count = minOf(input.size, output.size)
+            input.copyInto(output, endIndex = count)
+            return count
+        }
         applyQueuedSettings()
         applyPendingLiveSettings()
         val written = copyOut(produceLocked(input), output)
@@ -1311,7 +1369,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 val newLatency = appliedLatency(next)
                 latencyBudgetFrames = maxOf(latencyBudgetFrames, oldLatency, newLatency)
                 val target = latencyBudgetFrames
-                transition?.previous?.engine?.let { engine -> prepareExecutor.execute { engine.close() } }
+                retire(transition?.previous?.engine)
                 val fadeFrames = (sampleRate * 0.04f).toInt().coerceAtLeast(1)
                 val oldExtra = (target - oldLatency).coerceAtLeast(0)
                 val newExtra = (target - newLatency).coerceAtLeast(0)
@@ -1333,7 +1391,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             } else if (next.request.engine == AudioEngineType.ANDROID_AUDIO_FX) {
                 markOwner(next.request.engine)
             } else if (recovery != null && recovery !== next) {
-                recovery?.engine?.let { engine -> prepareExecutor.execute { engine.close() } }
+                retire(recovery?.engine)
                 recovery = null
             }
         }
@@ -1438,14 +1496,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             return
         }
         catchUpRevision = revision
-        prepareExecutor.execute {
+        retireSubmit {
             var followUp: Prepared? = null
             try {
                 val stale = synchronized(this) { closed || revision != generation || prepared?.request?.revision != revision }
-                if (stale) return@execute
+                if (stale) return@retireSubmit
                 if (synchronized(this) { catchUpExpired(prepared ?: candidate) }) {
                     synchronized(this) { abandonPrepared(prepared ?: candidate, "Engine catch-up exceeded the preparation budget") }
-                    return@execute
+                    return@retireSubmit
                 }
                 val snapshot = captureHistorySnapshot()
                 val work = CatchWork(candidate, snapshot.first, snapshot.second, snapshot.third)
@@ -1512,7 +1570,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         catchUpRevision = 0L
         catchUpStartedNs = 0L
         pendingLiveApply = false
-        prepareExecutor.execute { candidate.engine?.close() }
+        retire(candidate.engine)
         PcmOwnerCoordinator.markFailed()
         val running = active?.request?.engine ?: settings.engine
         DspRuntimeStatusRegistry.update(candidate.request.engine, DspRuntimeState.FALLBACK, "Still running ${running.name}; $message")
@@ -1526,7 +1584,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.FALLBACK, "AudioFX failed; temporary bypass until software DSP is ready")
         if (saved?.engine == null || saved.request.engine != owner) {
             saved?.engine?.let { engine ->
-                if (transition?.previous !== saved) prepareExecutor.execute { engine.close() }
+                if (transition?.previous !== saved) retire(engine)
             }
             scheduleHeavyPreparation()
             return
@@ -1538,7 +1596,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val rate = sampleRate
         val count = channels
         val latest = settings
-        prepareExecutor.execute {
+        retireSubmit {
             val accepted = runCatching {
                 synchronized(engine) {
                     engine.reset()
@@ -1549,7 +1607,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             if (!accepted) {
                 engine.close()
                 synchronized(this) { if (!closed) scheduleHeavyPreparation() }
-                return@execute
+                return@retireSubmit
             }
             val snapshot = captureHistorySnapshot()
             val warmed = if (snapshot.first.isEmpty()) floatArrayOf() else synchronized(engine) { engine.process(snapshot.first) }
@@ -1836,7 +1894,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private fun finishTransition(fading: Transition, leftover: FloatArray): FloatArray {
         outputAlign = fading.newDelay
         outputAlignFrames = fading.newDelay.delayFrames
-        if (fading.previous !== recovery) prepareExecutor.execute { fading.previous.engine?.close() }
+        if (fading.previous !== recovery) retire(fading.previous.engine)
         transition = null
         if (active?.request?.engine == AudioEngineType.ANDROID_AUDIO_FX) markOwner(AudioEngineType.ANDROID_AUDIO_FX)
         return leftover
@@ -1863,9 +1921,20 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    @Synchronized override fun drain(): FloatArray {
+    override fun drain(): FloatArray {
+        installEngineBeforeAudio()
+        return drainLocked()
+    }
+
+
+    @Synchronized private fun drainLocked(): FloatArray {
+        if (closed) return floatArrayOf()
         applyQueuedSettings()
         applyPendingLiveSettings()
+        if (resetPending) {
+            resetPending = false
+            active?.engine?.reset()
+        }
         if (drained) return floatArrayOf()
         drained = true
         if (!settings.enabled) {
@@ -1874,7 +1943,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 pendingOutput += collectTransitionOutput(fading)
                 outputAlign = fading.newDelay
                 outputAlignFrames = fading.newDelay.delayFrames
-                prepareExecutor.execute { fading.previous.engine?.close() }
+                retire(fading.previous.engine)
                 transition = null
             }
             val queued = pendingOutput
@@ -1919,7 +1988,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         recovery?.engine?.let { retire(it) }
         recovery = null
         clearHistories()
-        active?.engine?.reset()
+        resetPending = true
         active = active?.copy(processedEnabled = false, warmed = floatArrayOf(), historySerial = 0L)
         val owner = active?.request?.engine
         if (owner != null) markOwner(owner)
@@ -1933,24 +2002,33 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         synchronized(this) {
             closed = true
             cancelHeavySchedule()
-            invalidatePreparation()
-            transition?.previous?.engine?.close()
-            transition = null
-            recovery?.engine?.close()
-            recovery = null
-            active?.engine?.close()
-            active = null
-            clearHistories()
-            formatConfigured = false
-            publishedLatencySamples = 0
-            publishedFilterCount = 0
-            publishedGainReductionDb = Float.NaN
+            generation++
+            catchUpRevision = 0L
+            preparation?.cancel(false)
+            preparation = null
             debounceExecutor.shutdownNow()
             worker = prepareExecutor
             worker.shutdown()
         }
         runCatching { worker.awaitTermination(500, TimeUnit.MILLISECONDS) }
         if (!worker.isTerminated) worker.shutdownNow()
+        val retiring = ArrayList<RealtimeDspEngine>(4)
+        synchronized(this) {
+            prepared?.engine?.let { retiring += it }
+            prepared = null
+            transition?.previous?.engine?.let { retiring += it }
+            transition = null
+            recovery?.engine?.let { retiring += it }
+            recovery = null
+            active?.engine?.let { retiring += it }
+            active = null
+            clearHistories()
+            formatConfigured = false
+            publishedLatencySamples = 0
+            publishedFilterCount = 0
+            publishedGainReductionDb = Float.NaN
+        }
+        retiring.forEach { engine -> runCatching { engine.close() } }
     }
 
 
