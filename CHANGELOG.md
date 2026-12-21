@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.39] - 2026-12-21
+
 ### Added
 
 - Add a DSP Performance tile in Studio with realtime budget, underrun, JNI and FIFO diagnostics.
