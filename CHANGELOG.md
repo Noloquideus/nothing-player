@@ -6,6 +6,9 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Confirm Android AudioFX actually turned off before software DSP takes PCM, keep the effect on until the software candidate is ready, and restore the saved software engine if activation fails.
+- Align crossfade streams to one latency budget, mix FIFO frames by time, and keep queued PCM when DSP is turned off.
+- Apply prepared engine settings before publishing them, and abandon a late catch-up without marking the candidate ready.
 - Keep software DSP silent until Android AudioFX actually turns off, and keep the previous owner if that disarm or activation fails.
 - Warm a prepared engine only on the prepare thread, catch up the new PCM tail, and clear the catch-up flag when preparation throws.
 - Mix an overflowing crossfade as one timeline and do not reload a delay line with PCM that has already been played.

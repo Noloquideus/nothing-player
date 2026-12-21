@@ -17,11 +17,7 @@ open class AndroidAudioFxController {
 
     @Synchronized
     open fun attach(audioSessionId: Int, settings: EqualizerSettings, activate: Boolean = true): Boolean {
-        if (!settings.enabled) {
-            equalizer?.let { effect -> runCatching { effect.enabled = false } }
-            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer idle")
-            return true
-        }
+        if (!settings.enabled) return disableInstalledOrReport()
         if (audioSessionId <= 0) {
             release()
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "No audio session")
@@ -43,11 +39,7 @@ open class AndroidAudioFxController {
 
     @Synchronized
     open fun apply(settings: EqualizerSettings, activate: Boolean = true): Boolean {
-        if (!settings.enabled) {
-            equalizer?.let { effect -> runCatching { effect.enabled = false } }
-            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer idle")
-            return true
-        }
+        if (!settings.enabled) return disableInstalledOrReport()
         val effect = equalizer ?: return false
         if (!settings.androidAudioFx) {
             runCatching { effect.enabled = false }
@@ -81,6 +73,27 @@ open class AndroidAudioFxController {
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, failed.message ?: "System Equalizer rejected the session")
             return false
         }
+        return true
+    }
+
+
+    @Synchronized
+    protected open fun disableInstalledEffect(): Boolean {
+        val effect = equalizer ?: return true
+        return runCatching {
+            effect.enabled = false
+            !effect.enabled
+        }.getOrDefault(false)
+    }
+
+
+    private fun disableInstalledOrReport(): Boolean {
+        val disabled = disableInstalledEffect()
+        if (!disabled) {
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, "System Equalizer stayed enabled")
+            return false
+        }
+        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer idle")
         return true
     }
 

@@ -18,6 +18,10 @@ object PcmOwnerCoordinator {
         private set
     @Volatile var softwareOwner: AudioEngineType = AudioEngineType.NOTHING_DSP
         private set
+    @Volatile var softwareCandidateReady: Boolean = false
+        private set
+    @Volatile var softwareReadyRevision: Long = 0L
+        private set
     @Volatile private var listener: (() -> Unit)? = null
 
 
@@ -26,6 +30,8 @@ object PcmOwnerCoordinator {
             requested = engine
             preparing = engine != active
             audioFxActivationFailed = false
+            softwareCandidateReady = false
+            softwareReadyRevision = 0L
             if (engine != AudioEngineType.ANDROID_AUDIO_FX) {
                 audioFxReady = false
                 audioFxPrepared = false
@@ -50,6 +56,8 @@ object PcmOwnerCoordinator {
             val ownerChanged = active != engine
             active = engine
             if (requested == engine) preparing = false
+            softwareCandidateReady = false
+            softwareReadyRevision = 0L
             if (engine == AudioEngineType.ANDROID_AUDIO_FX) {
                 audioFxPrepared = true
                 audioFxReady = true
@@ -73,7 +81,23 @@ object PcmOwnerCoordinator {
             audioFxReady = false
             audioFxPrepared = false
             audioFxDisarmed = false
+            softwareCandidateReady = false
+            softwareReadyRevision = 0L
         }
+    }
+
+
+    fun markSoftwareCandidateReady(revision: Long) {
+        val notify = synchronized(this) {
+            if (active != AudioEngineType.ANDROID_AUDIO_FX || requested == AudioEngineType.ANDROID_AUDIO_FX) false
+            else if (softwareCandidateReady && softwareReadyRevision == revision) false
+            else {
+                softwareCandidateReady = true
+                softwareReadyRevision = revision
+                true
+            }
+        }
+        if (notify) notifyListener()
     }
 
 
@@ -150,6 +174,8 @@ object PcmOwnerCoordinator {
             audioFxDisarmed = false
             audioFxActivationFailed = false
             softwareOwner = AudioEngineType.NOTHING_DSP
+            softwareCandidateReady = false
+            softwareReadyRevision = 0L
         }
     }
 

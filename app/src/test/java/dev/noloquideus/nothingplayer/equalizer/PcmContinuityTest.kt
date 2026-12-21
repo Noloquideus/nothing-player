@@ -577,6 +577,67 @@ class PcmContinuityTest {
 
 
     @Test
+    fun lateCatchUpKeepsTheActiveEngine() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.maxCatchUpRounds = 1
+            router.catchUpDeadlineMs = 1L
+            router.engineFactory = { type ->
+                if (type == AudioEngineType.FIR_CONVOLUTION_ENGINE) SlowPassthroughEngine() else null
+            }
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            val deadline = System.currentTimeMillis() + 5_000
+            var peak = 0f
+            while (System.currentTimeMillis() < deadline) {
+                peak = maxOf(peak, router.process(input).maxOf { abs(it) })
+                if (!PcmOwnerCoordinator.preparing && PcmOwnerCoordinator.active == AudioEngineType.NOTHING_DSP) break
+                Thread.sleep(5)
+            }
+            assertEquals(AudioEngineType.NOTHING_DSP, PcmOwnerCoordinator.active)
+            assertTrue("Active DSP went silent after catch-up was abandoned: peak=$peak", peak > 0.05f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun disableDuringCrossfadeKeepsQueuedPcm() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Float>()
+            repeat(6) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
+            router.setSettings(flat.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+                Thread.sleep(5)
+            }
+            router.process(block())
+            router.setSettings(flat.copy(enabled = false, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 }
+            seen += router.drain().filterIndexed { index, _ -> index % 2 == 0 }
+            val markers = seen.filter { it >= 1f / 10_000f }
+            assertTrue("Disable during crossfade dropped queued PCM: seen=${markers.size} generated=${marker - 1}", markers.size >= 8)
+            assertEquals(0, router.drain().size)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
     fun drainEmitsHeldLatencyAlignmentTailWhenDspTurnsOff() {
         val router = NativeRealtimeDspRouter()
         try {
@@ -615,9 +676,17 @@ class PcmContinuityTest {
             var previous = 0f
             var maxJump = 0f
             var silent = 0
+            var skipped = 0
             val deadline = System.currentTimeMillis() + 5_000
             while (System.currentTimeMillis() < deadline) {
                 val output = router.process(tone())
+                val latency = router.latencySamples()
+                if (latency > 0 && skipped < latency) {
+                    skipped += output.size / 2
+                    if (output.size >= 2) previous = output[output.size - 2]
+                    Thread.sleep(5)
+                    continue
+                }
                 if (output.isEmpty() || output.maxOf { abs(it) } < 0.01f) silent++
                 if (output.size >= 2) {
                     for (index in output.indices step 2) {
@@ -625,9 +694,10 @@ class PcmContinuityTest {
                         previous = output[index]
                     }
                 }
-                if (router.latencySamples() > 0 && silent == 0 && maxJump < 0.08f) break
+                if (latency > 0 && skipped >= latency && silent == 0 && maxJump < 0.08f) break
                 Thread.sleep(5)
             }
+            assertTrue("Limiter latency never engaged", router.latencySamples() > 0)
             assertTrue("Limiter toggle inserted silence: silent=$silent", silent == 0)
             assertTrue("Limiter toggle jumped PCM: maxJump=$maxJump", maxJump < 0.08f)
         } finally {
@@ -719,6 +789,32 @@ class PcmContinuityTest {
             assertTrue("Seek warmed the next engine from pre-seek PCM: peak=$leaked", leaked < 0.02f)
         } finally {
             router.close()
+        }
+    }
+
+
+    private class SlowPassthroughEngine : RealtimeDspEngine {
+        override val name: String = "Slow passthrough"
+        private var closed = false
+
+
+        override fun configure(sampleRate: Int, channels: Int) = Unit
+
+
+        override fun setSettings(settings: EqualizerSettings) = Unit
+
+
+        override fun process(input: FloatArray): FloatArray {
+            Thread.sleep(40)
+            return input.copyOf()
+        }
+
+
+        override fun reset() = Unit
+
+
+        override fun close() {
+            closed = true
         }
     }
 

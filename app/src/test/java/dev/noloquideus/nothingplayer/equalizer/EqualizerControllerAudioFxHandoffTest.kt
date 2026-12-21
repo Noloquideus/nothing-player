@@ -108,9 +108,49 @@ class EqualizerControllerAudioFxHandoffTest {
         audioFx.failDisable = true
         PcmOwnerCoordinator.request(AudioEngineType.NOTHING_DSP)
         controller.apply(nothingSettings())
+        assertTrue(audioFx.activated)
+        assertFalse(PcmOwnerCoordinator.softwareCandidateReady)
+        PcmOwnerCoordinator.markSoftwareCandidateReady(1L)
+        controller.apply(nothingSettings())
         assertFalse(PcmOwnerCoordinator.audioFxDisarmed)
         assertTrue(PcmOwnerCoordinator.ownsAudioFx())
         assertFalse(audioFx.released)
+    }
+
+
+    @Test
+    fun leavingAudioFxWaitsUntilSoftwareCandidateIsReady() {
+        PcmOwnerCoordinator.request(AudioEngineType.ANDROID_AUDIO_FX)
+        controller.apply(audioFxSettings(enabled = true))
+        PcmOwnerCoordinator.markAudioFxActive()
+        controller.apply(audioFxSettings(enabled = true))
+        PcmOwnerCoordinator.request(AudioEngineType.NOTHING_DSP)
+        controller.apply(nothingSettings())
+        assertTrue(audioFx.activated)
+        assertFalse(audioFx.released)
+        assertFalse(PcmOwnerCoordinator.audioFxDisarmed)
+        PcmOwnerCoordinator.markSoftwareCandidateReady(4L)
+        controller.apply(nothingSettings())
+        assertTrue(PcmOwnerCoordinator.audioFxDisarmed)
+        assertFalse(audioFx.activated)
+    }
+
+
+    @Test
+    fun adapterDisableFailureBlocksDisarmConfirmation() {
+        val adapter = object : AndroidAudioFxController() {
+            override fun disableInstalledEffect(): Boolean = false
+        }
+        val live = EqualizerController(adapter)
+        live.attach(7, audioFxSettings(enabled = true))
+        PcmOwnerCoordinator.request(AudioEngineType.ANDROID_AUDIO_FX)
+        PcmOwnerCoordinator.markAudioFxActive()
+        PcmOwnerCoordinator.request(AudioEngineType.NOTHING_DSP)
+        PcmOwnerCoordinator.markSoftwareCandidateReady(2L)
+        live.apply(nothingSettings())
+        assertFalse(PcmOwnerCoordinator.audioFxDisarmed)
+        assertTrue(PcmOwnerCoordinator.ownsAudioFx())
+        live.release()
     }
 
 
