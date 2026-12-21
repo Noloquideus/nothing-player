@@ -48,6 +48,21 @@ class NothingPlayerApplication : Application() {
     val playbackRuntime = PlaybackRuntime()
     val recognitionRepository get() = container.recognitionRepository
     var activityVisible: Boolean = false
+    private var startedActivityCount = 0
+
+
+    fun markActivityStarted() {
+        startedActivityCount += 1
+        activityVisible = true
+    }
+
+
+    fun markActivityStopped(): Boolean {
+        startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+        if (startedActivityCount > 0) return false
+        activityVisible = false
+        return true
+    }
 
     lateinit var trackRepository: TrackRepository
         private set

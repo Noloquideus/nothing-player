@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         performanceMonitor.start()
-        app.activityVisible = true
+        app.markActivityStarted()
         app.playback.connect()
         app.refreshLibrary()
         val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -65,9 +65,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         performanceMonitor.stop()
-        app.activityVisible = false
-        app.glyphCoordinator.setAppVisible(false)
-        app.playback.disconnect()
+        if (app.markActivityStopped()) {
+            app.glyphCoordinator.setAppVisible(false)
+            app.playback.disconnect()
+        }
         super.onStop()
     }
 }

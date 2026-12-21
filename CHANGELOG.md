@@ -6,6 +6,7 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Keep the playback controller connected when one MainActivity stops while another is still started, and launch a single MainActivity task so debug taps can start music.
 - Retry Gradle plugin downloads in CI so a transient KSP resolution failure does not fail the build.
 
 ## [0.10.38] - 2026-12-21
