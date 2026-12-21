@@ -1,0 +1,157 @@
+package dev.noloquideus.nothingplayer.equalizer
+
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+
+class DspOwnershipTest {
+    @Before
+    fun resetOwner() {
+        PcmOwnerCoordinator.reset()
+    }
+
+
+    @After
+    fun clearOwner() {
+        PcmOwnerCoordinator.reset()
+    }
+
+
+    @Test
+    fun processDoesNotOverlapSetSettingsOrRunAfterClose() {
+        val created = CopyOnWriteArrayList<GuardEngine>()
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.engineFactory = { type ->
+                GuardEngine(type).also { created += it }
+            }
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(4) { router.process(input) }
+            val running = AtomicBoolean(true)
+            val audio = Thread {
+                while (running.get()) {
+                    router.process(input)
+                    router.latencySamples()
+                    router.activeFilterCount()
+                }
+            }
+            audio.start()
+            repeat(40) { step ->
+                val engine = if (step % 2 == 0) AudioEngineType.FIR_CONVOLUTION_ENGINE else AudioEngineType.NOTHING_DSP
+                router.setSettings(nothing.copy(selectedEngine = engine, gains = List(10) { if (it == 5) (step % 5) / 10f else 0f }))
+                if (step % 7 == 0) router.reset()
+                Thread.sleep(5)
+            }
+            running.set(false)
+            audio.join(2_000)
+            created.forEach { engine ->
+                assertFalse("process overlapped setSettings on ${engine.name}", engine.overlap.get())
+                assertFalse("process ran after close on ${engine.name}", engine.processAfterClose.get())
+            }
+        } finally {
+            router.close()
+        }
+        created.forEach { engine ->
+            assertEquals("engine ${engine.name} closed ${engine.closeCount.get()} times", 1, engine.closeCount.get())
+            assertFalse("process ran after close on ${engine.name}", engine.processAfterClose.get())
+        }
+    }
+
+
+    @Test
+    fun closeDuringBlockedProcessWaitsAndClosesOnce() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val created = CopyOnWriteArrayList<GuardEngine>()
+        val router = NativeRealtimeDspRouter()
+        router.configure(48_000, 2)
+        router.engineFactory = { type ->
+            GuardEngine(type, entered, release).also { created += it }
+        }
+        router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false))
+        val input = FloatArray(256) { 0.15f }
+        val audio = Thread { router.process(input) }
+        audio.start()
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        val closer = Thread { router.close() }
+        closer.start()
+        Thread.sleep(30)
+        created.forEach { engine ->
+            assertEquals("close ran while process was still inside the engine", 0, engine.closeCount.get())
+        }
+        release.countDown()
+        audio.join(2_000)
+        closer.join(2_000)
+        created.forEach { engine ->
+            assertEquals(1, engine.closeCount.get())
+            assertFalse(engine.processAfterClose.get())
+        }
+    }
+
+
+    private class GuardEngine(
+        private val type: AudioEngineType,
+        private val entered: CountDownLatch? = null,
+        private val release: CountDownLatch? = null,
+    ) : RealtimeDspEngine {
+        override val name: String = type.name
+        val overlap = AtomicBoolean(false)
+        val processAfterClose = AtomicBoolean(false)
+        val closeCount = AtomicInteger(0)
+        private val busy = AtomicInteger(0)
+        private val closed = AtomicBoolean(false)
+        private var settings = EqualizerSettings()
+
+
+        override fun configure(sampleRate: Int, channels: Int) = Unit
+
+
+        override fun setSettings(settings: EqualizerSettings) {
+            if (busy.get() > 0) overlap.set(true)
+            this.settings = settings
+        }
+
+
+        override fun process(input: FloatArray): FloatArray {
+            val output = FloatArray(input.size)
+            processInto(input, output)
+            return output
+        }
+
+
+        override fun processInto(input: FloatArray, output: FloatArray): Int {
+            if (closed.get()) processAfterClose.set(true)
+            if (busy.incrementAndGet() > 1) overlap.set(true)
+            try {
+                entered?.countDown()
+                release?.await(2, TimeUnit.SECONDS)
+                val count = minOf(input.size, output.size)
+                input.copyInto(output, endIndex = count)
+                return count
+            } finally {
+                busy.decrementAndGet()
+            }
+        }
+
+
+        override fun reset() = Unit
+
+
+        override fun close() {
+            closed.set(true)
+            closeCount.incrementAndGet()
+        }
+    }
+}

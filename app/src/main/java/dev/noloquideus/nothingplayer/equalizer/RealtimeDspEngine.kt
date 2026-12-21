@@ -6,6 +6,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -491,6 +492,56 @@ internal class PcmFifo(capacity: Int = 8_192, private val maxSamples: Int = 384_
 }
 
 
+private class ExclusiveEngine(private val delegate: RealtimeDspEngine) : RealtimeDspEngine {
+    private val closed = AtomicBoolean(false)
+    override val name: String get() = delegate.name
+
+
+    override fun configure(sampleRate: Int, channels: Int) = delegate.configure(sampleRate, channels)
+
+
+    override fun setSettings(settings: EqualizerSettings) = delegate.setSettings(settings)
+
+
+    override fun configurationAccepted(): Boolean = delegate.configurationAccepted()
+
+
+    override fun process(input: FloatArray): FloatArray = delegate.process(input)
+
+
+    override fun processInto(input: FloatArray, output: FloatArray): Int = delegate.processInto(input, output)
+
+
+    override fun pendingOutputSamples(): Int = delegate.pendingOutputSamples()
+
+
+    override fun drainPendingInto(output: FloatArray): Int = delegate.drainPendingInto(output)
+
+
+    override fun drain(): FloatArray = delegate.drain()
+
+
+    override fun latencySamples(): Int = delegate.latencySamples()
+
+
+    override fun gainReductionDb(): Float = delegate.gainReductionDb()
+
+
+    override fun activeFilterCount(): Int = delegate.activeFilterCount()
+
+
+    override fun fifoOccupancy(): Int = delegate.fifoOccupancy()
+
+
+    override fun reset() = delegate.reset()
+
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) delegate.close()
+    }
+}
+
+
 internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     override val name: String = "Native DSP router"
     @Volatile private var rawSettings = EqualizerSettings()
@@ -547,6 +598,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var catchUpStartedNs = 0L
     private var pendingLiveApply = false
     private var skipActiveFrames = 0
+    @Volatile private var publishedLatencySamples = 0
+    @Volatile private var publishedFilterCount = 0
     internal var transitionFifoMaxSamples = 384_000
     internal var maxCatchUpRounds = 64
     internal var catchUpDeadlineMs = 1_500L
@@ -711,18 +764,10 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             scheduleHeavyPreparation()
             return
         }
-        active?.engine?.setSettings(next)
-        if (active?.engine?.configurationAccepted() == false) {
-            scheduleHeavyPreparation()
-            return
-        }
-        active = active?.let { current -> current.copy(request = current.request.copy(settings = next)) }
+        pendingLiveApply = true
         val candidate = prepared
         if (candidate != null && candidate.request.engine == next.engine && candidate.engine != null) {
-            if (catchUpRevision != 0L) {
-                pendingLiveApply = true
-                return
-            }
+            if (catchUpRevision != 0L) return
             val revision = candidate.request.revision
             val engine = candidate.engine
             catchUpRevision = revision
@@ -739,13 +784,27 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     } else if (!accepted) {
                         scheduleHeavyPreparation()
                     }
-                    if (pendingLiveApply) {
-                        pendingLiveApply = false
-                        applyLiveSettings(this.settings)
-                    }
                 }
             }
         }
+    }
+
+
+    private fun applyPendingLiveSettings() {
+        if (!pendingLiveApply) return
+        pendingLiveApply = false
+        val next = settings
+        if (needsHeavyPreparation(appliedSettings(), next)) {
+            scheduleHeavyPreparation()
+            return
+        }
+        active?.engine?.setSettings(next)
+        if (active?.engine?.configurationAccepted() == false) {
+            scheduleHeavyPreparation()
+            return
+        }
+        active = active?.let { current -> current.copy(request = current.request.copy(settings = next)) }
+        publishTelemetry()
     }
 
 
@@ -772,13 +831,28 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         scheduleHeavyPreparation()
     }
 
-    private fun newEngine(type: AudioEngineType): RealtimeDspEngine? = engineFactory?.invoke(type) ?: when (type) {
-        AudioEngineType.NOTHING_DSP -> NothingDspEngine()
-        AudioEngineType.FFMPEG_AUDIO_ENGINE -> FfmpegNativeDspEngine()
-        AudioEngineType.FIR_CONVOLUTION_ENGINE -> FirRealtimeDspEngine()
-        AudioEngineType.FAUST_DSP_ENGINE -> FaustNativeDspEngine()
-        AudioEngineType.SOTF_DSP_ENGINE -> SotfNativeDspEngine()
-        else -> null
+    private fun newEngine(type: AudioEngineType): RealtimeDspEngine? {
+        val created = engineFactory?.invoke(type) ?: when (type) {
+            AudioEngineType.NOTHING_DSP -> NothingDspEngine()
+            AudioEngineType.FFMPEG_AUDIO_ENGINE -> FfmpegNativeDspEngine()
+            AudioEngineType.FIR_CONVOLUTION_ENGINE -> FirRealtimeDspEngine()
+            AudioEngineType.FAUST_DSP_ENGINE -> FaustNativeDspEngine()
+            AudioEngineType.SOTF_DSP_ENGINE -> SotfNativeDspEngine()
+            else -> null
+        }
+        return created?.let { ExclusiveEngine(it) }
+    }
+
+
+    private fun publishTelemetry() {
+        publishedLatencySamples = (active?.let { appliedLatency(it) } ?: 0) + outputAlignFrames
+        publishedFilterCount = active?.engine?.activeFilterCount() ?: 0
+    }
+
+
+    private fun retire(engine: RealtimeDspEngine?) {
+        engine ?: return
+        prepareExecutor.execute { runCatching { engine.close() } }
     }
 
 
@@ -838,6 +912,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         formatConfigured = true
         hasProcessedAudio = false
         this.settings = effectiveSettings()
+        publishTelemetry()
         if (active == null) {
             val initial = newEngine(settings.engine)
             runCatching {
@@ -851,6 +926,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 initial?.let { DspRuntimeStatusRegistry.activate(settings.engine, it) }
                 active = prepared
                 markOwner(settings.engine)
+                publishTelemetry()
             }.onFailure {
                 initial?.close()
                 DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
@@ -858,6 +934,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         } else if (!matchesDesired(active)) {
             scheduleHeavyPreparation()
         }
+        publishTelemetry()
     }
 
     override fun setSettings(settings: EqualizerSettings) {
@@ -865,10 +942,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    @Synchronized override fun latencySamples(): Int {
-        applyQueuedSettings()
-        return (active?.let { appliedLatency(it) } ?: 0) + outputAlignFrames
-    }
+    override fun latencySamples(): Int = publishedLatencySamples
 
 
     private fun applyQueuedSettings() {
@@ -1056,9 +1130,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
     }
 
-    override fun process(input: FloatArray): FloatArray {
+    @Synchronized override fun process(input: FloatArray): FloatArray {
         applyQueuedSettings()
+        applyPendingLiveSettings()
         val produced = produceLocked(input)
+        publishTelemetry()
         if (pendingOutput.isEmpty()) return produced.copyOf()
         val combined = FloatArray(produced.size + pendingOutput.size)
         produced.copyInto(combined)
@@ -1068,16 +1144,19 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    override fun processInto(input: FloatArray, output: FloatArray): Int {
+    @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
         applyQueuedSettings()
-        return copyOut(produceLocked(input), output)
+        applyPendingLiveSettings()
+        val written = copyOut(produceLocked(input), output)
+        publishTelemetry()
+        return written
     }
 
 
-    override fun pendingOutputSamples(): Int = pendingOutput.size
+    @Synchronized override fun pendingOutputSamples(): Int = pendingOutput.size
 
 
-    override fun drainPendingInto(output: FloatArray): Int {
+    @Synchronized override fun drainPendingInto(output: FloatArray): Int {
         if (pendingOutput.isEmpty() || output.isEmpty()) return 0
         val count = minOf(pendingOutput.size, output.size)
         pendingOutput.copyInto(output, endIndex = count)
@@ -1314,10 +1393,6 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     } else {
                         prepared = warmed
                         if (warmed.historySerial != historySerial) followUp = warmed
-                        if (pendingLiveApply) {
-                            pendingLiveApply = false
-                            applyLiveSettings(settings)
-                        }
                     }
                 }
             } catch (failed: Throwable) {
@@ -1667,6 +1742,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     @Synchronized override fun drain(): FloatArray {
         applyQueuedSettings()
+        applyPendingLiveSettings()
         if (drained) return floatArrayOf()
         drained = true
         if (!settings.enabled) {
@@ -1703,14 +1779,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    @Synchronized override fun activeFilterCount(): Int {
-        applyQueuedSettings()
-        return active?.engine?.activeFilterCount() ?: 0
-    }
+    override fun activeFilterCount(): Int = publishedFilterCount
     @Synchronized override fun fifoOccupancy(): Int = (transition?.oldFifo?.available() ?: 0) + (transition?.newFifo?.available() ?: 0) + pendingOutput.size
 
 
-    override fun gainReductionDb(): Float {
+    @Synchronized override fun gainReductionDb(): Float {
         val current = active ?: return Float.NaN
         if (!current.request.settings.enabled) return Float.NaN
         return current.engine?.gainReductionDb() ?: Float.NaN
@@ -1719,11 +1792,12 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     @Synchronized override fun reset() {
         applyQueuedSettings()
+        applyPendingLiveSettings()
         cancelHeavySchedule()
         invalidatePreparation()
-        transition?.previous?.engine?.close()
+        transition?.previous?.engine?.let { retire(it) }
         transition = null
-        recovery?.engine?.close()
+        recovery?.engine?.let { retire(it) }
         recovery = null
         clearHistories()
         active?.engine?.reset()
@@ -1731,6 +1805,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val owner = active?.request?.engine
         if (owner != null) markOwner(owner)
         restoreDesiredEngine()
+        publishTelemetry()
     }
 
 
@@ -1748,6 +1823,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             active = null
             clearHistories()
             formatConfigured = false
+            publishedLatencySamples = 0
+            publishedFilterCount = 0
             debounceExecutor.shutdownNow()
             worker = prepareExecutor
             worker.shutdown()

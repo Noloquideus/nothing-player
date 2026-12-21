@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Serialize DSP engine ownership so process, live settings, and close cannot overlap, and close each engine exactly once.
+
 ## [0.10.39] - 2026-12-21
 
 ### Added
