@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.37] - 2026-12-21
+
 ### Fixed
 
 - Bypass a disabled DSP immediately so drain does not keep an enabled engine tail, and keep held alignment across an AudioFX passthrough.
