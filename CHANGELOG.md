@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.38] - 2026-12-21
+
 ### Fixed
 
 - Confirm Android AudioFX actually turned off before software DSP takes PCM, keep the effect on until the software candidate is ready, and restore the saved software engine if activation fails.
