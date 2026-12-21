@@ -99,6 +99,22 @@ class EqualizerControllerAudioFxHandoffTest {
 
 
     @Test
+    fun failedDisarmKeepsTheAudioFxOwner() {
+        PcmOwnerCoordinator.request(AudioEngineType.ANDROID_AUDIO_FX)
+        controller.apply(audioFxSettings(enabled = true))
+        PcmOwnerCoordinator.markAudioFxActive()
+        controller.apply(audioFxSettings(enabled = true))
+        assertTrue(audioFx.activated)
+        audioFx.failDisable = true
+        PcmOwnerCoordinator.request(AudioEngineType.NOTHING_DSP)
+        controller.apply(nothingSettings())
+        assertFalse(PcmOwnerCoordinator.audioFxDisarmed)
+        assertTrue(PcmOwnerCoordinator.ownsAudioFx())
+        assertFalse(audioFx.released)
+    }
+
+
+    @Test
     fun failedActivationRestoresTheSoftwareOwner() {
         PcmOwnerCoordinator.markActive(AudioEngineType.NOTHING_DSP)
         PcmOwnerCoordinator.request(AudioEngineType.ANDROID_AUDIO_FX)
@@ -172,6 +188,7 @@ class EqualizerControllerAudioFxHandoffTest {
         var released = false
         var failAttach = false
         var failActivate = false
+        var failDisable = false
         var lastActivate: Boolean? = null
 
 
@@ -192,6 +209,7 @@ class EqualizerControllerAudioFxHandoffTest {
 
         override fun apply(settings: EqualizerSettings, activate: Boolean): Boolean {
             if (!settings.enabled) {
+                if (failDisable) return false
                 activated = false
                 lastActivate = false
                 return true

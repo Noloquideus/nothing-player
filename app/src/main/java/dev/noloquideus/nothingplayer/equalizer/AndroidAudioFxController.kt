@@ -68,6 +68,7 @@ open class AndroidAudioFxController {
                 effect.setBandLevel(band.toShort(), millibels)
             }
             effect.enabled = activate
+            if (activate && !effect.enabled) error("System Equalizer did not activate")
             if (activate) {
                 DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ACTIVE, "System Equalizer active (${effect.numberOfBands} bands)")
             } else {

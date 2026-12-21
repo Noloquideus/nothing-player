@@ -58,8 +58,8 @@ class EqualizerController(
 
 
     private fun disarmAudioFx() {
-        androidAudioFx.apply(heldAudioFx.copy(enabled = false), activate = false)
-        PcmOwnerCoordinator.markAudioFxDisarmed()
+        val disabled = androidAudioFx.apply(heldAudioFx.copy(enabled = false), activate = false)
+        if (disabled) PcmOwnerCoordinator.markAudioFxDisarmed()
     }
 
 

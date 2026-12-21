@@ -382,12 +382,87 @@ class PcmContinuityTest {
                 val output = router.process(input)
                 if (PcmOwnerCoordinator.ownsAudioFx()) {
                     assertEquals(input.size, output.size)
-                    aligned = router.latencySamples() > 0
+                    val marker = FloatArray(input.size) { 0.77f }
+                    val held = router.process(marker)
+                    aligned = router.latencySamples() > marker.size / 2 && !held.contentEquals(marker)
                     break
                 }
                 Thread.sleep(5)
             }
             assertTrue("AudioFX passthrough dropped held alignment", aligned)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun softwareDspWaitsUntilAudioFxIsDisarmed() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(4) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.ANDROID_AUDIO_FX))
+            val ready = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < ready && !PcmOwnerCoordinator.ownsAudioFx()) {
+                router.process(input)
+                Thread.sleep(5)
+            }
+            assertTrue("AudioFX never became the PCM owner", PcmOwnerCoordinator.ownsAudioFx())
+            PcmOwnerCoordinator.setListener { }
+            router.setSettings(nothing)
+            repeat(12) { router.process(input) }
+            assertTrue("Software DSP took PCM before AudioFX was disarmed", PcmOwnerCoordinator.ownsAudioFx())
+            PcmOwnerCoordinator.markAudioFxDisarmed()
+            var returned = false
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                router.process(input)
+                if (PcmOwnerCoordinator.ownsNothingDsp()) {
+                    returned = true
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("Software DSP did not start after AudioFX was disarmed", returned)
+        } finally {
+            PcmOwnerCoordinator.setListener(null)
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun limiterLatencyIncreaseDoesNotReplayMarkers() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Float>()
+            repeat(8) { seen += router.process(block()).firstOrNull() ?: 0f }
+            router.setSettings(flat.copy(limiterEnabled = true))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && router.latencySamples() == 0) {
+                seen += router.process(block()).firstOrNull() ?: 0f
+                Thread.sleep(5)
+            }
+            repeat(12) { seen += router.process(block()).firstOrNull() ?: 0f }
+            seen += router.drain().firstOrNull() ?: 0f
+            val ordered = seen.mapNotNull { value ->
+                val scaled = value * 10_000f
+                val nearest = kotlin.math.round(scaled).toInt()
+                if (nearest >= 1 && kotlin.math.abs(scaled - nearest) < 0.05f) nearest else null
+            }
+            assertTrue("Limiter latency never engaged", router.latencySamples() > 0)
+            for (index in 1 until ordered.size) {
+                assertTrue("Latency increase replayed PCM marker ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
+            }
         } finally {
             router.close()
         }

@@ -4,6 +4,12 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep software DSP silent until Android AudioFX actually turns off, and keep the previous owner if that disarm or activation fails.
+- Warm a prepared engine only on the prepare thread, catch up the new PCM tail, and clear the catch-up flag when preparation throws.
+- Mix an overflowing crossfade as one timeline and do not reload a delay line with PCM that has already been played.
+
 ## [0.10.37] - 2026-12-21
 
 ### Fixed
