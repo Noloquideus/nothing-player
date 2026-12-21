@@ -14,6 +14,8 @@ All notable changes to Nothing Player are documented here.
 - Recover software DSP after an AudioFX failure on the prepare worker, with a temporary bypass until the candidate is ready.
 - Keep Signal Monitor configure, reset, and release commands, and ignore PCM from older stream epochs.
 - Stop the Signal Monitor worker on release, keep decode scratch on the producer, and wake the worker without 4 ms polling.
+- Keep DSP engine close and configure off the playback lock, and replace a prepared engine only at a PCM block boundary.
+- Bind each Signal Monitor loudness meter to its worker and analyze queued PCM after control commands.
 
 ## [0.10.39] - 2026-12-21
 

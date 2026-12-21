@@ -626,6 +626,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private var skipActiveFrames = 0
     @Volatile private var publishedLatencySamples = 0
     @Volatile private var publishedFilterCount = 0
+    @Volatile private var publishedGainReductionDb = Float.NaN
     @Volatile internal var lostOutputSamples = 0
     internal var transitionFifoMaxSamples = 384_000
     internal var maxCatchUpRounds = 64
@@ -877,6 +878,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private fun publishTelemetry() {
         publishedLatencySamples = (active?.let { appliedLatency(it) } ?: 0) + outputAlignFrames
         publishedFilterCount = active?.engine?.activeFilterCount() ?: 0
+        val current = active
+        publishedGainReductionDb = if (current == null || !current.request.settings.enabled) Float.NaN else current.engine?.gainReductionDb() ?: Float.NaN
     }
 
 
@@ -909,7 +912,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     private fun acceptPrepared(candidate: Prepared): Boolean {
         if (candidate.engine?.configurationAccepted() == false) {
-            candidate.engine.close()
+            retire(candidate.engine)
             PcmOwnerCoordinator.markFailed()
             DspRuntimeStatusRegistry.update(candidate.request.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
             return false
@@ -917,55 +920,72 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         return true
     }
 
-    @Synchronized override fun configure(sampleRate: Int, channels: Int) {
-        applyQueuedSettings()
-        if (prepareExecutor.isShutdown) prepareExecutor = newExecutor()
-        if (debounceExecutor.isShutdown) debounceExecutor = newDebouncer()
-        closed = false
-        val formatChanged = formatConfigured && (this.sampleRate != sampleRate || this.channels != channels)
-        if (formatChanged) {
-            cancelHeavySchedule()
-            invalidatePreparation()
-            transition?.previous?.engine?.close()
-            transition = null
-            recovery?.engine?.close()
-            recovery = null
-            active?.engine?.close()
-            active = null
-            clearHistories()
+    override fun configure(sampleRate: Int, channels: Int) {
+        val retiring = ArrayList<RealtimeDspEngine>(3)
+        var createInitial = false
+        var rate = sampleRate
+        var count = channels
+        var desired = settings
+        synchronized(this) {
+            applyQueuedSettings()
+            if (prepareExecutor.isShutdown) prepareExecutor = newExecutor()
+            if (debounceExecutor.isShutdown) debounceExecutor = newDebouncer()
+            closed = false
+            val formatChanged = formatConfigured && (this.sampleRate != sampleRate || this.channels != channels)
+            if (formatChanged) {
+                cancelHeavySchedule()
+                invalidatePreparation()
+                transition?.previous?.engine?.let { retiring += it }
+                transition = null
+                recovery?.engine?.let { retiring += it }
+                recovery = null
+                active?.engine?.let { retiring += it }
+                active = null
+                clearHistories()
+            }
+            this.sampleRate = sampleRate
+            this.channels = channels
+            if (formatChanged || !formatConfigured) {
+                pcmHistory = SampleRing(4_096 * channels.coerceAtLeast(1))
+                outputHistory = SampleRing(4_096 * channels.coerceAtLeast(1))
+            }
+            formatConfigured = true
+            hasProcessedAudio = false
+            this.settings = effectiveSettings()
+            rate = this.sampleRate
+            count = this.channels
+            desired = this.settings
+            createInitial = active == null
+            if (!createInitial && !matchesDesired(active)) scheduleHeavyPreparation()
+            publishTelemetry()
         }
-        this.sampleRate = sampleRate
-        this.channels = channels
-        if (formatChanged || !formatConfigured) {
-            pcmHistory = SampleRing(4_096 * channels.coerceAtLeast(1))
-            outputHistory = SampleRing(4_096 * channels.coerceAtLeast(1))
-        }
-        formatConfigured = true
-        hasProcessedAudio = false
-        this.settings = effectiveSettings()
-        publishTelemetry()
-        if (active == null) {
-            val initial = newEngine(settings.engine)
-            runCatching {
-                initial?.configure(sampleRate, channels)
-                initial?.setSettings(settings)
-                val prepared = Prepared(initial, DspRequest(++generation, settings.engine, sampleRate, channels, settings))
+        retiring.forEach { retire(it) }
+        if (!createInitial) return
+        val initial = newEngine(desired.engine)
+        runCatching {
+            initial?.configure(rate, count)
+            initial?.setSettings(desired)
+            val candidate = Prepared(initial, DspRequest(0L, desired.engine, rate, count, desired))
+            synchronized(this) {
+                if (closed || active != null || this.sampleRate != rate || this.channels != count || settings.engine != desired.engine) {
+                    retire(initial)
+                    return@synchronized
+                }
+                val prepared = candidate.copy(request = candidate.request.copy(revision = ++generation))
                 if (!acceptPrepared(prepared)) {
                     active = Prepared(null, prepared.request)
-                    return@runCatching
+                    publishTelemetry()
+                    return@synchronized
                 }
-                initial?.let { DspRuntimeStatusRegistry.activate(settings.engine, it) }
+                initial?.let { DspRuntimeStatusRegistry.activate(desired.engine, it) }
                 active = prepared
-                markOwner(settings.engine)
+                markOwner(desired.engine)
                 publishTelemetry()
-            }.onFailure {
-                initial?.close()
-                DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
             }
-        } else if (!matchesDesired(active)) {
-            scheduleHeavyPreparation()
+        }.onFailure {
+            retire(initial)
+            DspRuntimeStatusRegistry.update(desired.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
         }
-        publishTelemetry()
     }
 
     override fun setSettings(settings: EqualizerSettings) {
@@ -1033,9 +1053,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 val old = active
                 active = next
                 markOwner(this.settings.engine)
-                old?.engine?.close()
+                old?.engine?.let { retire(it) }
             }.onFailure {
-                replacement?.close()
+                retire(replacement)
                 DspRuntimeStatusRegistry.update(this.settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
             }
             return
@@ -1099,22 +1119,26 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 synchronized(preparingEngine) { preparingEngine.setSettings(desired) }
             }
             var published: Prepared? = null
+            var discarded: RealtimeDspEngine? = null
+            var replaced: RealtimeDspEngine? = null
             synchronized(this) {
-                if (closed || revision != generation || result.request.sampleRate != sampleRate || result.request.channels != channels || result.request.engine != this.settings.engine) result.engine?.close()
+                if (closed || revision != generation || result.request.sampleRate != sampleRate || result.request.channels != channels || result.request.engine != this.settings.engine) discarded = result.engine
                 else if (desired != this.settings || needsHeavyPreparation(desired, this.settings)) {
-                    result.engine?.close()
+                    discarded = result.engine
                     scheduleHeavyPreparation()
                 } else if (result.engine?.configurationAccepted() == false) {
-                    result.engine.close()
+                    discarded = result.engine
                     PcmOwnerCoordinator.markFailed()
                     DspRuntimeStatusRegistry.update(this.settings.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
                 } else {
-                    prepared?.engine?.close()
+                    replaced = prepared?.engine
                     val next = result.copy(request = result.request.copy(settings = desired))
                     published = if (skipsHistoryWarmup(next)) next.copy(warmed = floatArrayOf(), historySerial = historySerial) else next
                     prepared = published
                 }
             }
+            if (discarded !== replaced) retire(discarded)
+            if (replaced !== published?.engine) retire(replaced)
             val candidate = published ?: return@submit
             if (candidate.historySerial != synchronized(this) { historySerial }) scheduleCatchUp(candidate)
         }
@@ -1426,12 +1450,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 val snapshot = captureHistorySnapshot()
                 val work = CatchWork(candidate, snapshot.first, snapshot.second, snapshot.third)
                 val warmed = warmPrepared(work)
+                var discarded: RealtimeDspEngine? = null
+                var replaced: RealtimeDspEngine? = null
                 synchronized(this) {
                     val current = prepared
                     if (closed || current == null || current.request.revision != revision || current.request.settings != settings) {
-                        if (warmed.engine !== current?.engine) warmed.engine?.close()
+                        if (warmed.engine !== current?.engine) discarded = warmed.engine
                         if (current != null && current.request.revision == revision && current.request.settings != settings) {
-                            current.engine?.close()
+                            replaced = current.engine
                             prepared = null
                             scheduleHeavyPreparation()
                         }
@@ -1442,15 +1468,19 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                         if (warmed.historySerial != historySerial) followUp = warmed
                     }
                 }
+                retire(discarded)
+                if (replaced !== discarded) retire(replaced)
             } catch (failed: Throwable) {
+                var discarded: RealtimeDspEngine? = null
                 synchronized(this) {
                     if (prepared?.request?.revision == revision) {
-                        prepared?.engine?.close()
+                        discarded = prepared?.engine
                         prepared = null
                     }
                     PcmOwnerCoordinator.markFailed()
                     DspRuntimeStatusRegistry.update(candidate.request.engine, DspRuntimeState.ERROR, failed.message ?: "Engine preparation failed")
                 }
+                retire(discarded)
             } finally {
                 synchronized(this) {
                     if (catchUpRevision == revision) catchUpRevision = 0L
@@ -1523,12 +1553,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             }
             val snapshot = captureHistorySnapshot()
             val warmed = if (snapshot.first.isEmpty()) floatArrayOf() else synchronized(engine) { engine.process(snapshot.first) }
+            var discarded: RealtimeDspEngine? = null
+            var staleEngine: RealtimeDspEngine? = null
             synchronized(this) {
                 if (closed || revision != generation) {
-                    if (transition?.previous?.engine !== engine) engine.close()
+                    if (transition?.previous?.engine !== engine) discarded = engine
                     return@synchronized
                 }
-                prepared?.let { stale -> if (stale.engine !== engine) stale.engine?.close() }
+                prepared?.let { stale -> if (stale.engine !== engine) staleEngine = stale.engine }
                 prepared = saved.copy(
                     request = saved.request.copy(revision = revision, settings = latest, engine = owner, sampleRate = rate, channels = count),
                     warmed = warmed,
@@ -1537,6 +1569,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     warmedSamples = snapshot.third,
                 )
             }
+            retire(discarded)
+            if (staleEngine !== discarded) retire(staleEngine)
         }
     }
 
@@ -1872,11 +1906,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Synchronized override fun fifoOccupancy(): Int = (transition?.oldFifo?.available() ?: 0) + (transition?.newFifo?.available() ?: 0) + (transition?.warmupHold?.available() ?: 0) + pendingOutput.size
 
 
-    @Synchronized override fun gainReductionDb(): Float {
-        val current = active ?: return Float.NaN
-        if (!current.request.settings.enabled) return Float.NaN
-        return current.engine?.gainReductionDb() ?: Float.NaN
-    }
+    override fun gainReductionDb(): Float = publishedGainReductionDb
 
 
     @Synchronized override fun reset() {
@@ -1914,6 +1944,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             formatConfigured = false
             publishedLatencySamples = 0
             publishedFilterCount = 0
+            publishedGainReductionDb = Float.NaN
             debounceExecutor.shutdownNow()
             worker = prepareExecutor
             worker.shutdown()

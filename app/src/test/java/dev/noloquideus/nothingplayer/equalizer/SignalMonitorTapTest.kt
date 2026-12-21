@@ -157,6 +157,23 @@ class SignalMonitorTapTest {
 
 
     @Test
+    fun controlCommandDoesNotLeaveQueuedPcmUnprocessed() {
+        val meter = AudioSignalMeter()
+        var latest: AudioSignalMetrics? = null
+        meter.onMetrics = { latest = it }
+        meter.configure(48_000, 2)
+        val samples = FloatArray(4_800) { 0.35f }
+        meter.reset()
+        meter.observeInterleaved(samples)
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline && latest == null) Thread.sleep(5)
+        val published = requireNotNull(latest) { "Queued PCM stayed unprocessed after a control command" }
+        assertEquals(db(0.35f), published.leftPeakDbfs, 0.4f)
+        meter.release()
+    }
+
+
+    @Test
     fun producerAndReleaseDoNotShareDecodeScratch() {
         val meter = AudioSignalMeter()
         var latest: AudioSignalMetrics? = null
