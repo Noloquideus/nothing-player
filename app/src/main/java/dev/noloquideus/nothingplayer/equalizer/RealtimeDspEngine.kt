@@ -933,7 +933,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val desired: EqualizerSettings
         val rate: Int
         val count: Int
-        val previous: RealtimeDspEngine?
+        val previous: Prepared?
+        val startedGeneration: Long
         synchronized(this) {
             applyQueuedSettings()
             if (closed || hasProcessedAudio || !formatConfigured) return
@@ -941,7 +942,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             desired = settings
             rate = sampleRate
             count = channels
-            previous = active?.engine
+            previous = active
+            startedGeneration = generation
             active = null
         }
         val replacement = newEngine(desired.engine)
@@ -956,14 +958,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
         synchronized(this) {
             if (installed == null || closed || hasProcessedAudio || settings != desired || sampleRate != rate || channels != count) {
-                retire(replacement)
-                if (previous != null && active == null && !closed) active = Prepared(previous, DspRequest(generation, desired.engine, rate, count, desired))
+                if (replacement !== previous?.engine) retire(replacement)
+                restorePreviousBeforeAudio(previous, startedGeneration)
                 return
             }
             val next = installed.copy(request = installed.request.copy(revision = ++generation))
             if (!acceptPrepared(next)) {
                 active = Prepared(null, next.request)
-                retire(previous)
+                retire(previous?.engine)
                 publishTelemetry()
                 return
             }
@@ -972,7 +974,32 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             markOwner(desired.engine)
             publishTelemetry()
         }
-        if (previous !== replacement) retire(previous)
+        if (previous?.engine !== replacement) retire(previous?.engine)
+    }
+
+
+    private fun restorePreviousBeforeAudio(previous: Prepared?, startedGeneration: Long) {
+        if (previous == null) return
+        if (closed) {
+            retire(previous.engine)
+            publishTelemetry()
+            return
+        }
+        if (active != null) {
+            if (active?.engine !== previous.engine) retire(previous.engine)
+            return
+        }
+        val compatible = previous.request.sampleRate == sampleRate && previous.request.channels == channels
+        val current = generation == startedGeneration && previous.request.revision == generation
+        if (!compatible || !current) {
+            retire(previous.engine)
+            publishTelemetry()
+            return
+        }
+        active = previous
+        previous.engine?.let { DspRuntimeStatusRegistry.activate(previous.request.engine, it) }
+        markOwner(previous.request.engine)
+        publishTelemetry()
     }
 
 
