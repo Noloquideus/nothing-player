@@ -41,6 +41,30 @@ class NativeRealtimeAudioProcessorChannelTest {
     }
 
 
+    @Test
+    fun nothingDspStillProcessesSixChannelPcm() {
+        val processor = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
+        try {
+            processor.setSettings(
+                EqualizerSettings(
+                    enabled = true,
+                    selectedEngine = AudioEngineType.NOTHING_DSP,
+                    limiterEnabled = false,
+                    preampDb = 6f,
+                ),
+            )
+            processor.configure(AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_FLOAT))
+            val samples = FloatArray(24) { 0.2f }
+            processor.queueInput(floatBuffer(samples))
+            val output = readFloats(processor.getOutput())
+            assertEquals(samples.size, output.size)
+            assertTrue("Nothing DSP bypassed 5.1 PCM", output.maxOf { kotlin.math.abs(it) } > 0.3f)
+        } finally {
+            processor.reset()
+        }
+    }
+
+
     private fun assertUnsupportedLayoutKeepsPcm(channels: Int) {
         val processor = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
         try {

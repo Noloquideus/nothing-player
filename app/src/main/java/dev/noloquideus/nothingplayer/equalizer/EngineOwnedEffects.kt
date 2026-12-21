@@ -51,8 +51,10 @@ internal class EngineOwnedEffects(
 
 
     fun setSettings(settings: EqualizerSettings) {
+        val topologyChanged = this.settings.enabled != settings.enabled || this.settings.limiterEnabled != settings.limiterEnabled
         this.settings = settings
         filterKey = null
+        if (topologyChanged) resetLimiterState()
     }
 
 
@@ -94,6 +96,20 @@ internal class EngineOwnedEffects(
         limiterGain = 1f
         dynamicBassEnvelope = 0f
         dynamicBassState.fill(0f)
+        limiterDelay.forEach { it.fill(0f) }
+        delayedSamples.fill(0f)
+        limiterPeakRing.fill(0f)
+        limiterDequeHead = 0
+        limiterDequeTail = 0
+        limiterDequeCount = 0
+        limiterAbsolutePosition = 0
+        limiterDelayPosition = 0
+        monitorReductionDb = 0f
+    }
+
+
+    private fun resetLimiterState() {
+        limiterGain = 1f
         limiterDelay.forEach { it.fill(0f) }
         delayedSamples.fill(0f)
         limiterPeakRing.fill(0f)
@@ -198,7 +214,8 @@ internal class EngineOwnedEffects(
         if (targetGain < limiterGain) limiterGain = targetGain
         val delayedPeak = delayedSamples.maxOfOrNull { abs(it) } ?: 0f
         if (delayedPeak * limiterGain > ceiling) limiterGain = ceiling / delayedPeak
-        monitorReductionDb = maxOf(monitorReductionDb, -20f * log10(limiterGain.coerceAtLeast(1e-6f)))
+        val limiterReductionDb = -20f * log10(limiterGain.coerceAtLeast(1e-6f))
+        monitorReductionDb = maxOf(monitorReductionDb * .92f, limiterReductionDb)
         for (channel in frame.indices) frame[channel] = delayedSamples[channel] * limiterGain
         limiterDelayPosition = (limiterDelayPosition + 1) % limiterDelaySamples
         limiterAbsolutePosition++

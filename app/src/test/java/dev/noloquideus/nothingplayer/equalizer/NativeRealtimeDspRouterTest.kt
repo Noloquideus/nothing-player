@@ -94,6 +94,7 @@ class NativeRealtimeDspRouterTest {
             var sawFir = false
             while (System.currentTimeMillis() < deadline) {
                 val output = router.process(input)
+                if (output.isEmpty()) continue
                 val peak = output.maxOf { kotlin.math.abs(it) }
                 if (peak < minPeak) minPeak = peak
                 if (peak < 0.02f) silentBlocks++
@@ -232,7 +233,12 @@ class NativeRealtimeDspRouterTest {
     private fun waitForEngine(router: NativeRealtimeDspRouter, input: FloatArray, engine: AudioEngineType) {
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
-            val peak = router.process(input).maxOf { kotlin.math.abs(it) }
+            val output = router.process(input)
+            if (output.isEmpty()) {
+                Thread.sleep(10)
+                continue
+            }
+            val peak = output.maxOf { kotlin.math.abs(it) }
             if (PcmOwnerCoordinator.active == engine && peak > 0.05f) return
             Thread.sleep(10)
         }

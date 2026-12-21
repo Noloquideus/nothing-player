@@ -170,6 +170,150 @@ class PcmContinuityTest {
     }
 
 
+    @Test
+    fun secondEngineSwitchKeepsLatencyAlignment() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false, gains = List(10) { if (it == 5) .4f else 0f }))
+            var phase = 0
+            fun tone(): FloatArray = FloatArray(512) { index ->
+                val sample = (.2 * kotlin.math.sin(2.0 * Math.PI * 1_000.0 * phase / 48_000.0)).toFloat()
+                if (index % 2 == 1) phase++
+                sample
+            }
+            repeat(16) { router.process(tone()) }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            waitUntil(router, ::tone, AudioEngineType.NOTHING_DSP)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false, gains = List(10) { if (it == 5) .4f else 0f }))
+            var previous = 0f
+            var maxJump = 0f
+            var sawFir = false
+            var settled = 0
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                val output = router.process(tone())
+                if (output.isEmpty()) {
+                    Thread.sleep(5)
+                    continue
+                }
+                if (PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                    sawFir = true
+                    settled++
+                    if (settled > 8) {
+                        for (index in output.indices step 2) {
+                            maxJump = maxOf(maxJump, abs(output[index] - previous))
+                            previous = output[index]
+                        }
+                    } else {
+                        previous = output[output.size - 2]
+                    }
+                    if (settled >= 20) break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("FIR never became active on the second switch", sawFir)
+            assertTrue("Second switch dropped latency alignment: maxJump=$maxJump", maxJump < 0.08f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun uniqueMarkersAreNotRepeatedOrDroppedAcrossASwitch() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Float>()
+            repeat(6) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
+            router.setSettings(flat.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+                Thread.sleep(5)
+            }
+            repeat(8) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+            }
+            val counts = seen.groupingBy { it }.eachCount()
+            val repeated = counts.filter { it.value > 128 }
+            assertTrue("PCM markers repeated across the switch: $repeated", repeated.isEmpty())
+            assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun drainEmitsHeldLatencyAlignmentTail() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false, gains = List(10) { if (it == 5) .5f else 0f }))
+            val input = FloatArray(512) { 0.25f }
+            repeat(12) { router.process(input) }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            waitUntil(router, { input }, AudioEngineType.NOTHING_DSP)
+            repeat(8) { router.process(input) }
+            val tail = router.drain()
+            assertTrue("Held latency alignment was not drained: size=${tail.size}", tail.isNotEmpty())
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun seekDuringPreparationDoesNotWarmFromPreSeekAudio() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, preampDb = 6f))
+            val loud = FloatArray(1_024) { 0.6f }
+            repeat(8) { router.process(loud) }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, limiterEnabled = false, gains = List(10) { if (it == 5) .6f else 0f }))
+            router.reset()
+            val silence = FloatArray(512) { 0f }
+            var leaked = 0f
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                val output = router.process(silence)
+                if (output.isNotEmpty()) leaked = maxOf(leaked, output.maxOf { abs(it) })
+                if (PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                    repeat(8) {
+                        val next = router.process(silence)
+                        if (next.isNotEmpty()) leaked = maxOf(leaked, next.maxOf { abs(it) })
+                    }
+                    break
+                }
+                Thread.sleep(10)
+            }
+            assertTrue("Seek warmed the next engine from pre-seek PCM: peak=$leaked", leaked < 0.02f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    private fun waitUntil(router: NativeRealtimeDspRouter, block: () -> FloatArray, engine: AudioEngineType) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            router.process(block())
+            if (PcmOwnerCoordinator.active == engine) return
+            Thread.sleep(5)
+        }
+        throw AssertionError("Engine $engine did not become active")
+    }
+
+
     private fun assertSinglePreampAcrossSwitch(from: EqualizerSettings, to: EqualizerSettings, target: AudioEngineType) {
         val parametric = ParametricEqAudioProcessor()
         val native = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())

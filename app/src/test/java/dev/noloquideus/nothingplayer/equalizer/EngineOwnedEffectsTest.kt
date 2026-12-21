@@ -27,6 +27,36 @@ class EngineOwnedEffectsTest {
 
 
     @Test
+    fun limiterReenableDoesNotReplayStaleDelay() {
+        val effects = EngineOwnedEffects(applyEqBands = true)
+        effects.configure(48_000, 2)
+        effects.setSettings(EqualizerSettings(enabled = true, limiterEnabled = true))
+        effects.process(FloatArray(512) { 0.4f })
+        effects.setSettings(EqualizerSettings(enabled = true, limiterEnabled = false))
+        effects.process(FloatArray(64) { 0f })
+        effects.setSettings(EqualizerSettings(enabled = true, limiterEnabled = true))
+        val output = effects.process(FloatArray(64) { 0f })
+        assertTrue("Limiter replayed stale delay after re-enable: peak=${output.maxOf { kotlin.math.abs(it) }}", output.maxOf { kotlin.math.abs(it) } < 0.02f)
+    }
+
+
+    @Test
+    fun limiterGainReductionReturnsTowardZeroAfterThePeak() {
+        val effects = EngineOwnedEffects(applyEqBands = true)
+        effects.configure(48_000, 2)
+        effects.setSettings(EqualizerSettings(enabled = true, limiterEnabled = true))
+        val impulse = FloatArray(512) { 0.05f }
+        impulse[40] = 1.2f
+        effects.process(impulse)
+        val during = effects.gainReductionDb()
+        repeat(20) { effects.process(FloatArray(512) { 0.05f }) }
+        val after = effects.gainReductionDb()
+        assertTrue("Limiter meter never rose: during=$during", during > 0.2f)
+        assertTrue("Limiter meter stayed latched: during=$during after=$after", after < during * 0.5f)
+    }
+
+
+    @Test
     fun firPreampChangesOutputWithoutNothingDsp() {
         val engine = FirRealtimeDspEngine()
         try {

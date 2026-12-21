@@ -29,7 +29,13 @@ class NativeRealtimeAudioProcessor(
 
     fun setSettings(settings: EqualizerSettings) {
         this.settings = settings
-        engine.setSettings(this.settings)
+        if (format == AudioProcessor.AudioFormat.NOT_SET) {
+            engine.setSettings(this.settings)
+            return
+        }
+        val shouldBypass = format.channelCount !in 1..2 && settings.engine != AudioEngineType.NOTHING_DSP
+        if (shouldBypass != bypassUnsupportedChannels || (!shouldBypass && !engineConfigured)) configureEngineForFormat()
+        else if (engineConfigured) engine.setSettings(this.settings)
     }
 
 
@@ -41,8 +47,20 @@ class NativeRealtimeAudioProcessor(
         }
         format = inputAudioFormat
         outputMeter.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount.coerceAtLeast(1))
-        bypassUnsupportedChannels = inputAudioFormat.channelCount !in 1..2
-        engineConfigured = false
+        configureEngineForFormat()
+        inputEnded = false
+        return inputAudioFormat
+    }
+
+
+    private fun configureEngineForFormat() {
+        if (engineConfigured) {
+            engine.close()
+            engineConfigured = false
+        }
+        val channels = format.channelCount
+        val nothingDsp = settings.engine == AudioEngineType.NOTHING_DSP
+        bypassUnsupportedChannels = channels !in 1..2 && !nothingDsp
         if (bypassUnsupportedChannels) {
             DspRuntimeStatusRegistry.update(
                 AudioEngineType.FIR_CONVOLUTION_ENGINE,
@@ -65,12 +83,10 @@ class NativeRealtimeAudioProcessor(
                 "Unsupported channel layout; native DSP bypassed",
             )
         } else {
-            engine.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+            engine.configure(format.sampleRate, channels)
             engine.setSettings(settings)
             engineConfigured = true
         }
-        inputEnded = false
-        return inputAudioFormat
     }
 
     override fun isActive(): Boolean = format != AudioProcessor.AudioFormat.NOT_SET

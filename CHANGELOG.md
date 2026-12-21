@@ -11,6 +11,9 @@ All notable changes to Nothing Player are documented here.
 - Drain a backend tail only after that backend processed enabled audio, and keep FFmpeg crossfades alive when block sizes differ.
 - Restore Nyquist-disabled bands from the original profile when the sample rate rises, and reset integrated loudness on seek.
 - Reject Faust chains longer than 32 bands in JNI, check SotF rollback results, and report gain reduction from the active backend.
+- Keep latency alignment across later engine switches, drop stale warmup after seek, and emit each crossfade frame once.
+- Drain the held alignment tail, release a dead FFmpeg graph after a failed rollback, and close native engines before a 5.1/7.1 bypass.
+- Keep Nothing DSP processing on multichannel PCM, finish AudioFX ownership after seek, and stop replaying limiter delay after the limiter is turned back on.
 
 ## [0.10.33] - 2026-12-21
 
