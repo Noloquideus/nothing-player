@@ -410,9 +410,19 @@ private class SampleRing(capacity: Int) {
 
     fun snapshot(): FloatArray {
         val out = FloatArray(size)
-        for (index in 0 until size) out[index] = data[(start + index) % data.size]
+        snapshotInto(out)
         return out
     }
+
+
+    fun snapshotInto(dest: FloatArray): Int {
+        val count = size.coerceAtMost(dest.size)
+        for (index in 0 until count) dest[index] = data[(start + index) % data.size]
+        return count
+    }
+
+
+    fun length(): Int = size
 
 
     fun tail(count: Int): FloatArray {
@@ -620,9 +630,11 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     internal var transitionFifoMaxSamples = 384_000
     internal var maxCatchUpRounds = 64
     internal var catchUpDeadlineMs = 1_500L
+    internal var catchUpNowNs: () -> Long = { System.nanoTime() }
     internal var engineFactory: ((AudioEngineType) -> RealtimeDspEngine?)? = null
     private val settingsRef = java.util.concurrent.atomic.AtomicReference<EqualizerSettings?>(null)
     private val historyLock = Any()
+    private var historyCopy = FloatArray(0)
     @Volatile private var resetPending = false
     private var oldScratch = FloatArray(0)
     private var newScratch = FloatArray(0)
@@ -1039,12 +1051,13 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         if (closed) return
         val revision = generation + 1
         generation = revision
+        catchUpStartedNs = catchUpNowNs()
         val rate = sampleRate
         val count = channels
         preparation = prepareExecutor.submit {
             if (closed || revision != generation) return@submit
             val latest = synchronized(this) { this.settings }
-            val snapshot = synchronized(historyLock) { Triple(pcmHistory.snapshot(), historySerial, historySamples) }
+            val snapshot = captureHistorySnapshot()
             val engine = newEngine(latest.engine)
             val prepareStarted = System.nanoTime()
             val result = runCatching {
@@ -1395,16 +1408,23 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Synchronized private fun scheduleCatchUp(candidate: Prepared) {
         val revision = candidate.request.revision
         if (catchUpRevision == revision) return
-        if (catchUpStartedNs == 0L || prepared?.request?.revision != revision) catchUpStartedNs = System.nanoTime()
+        if (catchUpStartedNs == 0L || prepared?.request?.revision != revision) catchUpStartedNs = catchUpNowNs()
         if (catchUpExpired(candidate)) {
             abandonPrepared(candidate, "Engine catch-up exceeded the preparation budget")
             return
         }
         catchUpRevision = revision
-        val work = CatchWork(candidate, synchronized(historyLock) { pcmHistory.snapshot() }, historySerial, historySamples)
         prepareExecutor.execute {
             var followUp: Prepared? = null
             try {
+                val stale = synchronized(this) { closed || revision != generation || prepared?.request?.revision != revision }
+                if (stale) return@execute
+                if (synchronized(this) { catchUpExpired(prepared ?: candidate) }) {
+                    synchronized(this) { abandonPrepared(prepared ?: candidate, "Engine catch-up exceeded the preparation budget") }
+                    return@execute
+                }
+                val snapshot = captureHistorySnapshot()
+                val work = CatchWork(candidate, snapshot.first, snapshot.second, snapshot.third)
                 val warmed = warmPrepared(work)
                 synchronized(this) {
                     val current = prepared
@@ -1442,11 +1462,18 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     private fun catchUpExpired(candidate: Prepared): Boolean {
-        if (candidate.warmedOnce && candidate.catchUpRounds < maxCatchUpRounds) return false
         if (candidate.catchUpRounds >= maxCatchUpRounds) return true
         if (catchUpStartedNs == 0L) return false
-        val elapsed = (System.nanoTime() - catchUpStartedNs) / 1_000_000L
-        return elapsed >= catchUpDeadlineMs && !candidate.warmedOnce
+        val elapsed = (catchUpNowNs() - catchUpStartedNs) / 1_000_000L
+        return elapsed >= catchUpDeadlineMs
+    }
+
+
+    private fun captureHistorySnapshot(): Triple<FloatArray, Long, Long> = synchronized(historyLock) {
+        val needed = pcmHistory.length()
+        if (historyCopy.size < needed) historyCopy = FloatArray(needed.coerceAtLeast(1))
+        val copied = pcmHistory.snapshotInto(historyCopy)
+        Triple(historyCopy.copyOf(copied), historySerial, historySamples)
     }
 
 
@@ -1471,7 +1498,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             engine.reset()
             engine.setSettings(settings)
             if (engine.configurationAccepted()) {
-                val snapshot = synchronized(historyLock) { Triple(pcmHistory.snapshot(), historySerial, historySamples) }
+                val snapshot = captureHistorySnapshot()
                 val warmed = if (snapshot.first.isEmpty()) floatArrayOf() else engine.process(snapshot.first)
                 val revision = ++generation
                 catchUpRevision = 0L

@@ -879,6 +879,94 @@ class PcmContinuityTest {
 
 
     @Test
+    fun warmedCatchUpHonorsTheSharedDeadline() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            var now = 1_000_000_000L
+            router.catchUpNowNs = { now }
+            router.catchUpDeadlineMs = 20L
+            router.maxCatchUpRounds = 64
+            router.engineFactory = { type ->
+                if (type == AudioEngineType.FIR_CONVOLUTION_ENGINE) SlowPassthroughEngine() else null
+            }
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                router.process(input)
+                now += 30_000_000L
+                Thread.sleep(5)
+                if (!PcmOwnerCoordinator.preparing && PcmOwnerCoordinator.active == AudioEngineType.NOTHING_DSP && now > 1_000_000_000L + 80_000_000L) break
+            }
+            assertEquals(AudioEngineType.NOTHING_DSP, PcmOwnerCoordinator.active)
+            assertTrue("Slow catch-up stayed active past the deadline", router.process(input).maxOf { abs(it) } > 0.05f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun seekDuringCatchUpKeepsTheActiveEngineUntilTheNewEpochWarms() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.engineFactory = { type ->
+                if (type == AudioEngineType.FIR_CONVOLUTION_ENGINE) SlowPassthroughEngine() else null
+            }
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, preampDb = 6f)
+            router.setSettings(nothing)
+            val loud = FloatArray(256) { 0.4f }
+            repeat(6) { router.process(loud) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            repeat(2) { router.process(loud) }
+            router.reset()
+            val silence = FloatArray(256) { 0f }
+            var leaked = 0f
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                leaked = maxOf(leaked, router.process(silence).maxOf { abs(it) })
+                if (PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE) break
+                Thread.sleep(5)
+            }
+            assertTrue("Seek during catch-up leaked pre-seek audio: leaked=$leaked", leaked < 0.05f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun sampleRateChangeDuringCatchUpKeepsNothingDspAudible() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.engineFactory = { type ->
+                if (type == AudioEngineType.FIR_CONVOLUTION_ENGINE) SlowPassthroughEngine() else null
+            }
+            val nothing = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false)
+            router.setSettings(nothing)
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(nothing.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            repeat(2) { router.process(input) }
+            router.configure(44_100, 2)
+            router.setSettings(nothing)
+            var peak = 0f
+            repeat(8) { peak = maxOf(peak, router.process(input).maxOf { abs(it) }) }
+            assertEquals(AudioEngineType.NOTHING_DSP, PcmOwnerCoordinator.active)
+            assertTrue("Sample-rate change during catch-up silenced DSP: peak=$peak", peak > 0.05f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
     fun disableDuringCrossfadeKeepsQueuedPcm() {
         val router = NativeRealtimeDspRouter()
         try {
