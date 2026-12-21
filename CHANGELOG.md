@@ -12,7 +12,7 @@ All notable changes to Nothing Player are documented here.
 - Catch up prepared engines off the audio thread without holding the router lock, and keep limiter and engine switches continuous without replaying recent PCM.
 - Keep FIFO overflow leftovers in chronological order, drain held latency after DSP is turned off, and follow FFmpeg applied settings for preamp, limiter, and latency.
 
-
+## [0.10.35] - 2026-12-21
 
 ### Fixed
 
