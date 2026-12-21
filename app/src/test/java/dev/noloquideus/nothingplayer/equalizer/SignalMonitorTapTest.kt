@@ -137,6 +137,56 @@ class SignalMonitorTapTest {
 
 
     @Test
+    fun configureReleaseCyclesStopTheMonitorWorker() {
+        val meter = AudioSignalMeter()
+        meter.onMetrics = { }
+        val samples = FloatArray(512) { 0.2f }
+        repeat(100) {
+            meter.configure(48_000, 2)
+            meter.observeInterleaved(samples)
+            meter.release()
+        }
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline && monitorThreadCount() > 0) Thread.sleep(10)
+        assertEquals(0, monitorThreadCount())
+        meter.configure(48_000, 2)
+        meter.observeInterleaved(samples)
+        meter.release()
+    }
+
+
+    @Test
+    fun producerAndReleaseDoNotShareDecodeScratch() {
+        val meter = AudioSignalMeter()
+        var latest: AudioSignalMetrics? = null
+        meter.onMetrics = { latest = it }
+        meter.configure(48_000, 2)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val producer = Thread {
+            start.await()
+            val buffer = floatBuffer(FloatArray(4_096) { 0.3f })
+            repeat(40) {
+                buffer.position(0)
+                meter.observeByteBuffer(buffer, C.ENCODING_PCM_FLOAT)
+            }
+        }
+        producer.start()
+        start.countDown()
+        meter.release()
+        producer.join(2_000)
+        meter.configure(48_000, 2)
+        val after = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < after && latest == null) {
+            meter.observeInterleaved(FloatArray(4_096) { 0.3f })
+            Thread.sleep(5)
+        }
+        assertTrue("Meter did not recover after concurrent release", latest != null)
+        meter.release()
+        assertFalse(producer.isAlive)
+    }
+
+
+    @Test
     fun fullAnalysisQueueCountsSkippedFramesAndMarksMetricsIncomplete() {
         val meter = AudioSignalMeter()
         var latest: AudioSignalMetrics? = null
@@ -217,4 +267,7 @@ class SignalMonitorTapTest {
 
 
     private fun dbToLinear(db: Float): Float = Math.pow(10.0, db / 20.0).toFloat()
+
+
+    private fun monitorThreadCount(): Int = Thread.getAllStackTraces().keys.count { it.name == "nothing-signal-monitor" && it.isAlive }
 }

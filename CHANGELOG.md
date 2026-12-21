@@ -13,6 +13,7 @@ All notable changes to Nothing Player are documented here.
 - Snapshot catch-up history with its serial and enforce one deadline from preparation through activation.
 - Recover software DSP after an AudioFX failure on the prepare worker, with a temporary bypass until the candidate is ready.
 - Keep Signal Monitor configure, reset, and release commands, and ignore PCM from older stream epochs.
+- Stop the Signal Monitor worker on release, keep decode scratch on the producer, and wake the worker without 4 ms polling.
 
 ## [0.10.39] - 2026-12-21
 

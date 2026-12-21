@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -32,15 +33,15 @@ class AudioSignalMeter {
     private var decodeScratch = FloatArray(0)
     private val control = ConcurrentLinkedQueue<MeterCommand>()
     private val audio = ArrayBlockingQueue<MeterCommand.Process>(16)
+    private val wake = ArrayBlockingQueue<Boolean>(1)
     private val pool = ArrayBlockingQueue<FloatArray>(8)
     private val running = AtomicBoolean(false)
+    private val released = AtomicBoolean(false)
     private val skippedFrames = AtomicInteger(0)
     private val streamEpoch = AtomicInteger(0)
     @Volatile private var activeEpoch = 0
     @Volatile private var windowIncomplete = false
-    private val worker = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "nothing-signal-monitor").apply { isDaemon = true }
-    }
+    @Volatile private var worker: ExecutorService = newWorker()
 
 
     fun skippedFrameCount(): Int = skippedFrames.get()
@@ -49,6 +50,7 @@ class AudioSignalMeter {
     fun configure(sampleRate: Int, channels: Int) {
         this.sampleRate = sampleRate.coerceAtLeast(1)
         this.channels = channels.coerceAtLeast(1)
+        released.set(false)
         startWorker()
         val epoch = streamEpoch.incrementAndGet()
         offerControl(MeterCommand.Configure(epoch, this.sampleRate, this.channels))
@@ -59,17 +61,19 @@ class AudioSignalMeter {
         if (onMetrics == null || !buffer.hasRemaining()) return
         val source = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
         val sampleCount = if (encoding == C.ENCODING_PCM_FLOAT) source.remaining() / 4 else source.remaining() / 2
-        if (decodeScratch.size < sampleCount) {
-            decodeScratch = FloatArray(sampleCount)
+        var scratch = decodeScratch
+        if (scratch.size < sampleCount) {
+            scratch = FloatArray(sampleCount)
+            decodeScratch = scratch
             DspPerformanceMonitor.recordAllocation()
         }
         if (encoding == C.ENCODING_PCM_FLOAT) {
-            source.asFloatBuffer().get(decodeScratch, 0, sampleCount)
+            source.asFloatBuffer().get(scratch, 0, sampleCount)
         } else {
             val values = source.asShortBuffer()
-            for (index in 0 until sampleCount) decodeScratch[index] = values.get() / 32768f
+            for (index in 0 until sampleCount) scratch[index] = values.get() / 32768f
         }
-        observeInterleavedInternal(decodeScratch, sampleCount)
+        observeInterleavedInternal(scratch, sampleCount)
     }
 
 
@@ -95,12 +99,13 @@ class AudioSignalMeter {
 
 
     fun release() {
+        released.set(true)
         offerControl(MeterCommand.Release)
     }
 
 
     private fun observeInterleavedInternal(samples: FloatArray, sampleCount: Int) {
-        if (onMetrics == null || sampleCount <= 0) return
+        if (onMetrics == null || sampleCount <= 0 || released.get()) return
         startWorker()
         val copy = obtain(sampleCount)
         samples.copyInto(copy, endIndex = sampleCount)
@@ -109,34 +114,61 @@ class AudioSignalMeter {
             skippedFrames.addAndGet(sampleCount / channels.coerceAtLeast(1))
             windowIncomplete = true
             recycle(copy)
-        }
+        } else signalWorker()
     }
 
 
     private fun offerControl(command: MeterCommand) {
         startWorker()
         control.offer(command)
+        signalWorker()
+    }
+
+
+    private fun signalWorker() {
+        wake.offer(true)
     }
 
 
     private fun startWorker() {
+        if (released.get() && control.peek() !is MeterCommand.Release) return
+        if (worker.isShutdown || worker.isTerminated) worker = newWorker()
         if (!running.compareAndSet(false, true)) return
-        worker.execute {
-            while (running.get()) {
-                if (drainControl()) continue
-                val command = audio.poll()
-                if (command == null) {
-                    Thread.sleep(4)
-                    continue
-                }
-                if (command.epoch != activeEpoch) {
-                    recycle(command.samples)
-                    continue
-                }
-                analyze(command.samples, command.sampleCount)
-                recycle(command.samples)
+        try {
+            worker.execute {
+                runWorker()
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            running.set(false)
+            worker = newWorker()
+            if (running.compareAndSet(false, true)) worker.execute { runWorker() }
         }
+    }
+
+
+    private fun runWorker() {
+            try {
+                while (running.get()) {
+                    wake.take()
+                    if (drainControl()) continue
+                    while (true) {
+                        val command = audio.poll() ?: break
+                        try {
+                            if (command.epoch != activeEpoch) continue
+                            analyze(command.samples, command.sampleCount)
+                        } finally {
+                            recycle(command.samples)
+                        }
+                    }
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { loudnessMeter?.close() }
+                loudnessMeter = null
+                running.set(false)
+            }
     }
 
 
@@ -145,12 +177,16 @@ class AudioSignalMeter {
         while (true) {
             val command = control.poll() ?: return handled
             handled = true
-            when (command) {
-                is MeterCommand.Configure -> applyConfigure(command)
-                is MeterCommand.Reset -> if (command.epoch == activeEpoch) applyReset()
-                is MeterCommand.ResetStream -> applyResetStream(command)
-                MeterCommand.Release -> applyRelease()
-                is MeterCommand.Process -> recycle(command.samples)
+            try {
+                when (command) {
+                    is MeterCommand.Configure -> applyConfigure(command)
+                    is MeterCommand.Reset -> if (command.epoch == activeEpoch) applyReset()
+                    is MeterCommand.ResetStream -> applyResetStream(command)
+                    MeterCommand.Release -> applyRelease()
+                    is MeterCommand.Process -> recycle(command.samples)
+                }
+            } catch (_: Throwable) {
+                if (command is MeterCommand.Process) recycle(command.samples)
             }
             if (!running.get()) return true
         }
@@ -209,9 +245,10 @@ class AudioSignalMeter {
         loudnessMeter?.close()
         loudnessMeter = null
         previousSamples = FloatArray(0)
-        decodeScratch = FloatArray(0)
         applyReset()
+        if (!released.get()) return
         running.set(false)
+        worker.shutdown()
     }
 
 
@@ -281,6 +318,11 @@ class AudioSignalMeter {
 
     private fun recycle(samples: FloatArray) {
         pool.offer(samples)
+    }
+
+
+    private fun newWorker(): ExecutorService = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "nothing-signal-monitor").apply { isDaemon = true }
     }
 
 
