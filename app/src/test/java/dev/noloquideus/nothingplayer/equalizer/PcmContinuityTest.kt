@@ -245,17 +245,221 @@ class PcmContinuityTest {
                 val output = router.process(block())
                 if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
             }
-            val counts = seen.groupingBy { it }.eachCount()
+            seen += router.drain().filterIndexed { index, _ -> index % 2 == 0 }
+            val markers = seen.filter { it >= 1f / 10_000f }
+            val counts = markers.groupingBy { it }.eachCount()
             val repeated = counts.filter { it.value > 128 }
             assertTrue("PCM markers repeated across the switch: $repeated", repeated.isEmpty())
             assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
-            val ordered = seen.filter { value -> counts.getValue(value) == 128 }.distinct()
+            val ordered = markers.filter { value -> counts.getValue(value) == 128 }.distinct()
             assertTrue("Switch dropped PCM markers: seen=${ordered.size} generated=${marker - 1}", ordered.size >= 8)
             for (index in 1 until ordered.size) {
                 assertTrue("PCM markers left chronological order: ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
             }
             val expectedFrames = (marker - 1) * 128
-            assertTrue("Switch lost PCM frames: output=${seen.size} input=$expectedFrames", seen.size + 512 >= expectedFrames)
+            assertTrue("Switch lost PCM frames: output=${markers.size} input=$expectedFrames", markers.size + 128 >= expectedFrames)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun switchingNothingDspToFirDoesNotReplayRecentPcmMarkers() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val recent = mutableListOf<Float>()
+            repeat(8) {
+                val value = marker / 10_000f
+                recent += value
+                router.process(block())
+            }
+            val replayWindow = recent.takeLast(4).toSet()
+            router.setSettings(flat.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE, gains = List(10) { if (it == 5) .4f else 0f }))
+            val seen = mutableListOf<Float>()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 }
+                Thread.sleep(5)
+            }
+            repeat(8) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
+            seen += router.drain().filterIndexed { index, _ -> index % 2 == 0 }
+            val replayed = seen.filter { it in replayWindow }
+            assertTrue("FIR never became active", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            assertTrue("Nothing DSP to FIR replayed recent PCM markers: $replayed", replayed.isEmpty())
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxNullEngineSwitchCompletesAfterExtraProcessBlocksDuringPrepare() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            val input = FloatArray(256) { 0.2f }
+            repeat(6) { router.process(input) }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.ANDROID_AUDIO_FX, limiterEnabled = false))
+            val deadline = System.currentTimeMillis() + 5_000
+            var completed = false
+            while (System.currentTimeMillis() < deadline) {
+                router.process(input)
+                router.process(input)
+                router.process(input)
+                if (PcmOwnerCoordinator.ownsAudioFx()) {
+                    completed = true
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("AudioFX switch hung after extra process() blocks during prepare; active=${PcmOwnerCoordinator.active}", completed)
+            val output = router.process(input)
+            assertTrue("AudioFX passthrough dropped PCM", output.isNotEmpty() && output.maxOf { abs(it) } > 0.05f)
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxSwitchDoesNotHangWhenConfirmationIsRequired() {
+        val router = NativeRealtimeDspRouter()
+        PcmOwnerCoordinator.setListener { }
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            val input = FloatArray(256) { 0.2f }
+            repeat(4) { router.process(input) }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.ANDROID_AUDIO_FX, limiterEnabled = false))
+            repeat(6) { router.process(input) }
+            assertTrue("Software owner was released before AudioFX confirmation", PcmOwnerCoordinator.ownsNothingDsp())
+            PcmOwnerCoordinator.markAudioFxPrepared(true)
+            val deadline = System.currentTimeMillis() + 5_000
+            var completed = false
+            while (System.currentTimeMillis() < deadline) {
+                router.process(input)
+                if (PcmOwnerCoordinator.ownsAudioFx()) {
+                    completed = true
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("AudioFX switch hung after confirmation; active=${PcmOwnerCoordinator.active}", completed)
+        } finally {
+            PcmOwnerCoordinator.setListener(null)
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun disabledAudioFxSwitchDoesNotWaitForConfirmation() {
+        val router = NativeRealtimeDspRouter()
+        PcmOwnerCoordinator.setListener { }
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            val input = FloatArray(256) { 0.2f }
+            repeat(4) { router.process(input) }
+            router.setSettings(EqualizerSettings(enabled = false, selectedEngine = AudioEngineType.ANDROID_AUDIO_FX, limiterEnabled = false))
+            val deadline = System.currentTimeMillis() + 5_000
+            var completed = false
+            while (System.currentTimeMillis() < deadline) {
+                router.process(input)
+                if (PcmOwnerCoordinator.ownsAudioFx() || PcmOwnerCoordinator.requested == AudioEngineType.ANDROID_AUDIO_FX && !PcmOwnerCoordinator.preparing) {
+                    completed = PcmOwnerCoordinator.ownsAudioFx()
+                    if (completed) break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("Disabled AudioFX switch hung waiting for confirmation; active=${PcmOwnerCoordinator.active} preparing=${PcmOwnerCoordinator.preparing}", PcmOwnerCoordinator.ownsAudioFx())
+        } finally {
+            PcmOwnerCoordinator.setListener(null)
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun fifoOverflowKeepsChronologicalLeftoverFrames() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.transitionFifoMaxSamples = 64
+            val flat = EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false, gains = List(10) { 0f })
+            router.setSettings(flat)
+            var marker = 1
+            fun block(): FloatArray = FloatArray(256) { marker / 10_000f }.also { marker++ }
+            val seen = mutableListOf<Float>()
+            repeat(4) { seen += router.process(block()).filterIndexed { index, _ -> index % 2 == 0 } }
+            router.setSettings(flat.copy(selectedEngine = AudioEngineType.FIR_CONVOLUTION_ENGINE))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && PcmOwnerCoordinator.active != AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+                Thread.sleep(5)
+            }
+            repeat(6) {
+                val output = router.process(block())
+                if (output.isNotEmpty()) seen += output.filterIndexed { index, _ -> index % 2 == 0 }
+            }
+            seen += router.drain().filterIndexed { index, _ -> index % 2 == 0 }
+            val ordered = seen.mapNotNull { value ->
+                val scaled = value * 10_000f
+                val nearest = kotlin.math.round(scaled).toInt()
+                if (nearest >= 1 && abs(scaled - nearest) < 0.05f) nearest else null
+            }.distinct()
+            assertTrue("FIR never became active after FIFO overflow", PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE)
+            assertTrue("FIFO overflow dropped leftover markers: seen=${ordered.size} generated=${marker - 1}", ordered.size >= 8)
+            for (index in 1 until ordered.size) {
+                assertTrue("FIFO overflow leftover frames left chronological order: ${ordered[index - 1]} then ${ordered[index]}", ordered[index] > ordered[index - 1])
+            }
+        } finally {
+            router.close()
+        }
+    }
+
+
+    @Test
+    fun rapidEngineSwitchesDoNotHang() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            val engines = listOf(
+                AudioEngineType.NOTHING_DSP,
+                AudioEngineType.FIR_CONVOLUTION_ENGINE,
+                AudioEngineType.ANDROID_AUDIO_FX,
+                AudioEngineType.NOTHING_DSP,
+                AudioEngineType.FIR_CONVOLUTION_ENGINE,
+            )
+            val input = FloatArray(256) { 0.15f }
+            router.setSettings(EqualizerSettings(enabled = true, selectedEngine = AudioEngineType.NOTHING_DSP, limiterEnabled = false))
+            repeat(4) { router.process(input) }
+            val deadline = System.currentTimeMillis() + 5_000
+            engines.forEach { engine ->
+                router.setSettings(EqualizerSettings(enabled = true, selectedEngine = engine, limiterEnabled = false, gains = List(10) { if (it == 5) .3f else 0f }))
+                repeat(3) {
+                    val output = router.process(input)
+                    assertTrue("Rapid switch produced a hung empty stall", output.isNotEmpty() || System.currentTimeMillis() < deadline)
+                }
+            }
+            var settled = false
+            while (System.currentTimeMillis() < deadline) {
+                val output = router.process(input)
+                if (output.isNotEmpty() && PcmOwnerCoordinator.active == AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+                    settled = true
+                    break
+                }
+                Thread.sleep(5)
+            }
+            assertTrue("Rapid engine switches hung before FIR became active; active=${PcmOwnerCoordinator.active}", settled)
         } finally {
             router.close()
         }

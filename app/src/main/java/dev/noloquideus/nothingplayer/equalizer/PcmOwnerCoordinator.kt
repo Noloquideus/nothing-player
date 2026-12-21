@@ -10,14 +10,24 @@ object PcmOwnerCoordinator {
         private set
     @Volatile var audioFxReady: Boolean = false
         private set
+    @Volatile var audioFxPrepared: Boolean = false
+        private set
     @Volatile private var listener: (() -> Unit)? = null
 
 
-    @Synchronized fun request(engine: AudioEngineType) {
-        requested = engine
-        preparing = engine != active
-        if (engine != AudioEngineType.ANDROID_AUDIO_FX) audioFxReady = false
-        listener?.invoke()
+    fun request(engine: AudioEngineType) {
+        synchronized(this) {
+            requested = engine
+            preparing = engine != active
+            if (engine != AudioEngineType.ANDROID_AUDIO_FX) {
+                audioFxReady = false
+                audioFxPrepared = false
+            } else if (active != AudioEngineType.ANDROID_AUDIO_FX) {
+                audioFxReady = false
+                audioFxPrepared = false
+            }
+        }
+        notifyListener()
     }
 
 
@@ -26,26 +36,52 @@ object PcmOwnerCoordinator {
     }
 
 
-    @Synchronized fun markActive(engine: AudioEngineType) {
-        val changed = active != engine
-        active = engine
-        if (requested == engine) preparing = false
-        if (changed) listener?.invoke()
+    fun markActive(engine: AudioEngineType) {
+        val changed = synchronized(this) {
+            val ownerChanged = active != engine
+            active = engine
+            if (requested == engine) preparing = false
+            if (engine == AudioEngineType.ANDROID_AUDIO_FX) {
+                audioFxPrepared = true
+                audioFxReady = true
+            } else {
+                audioFxReady = false
+                audioFxPrepared = false
+            }
+            ownerChanged
+        }
+        if (changed) notifyListener()
     }
 
 
-    @Synchronized fun markFailed() {
-        preparing = false
-        audioFxReady = false
+    fun markFailed() {
+        synchronized(this) {
+            preparing = false
+            audioFxReady = false
+            audioFxPrepared = false
+        }
     }
 
 
     fun expectsAudioFxConfirmation(): Boolean = listener != null
 
 
-    @Synchronized fun markAudioFxReady(success: Boolean) {
-        audioFxReady = success
-        if (success) markActive(AudioEngineType.ANDROID_AUDIO_FX) else markFailed()
+    fun markAudioFxPrepared(success: Boolean) {
+        synchronized(this) {
+            audioFxPrepared = success
+            audioFxReady = success
+            if (!success) preparing = false
+        }
+    }
+
+
+    fun markAudioFxReady(success: Boolean) {
+        markAudioFxPrepared(success)
+    }
+
+
+    fun markAudioFxActive() {
+        markActive(AudioEngineType.ANDROID_AUDIO_FX)
     }
 
 
@@ -61,10 +97,18 @@ object PcmOwnerCoordinator {
     fun ownsAudioFx(): Boolean = active == AudioEngineType.ANDROID_AUDIO_FX
 
 
-    @Synchronized fun reset() {
-        requested = AudioEngineType.NOTHING_DSP
-        active = AudioEngineType.NOTHING_DSP
-        preparing = false
-        audioFxReady = false
+    fun reset() {
+        synchronized(this) {
+            requested = AudioEngineType.NOTHING_DSP
+            active = AudioEngineType.NOTHING_DSP
+            preparing = false
+            audioFxReady = false
+            audioFxPrepared = false
+        }
+    }
+
+
+    private fun notifyListener() {
+        listener?.invoke()
     }
 }

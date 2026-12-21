@@ -9,20 +9,19 @@ data class AndroidAudioFxCapabilities(
     val maxLevelDb: Float = 0f,
 )
 
-/**
- * Owns the platform equalizer for the current ExoPlayer audio session.
- *
- * Android's Equalizer exposes a device-dependent number of fixed bands, so
- * the app's parametric curve is sampled in logarithmic frequency space and
- * mapped to those bands. Unsupported filter shapes and preamp are deliberately
- * not emulated here; the in-process DSP is bypassed while this engine is active.
- */
-class AndroidAudioFxController {
+
+open class AndroidAudioFxController {
     private var equalizer: Equalizer? = null
     private var sessionId: Int = 0
 
+
     @Synchronized
-    fun attach(audioSessionId: Int, settings: EqualizerSettings): Boolean {
+    open fun attach(audioSessionId: Int, settings: EqualizerSettings, activate: Boolean = true): Boolean {
+        if (!settings.enabled) {
+            equalizer?.let { effect -> runCatching { effect.enabled = false } }
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer idle")
+            return true
+        }
         if (audioSessionId <= 0) {
             release()
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "No audio session")
@@ -38,15 +37,20 @@ class AndroidAudioFxController {
                 return false
             }
         }
-        return apply(settings)
+        return apply(settings, activate)
     }
 
+
     @Synchronized
-    fun apply(settings: EqualizerSettings): Boolean {
+    open fun apply(settings: EqualizerSettings, activate: Boolean = true): Boolean {
+        if (!settings.enabled) {
+            equalizer?.let { effect -> runCatching { effect.enabled = false } }
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer idle")
+            return true
+        }
         val effect = equalizer ?: return false
-        if (!settings.enabled || !settings.androidAudioFx) {
+        if (!settings.androidAudioFx) {
             runCatching { effect.enabled = false }
-            release()
             return false
         }
         val failed = runCatching {
@@ -56,8 +60,6 @@ class AndroidAudioFxController {
             require(range.size >= 2 && range[0] <= range[1]) { "Invalid AudioFX band range" }
             for (band in 0 until bands) {
                 val frequencyHz = effect.getCenterFreq(band.toShort()).toFloat() / 1_000f
-                // Android AudioFX cannot represent preamp or filter shapes. Feed it
-                // the same summed EQ curve, sampled at the device's actual bands.
                 val gainDb = FrequencyResponseCalculator.responseDb(settings.copy(preampDb = 0f), frequencyHz)
                 val millibels = (gainDb * 100f)
                     .coerceIn(range[0].toFloat(), range[1].toFloat())
@@ -65,8 +67,12 @@ class AndroidAudioFxController {
                     .toShort()
                 effect.setBandLevel(band.toShort(), millibels)
             }
-            effect.enabled = true
-            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ACTIVE, "System Equalizer active (${effect.numberOfBands} bands)")
+            effect.enabled = activate
+            if (activate) {
+                DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ACTIVE, "System Equalizer active (${effect.numberOfBands} bands)")
+            } else {
+                DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.FALLBACK, "System Equalizer prepared")
+            }
         }.exceptionOrNull()
         if (failed != null) {
             runCatching { effect.enabled = false }
@@ -77,16 +83,17 @@ class AndroidAudioFxController {
         return true
     }
 
+
     @Synchronized
-    fun release() {
+    open fun release() {
         equalizer?.release()
         equalizer = null
         sessionId = 0
         DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer released")
     }
 
+
     companion object {
-        /** Queries the fixed-band capabilities exposed by this device. */
         fun queryCapabilities(audioSessionId: Int = 0): AndroidAudioFxCapabilities =
             runCatching {
                 val effect = Equalizer(0, audioSessionId)

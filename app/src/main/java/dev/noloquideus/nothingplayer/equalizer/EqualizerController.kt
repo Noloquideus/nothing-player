@@ -1,15 +1,20 @@
 package dev.noloquideus.nothingplayer.equalizer
 
-class EqualizerController {
+
+class EqualizerController(
+    private val androidAudioFx: AndroidAudioFxController = AndroidAudioFxController(),
+) {
     private var parametricProcessor: ParametricEqAudioProcessor? = null
-    private val androidAudioFx = AndroidAudioFxController()
     private var sessionId = 0
     private var current = EqualizerSettings()
+    private var heldAudioFx = EqualizerSettings().withEngine(AudioEngineType.ANDROID_AUDIO_FX)
+
 
     @Synchronized fun setParametricProcessor(processor: ParametricEqAudioProcessor) {
         parametricProcessor = processor
         processor.setSettings(current)
     }
+
 
     @Synchronized fun attach(audioSessionId: Int, settings: EqualizerSettings) {
         if (audioSessionId <= 0) return
@@ -18,25 +23,64 @@ class EqualizerController {
             sessionId = audioSessionId
         }
         current = settings
-        apply(settings)
+        applyLocked(settings)
     }
+
 
     @Synchronized fun apply(settings: EqualizerSettings) {
         current = settings
-        parametricProcessor?.setSettings(settings)
-        if (sessionId > 0) {
-            val wantsAudioFx = settings.engine == AudioEngineType.ANDROID_AUDIO_FX && (PcmOwnerCoordinator.ownsAudioFx() || PcmOwnerCoordinator.requested == AudioEngineType.ANDROID_AUDIO_FX)
-            if (wantsAudioFx) {
-                PcmOwnerCoordinator.markAudioFxReady(androidAudioFx.attach(sessionId, settings))
-            } else {
-                androidAudioFx.release()
-            }
-        }
+        applyLocked(settings)
     }
+
 
     @Synchronized fun release() {
         parametricProcessor?.reset()
         androidAudioFx.release()
         sessionId = 0
+    }
+
+
+    private fun applyLocked(settings: EqualizerSettings) {
+        parametricProcessor?.setSettings(settings)
+        if (sessionId <= 0) return
+        val owner = PcmOwnerCoordinator.ownsAudioFx()
+        val requested = PcmOwnerCoordinator.requested == AudioEngineType.ANDROID_AUDIO_FX
+        when {
+            owner -> keepOrActivateAudioFx(settings)
+            requested -> prepareAudioFx(settings)
+            else -> androidAudioFx.release()
+        }
+    }
+
+
+    private fun keepOrActivateAudioFx(settings: EqualizerSettings) {
+        val fx = if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+            settings.withEngine(AudioEngineType.ANDROID_AUDIO_FX)
+        } else {
+            heldAudioFx
+        }
+        if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) heldAudioFx = fx
+        if (!fx.enabled) {
+            androidAudioFx.apply(fx, activate = false)
+            return
+        }
+        androidAudioFx.attach(sessionId, fx, activate = true)
+    }
+
+
+    private fun prepareAudioFx(settings: EqualizerSettings) {
+        val fx = if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+            settings.withEngine(AudioEngineType.ANDROID_AUDIO_FX)
+        } else {
+            heldAudioFx
+        }
+        heldAudioFx = fx
+        if (!fx.enabled) {
+            androidAudioFx.apply(fx, activate = false)
+            PcmOwnerCoordinator.markAudioFxPrepared(true)
+            return
+        }
+        val prepared = androidAudioFx.attach(sessionId, fx, activate = false)
+        if (prepared) PcmOwnerCoordinator.markAudioFxPrepared(true) else PcmOwnerCoordinator.markFailed()
     }
 }
