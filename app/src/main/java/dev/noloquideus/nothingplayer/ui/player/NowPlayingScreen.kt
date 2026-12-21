@@ -244,9 +244,10 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
 
 @Composable private fun PlayerHeader(title: String, onBack: () -> Unit, showInfo: Boolean = false, onInfo: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         if (showInfo) IconButton(onClick = onInfo) { Icon(Icons.Default.Info, "Audio information") }
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
     }
 }
 private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> "LYRICS"; PlayerPanel.AUDIO -> "SPEED / PITCH"; PlayerPanel.EQUALIZER -> "EQUALIZER"; PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> "NOW PLAYING" }

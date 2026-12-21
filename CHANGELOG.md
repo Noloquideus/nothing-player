@@ -11,6 +11,7 @@ All notable changes to Nothing Player are documented here.
 ### Changed
 
 - Replace the Studio visualizer tile with DSP Performance and remove that tile from Hub.
+- Swap the Studio DSP Performance and Speed / Pitch tiles, and label every Studio tile and screen with its name.
 
 ### Fixed
 

@@ -142,7 +142,10 @@ fun StudioScreen(
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, Modifier.weight(1f).aspectRatio(1f))
+                    StudioDspPerformanceTile(
+                        onOpenDspPerformance,
+                        Modifier.weight(1f).aspectRatio(1f),
+                    )
                     StudioAudioLabTile(studioState.inputSignalMetrics, studioState.signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -153,10 +156,7 @@ fun StudioScreen(
                         onOpenMixer,
                         Modifier.weight(1f).aspectRatio(1f),
                     )
-                    StudioDspPerformanceTile(
-                        onOpenDspPerformance,
-                        Modifier.weight(1f).aspectRatio(1f),
-                    )
+                    StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -166,35 +166,32 @@ fun StudioScreen(
 
 @Composable
 private fun StudioGlyphTile(frame: GlyphFrame, onClick: () -> Unit, modifier: Modifier) {
-    Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            MiniGlyphMatrix(frame, Modifier.fillMaxSize())
-        }
+    StudioNamedTile("GLYPH", onClick, modifier) {
+        MiniGlyphMatrix(frame, Modifier.fillMaxSize())
     }
 }
+
 
 @Composable
 private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, modifier: Modifier) {
-    Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            EqualizerMiniGraph(settings.gains, settings.preampDb, settings.enabled, Modifier.fillMaxSize())
-        }
+    StudioNamedTile("EQUALIZER", onClick, modifier) {
+        EqualizerMiniGraph(settings.gains, settings.preampDb, settings.enabled, Modifier.fillMaxSize())
     }
 }
+
 
 @Composable
 private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Unit, modifier: Modifier) {
-    Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
-        }
+    StudioNamedTile("SPEED / PITCH", onClick, modifier) {
+        SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
     }
 }
 
+
 @Composable
 private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMetrics, onClick: () -> Unit, modifier: Modifier) {
-    Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    StudioNamedTile("AUDIO LAB", onClick, modifier) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("IN", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
             AudioLabMiniMonitor(input, Modifier.fillMaxWidth().weight(1f))
             Text("OUT", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
@@ -206,12 +203,11 @@ private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMet
     }
 }
 
+
 @Composable
 private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: CrossfadePreset, onClick: () -> Unit, modifier: Modifier) {
-    Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            CrossfadeGraph(durationMs, enabled, preset, Modifier.fillMaxSize())
-        }
+    StudioNamedTile("MIXER", onClick, modifier) {
+        CrossfadeGraph(durationMs, enabled, preset, Modifier.fillMaxSize())
     }
 }
 
@@ -219,9 +215,20 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: Crossfad
 @Composable
 private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
     val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
+    StudioNamedTile("DSP PERFORMANCE", onClick, modifier) {
+        StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
+    }
+}
+
+
+@Composable
+private fun StudioNamedTile(title: String, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
     Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall)
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                content()
+            }
         }
     }
 }
