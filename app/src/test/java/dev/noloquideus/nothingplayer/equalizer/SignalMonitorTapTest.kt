@@ -105,6 +105,38 @@ class SignalMonitorTapTest {
 
 
     @Test
+    fun fullControlQueueKeepsConfigureResetAndRelease() {
+        val meter = AudioSignalMeter()
+        var latest: AudioSignalMetrics? = null
+        meter.onMetrics = { latest = it }
+        meter.configure(48_000, 1)
+        val mono = FloatArray(2_048) { 0.2f }
+        repeat(32) { meter.observeInterleaved(mono) }
+        meter.reset()
+        meter.configure(48_000, 2)
+        meter.resetStream()
+        val stereo = FloatArray(4_096) { 0.4f }
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline && (latest == null || latest!!.leftPeakDbfs < -12f)) {
+            meter.observeInterleaved(stereo)
+            Thread.sleep(5)
+        }
+        val published = requireNotNull(latest) { "Signal Monitor published nothing after configure/reset" }
+        assertEquals(db(0.4f), published.leftPeakDbfs, 0.4f)
+        meter.release()
+        meter.configure(48_000, 2)
+        latest = null
+        val after = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < after && latest == null) {
+            meter.observeInterleaved(stereo)
+            Thread.sleep(5)
+        }
+        assertTrue("Release was lost and blocked the next configure", latest != null)
+        meter.release()
+    }
+
+
+    @Test
     fun fullAnalysisQueueCountsSkippedFramesAndMarksMetricsIncomplete() {
         val meter = AudioSignalMeter()
         var latest: AudioSignalMetrics? = null
