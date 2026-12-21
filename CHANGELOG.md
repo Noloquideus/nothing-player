@@ -8,6 +8,7 @@ All notable changes to Nothing Player are documented here.
 
 - Serialize DSP engine ownership so process, live settings, and close cannot overlap, and close each engine exactly once.
 - Keep leftover PCM across short outputs, FIFO overflow, crossfade saturation, and EOS, and drain only the caller-provided room.
+- Report FFmpeg consume and error status so a failed graph no longer looks like a silent zero-length block or a second pass over accepted PCM.
 
 ## [0.10.39] - 2026-12-21
 

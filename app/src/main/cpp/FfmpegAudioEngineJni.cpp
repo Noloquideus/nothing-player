@@ -202,7 +202,14 @@ struct FilterGraph {
     AVFrame* inFrame = nullptr;
     AVFrame* outFrame = nullptr;
     jint destLength = 0;
+    jint lastConsumed = 0;
+    jint lastStatus = 0;
     static constexpr size_t kMaxFifoSamples = 384000 * 2;
+    static constexpr jint kStatusOk = 0;
+    static constexpr jint kStatusNeedOutput = 1;
+    static constexpr jint kStatusNeedInput = 2;
+    static constexpr jint kStatusErrorBeforeConsume = 3;
+    static constexpr jint kStatusErrorAfterConsume = 4;
 
     template <typename T> bool symbol(void* lib, const char* name, T& target) {
         target = reinterpret_cast<T>(dlsym(lib, name));
@@ -293,6 +300,8 @@ struct FilterGraph {
     }
     jfloatArray run(JNIEnv* env, jfloatArray input, jfloatArray dest = nullptr) {
         destLength = dest != nullptr ? -1 : 0;
+        lastConsumed = 0;
+        lastStatus = kStatusErrorBeforeConsume;
         if (!input || !graph) return nullptr;
         const jsize length = env->GetArrayLength(input);
         if (length <= 0 || length % channels != 0) return nullptr;
@@ -311,17 +320,19 @@ struct FilterGraph {
             env->GetFloatArrayRegion(input, 0, length, reinterpret_cast<jfloat*>(in->data[0]));
             const int addResult = addFrame(source, in);
             int getResult = addResult >= 0 ? 0 : -1;
-            // A filter graph is allowed to return fewer or more samples than
-            // the input frame (look-ahead, resampling, and drain behavior).
-            // Keep a small interleaved FIFO at the JNI boundary so the
-            // Media3 processor always receives exactly one PCM block back.
+            bool pullFailed = false;
+            if (addResult >= 0) lastConsumed = expectedFrames * channels;
             while (addResult >= 0 && getResult >= 0) {
                 getResult = getFrame(sink, out);
                 if (getResult == AVERROR(EAGAIN) || getResult == AVERROR_EOF) break;
-                if (getResult < 0) break;
+                if (getResult < 0) {
+                    pullFailed = true;
+                    break;
+                }
                 if (out->format != AV_SAMPLE_FMT_FLT || out->sample_rate != sampleRate ||
                     out->ch_layout.nb_channels != channels || !out->data[0]) {
                     frameUnref(out);
+                    pullFailed = true;
                     break;
                 }
                 const auto* samples = reinterpret_cast<const float*>(out->data[0]);
@@ -329,35 +340,34 @@ struct FilterGraph {
                 frameUnref(out);
             }
             if (!env->ExceptionCheck() && addResult >= 0) {
-                // This is a streaming boundary, not a one-input/one-output
-                // contract. Keep every available sample and let AudioProcessor
-                // drain it at its own pace. Never clear a partial FIFO: doing
-                // so loses delayed samples and makes the next block jump back
-                // to the unprocessed PCM path.
-                if (outputFifo.size() > kMaxFifoSamples) {
+                const bool overflow = outputFifo.size() > kMaxFifoSamples;
+                if (overflow) {
                     __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output FIFO overflow: %zu", outputFifo.size());
-                    // Fail closed after the stack objects are released below;
-                    // never return from this scope with AVFrames still owned.
-                    outputFifo.clear();
+                }
+                const size_t count = outputFifo.size();
+                scratch.resize(count);
+                for (size_t i = 0; i < count; ++i) {
+                    scratch[i] = outputFifo.front();
+                    outputFifo.pop_front();
+                }
+                if (dest != nullptr) {
+                    const jsize capacity = env->GetArrayLength(dest);
+                    const jsize alignedCapacity = capacity - (capacity % channels);
+                    const jsize written = std::min(alignedCapacity, static_cast<jsize>(count));
+                    if (written > 0) env->SetFloatArrayRegion(dest, 0, written, scratch.data());
+                    for (size_t i = static_cast<size_t>(written); i < count; ++i) outputFifo.push_back(scratch[i]);
+                    destLength = written;
+                    if (overflow || pullFailed) lastStatus = kStatusErrorAfterConsume;
+                    else if (!outputFifo.empty()) lastStatus = kStatusNeedOutput;
+                    else if (written == 0) lastStatus = kStatusNeedInput;
+                    else lastStatus = kStatusOk;
                 } else {
-                    const size_t count = outputFifo.size();
-                    scratch.resize(count);
-                    for (size_t i = 0; i < count; ++i) {
-                        scratch[i] = outputFifo.front();
-                        outputFifo.pop_front();
-                    }
-                    if (dest != nullptr) {
-                        const jsize capacity = env->GetArrayLength(dest);
-                        const jsize written = std::min(capacity, static_cast<jsize>(count));
-                        if (written > 0) env->SetFloatArrayRegion(dest, 0, written, scratch.data());
-                        for (size_t i = static_cast<size_t>(written); i < count; ++i) outputFifo.push_back(scratch[i]);
-                        destLength = written;
-                    } else {
-                        result = env->NewFloatArray(static_cast<jsize>(count));
-                        if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());
-                    }
+                    result = env->NewFloatArray(static_cast<jsize>(count));
+                    if (result && count > 0) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(count), scratch.data());
+                    lastStatus = (overflow || pullFailed) ? kStatusErrorAfterConsume : kStatusOk;
                 }
             } else {
+                lastStatus = addResult >= 0 ? kStatusErrorAfterConsume : kStatusErrorBeforeConsume;
                 __android_log_print(ANDROID_LOG_ERROR, kLogTag, "graph output failed add=%d get=%d frames=%d expected=%d", addResult, getResult, out->nb_samples, expectedFrames);
             }
         }
@@ -366,6 +376,25 @@ struct FilterGraph {
         if (dest != nullptr) return destLength >= 0 ? dest : nullptr;
         return result;
     }
+
+    jint drainInto(JNIEnv* env, jfloatArray dest) {
+        if (!dest) return 0;
+        const jsize capacity = env->GetArrayLength(dest);
+        const jsize alignedCapacity = channels > 0 ? capacity - (capacity % channels) : capacity;
+        const jsize written = std::min(alignedCapacity, static_cast<jsize>(outputFifo.size()));
+        if (written <= 0) return 0;
+        scratch.resize(static_cast<size_t>(written));
+        for (jsize i = 0; i < written; ++i) {
+            scratch[static_cast<size_t>(i)] = outputFifo.front();
+            outputFifo.pop_front();
+        }
+        env->SetFloatArrayRegion(dest, 0, written, scratch.data());
+        destLength = written;
+        lastConsumed = 0;
+        lastStatus = outputFifo.empty() ? kStatusOk : kStatusNeedOutput;
+        return written;
+    }
+
 
     jfloatArray drain(JNIEnv* env) {
         if (!graph || !source || !sink) return nullptr;
@@ -503,6 +532,29 @@ Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcessFi
     auto* graph = reinterpret_cast<FilterGraph*>(handle);
     if (graph->run(env, input, output) == nullptr) return -1;
     return graph->destLength;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeProcessFilterGraphStatus(
+    JNIEnv* env, jclass, jlong handle, jfloatArray input, jfloatArray output) {
+    jint values[3] = {0, 0, 3};
+    if (handle && output != nullptr) {
+        auto* graph = reinterpret_cast<FilterGraph*>(handle);
+        graph->run(env, input, output);
+        values[0] = graph->destLength < 0 ? 0 : graph->destLength;
+        values[1] = graph->lastConsumed;
+        values[2] = graph->lastStatus;
+    }
+    jintArray result = env->NewIntArray(3);
+    if (result) env->SetIntArrayRegion(result, 0, 3, values);
+    return result;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_noloquideus_nothingplayer_equalizer_ffmpeg_FfmpegNative_nativeDrainFilterGraphInto(
+    JNIEnv* env, jclass, jlong handle, jfloatArray output) {
+    if (!handle || output == nullptr) return 0;
+    return reinterpret_cast<FilterGraph*>(handle)->drainInto(env, output);
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL

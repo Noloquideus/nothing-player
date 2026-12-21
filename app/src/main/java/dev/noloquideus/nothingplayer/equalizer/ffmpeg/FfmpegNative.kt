@@ -11,6 +11,11 @@ object FfmpegNative {
     const val UPDATE_GRAPH_INVALID = 0
     const val UPDATE_ROLLBACK_OK = 1
     const val UPDATE_APPLIED = 2
+    const val STATUS_OK = 0
+    const val STATUS_NEED_OUTPUT = 1
+    const val STATUS_NEED_INPUT = 2
+    const val STATUS_ERROR_BEFORE_CONSUME = 3
+    const val STATUS_ERROR_AFTER_CONSUME = 4
 
     private val libraryLoaded = runCatching {
         System.loadLibrary("nothing_ffmpeg")
@@ -48,8 +53,26 @@ object FfmpegNative {
     fun processFilterGraphInto(handle: Long, pcm: FloatArray, output: FloatArray): Int =
         if (libraryLoaded && handle != 0L) runCatching { nativeProcessFilterGraphInto(handle, pcm, output) }.getOrDefault(-1) else -1
 
+    fun processFilterGraphStatus(handle: Long, pcm: FloatArray, output: FloatArray): IntArray {
+        if (!libraryLoaded || handle == 0L) return intArrayOf(0, 0, STATUS_ERROR_BEFORE_CONSUME)
+        return runCatching { nativeProcessFilterGraphStatus(handle, pcm, output) }.getOrDefault(intArrayOf(0, 0, STATUS_ERROR_BEFORE_CONSUME))
+    }
+
     fun drainFilterGraph(handle: Long): FloatArray? =
         if (libraryLoaded && handle != 0L) runCatching { nativeDrainFilterGraph(handle) }.getOrNull() else null
+
+    fun drainFilterGraphInto(handle: Long, output: FloatArray): Int =
+        if (libraryLoaded && handle != 0L) runCatching { nativeDrainFilterGraphInto(handle, output) }.getOrDefault(0) else 0
+
+
+    fun mayReprocess(status: Int, consumed: Int, graphAlive: Boolean): Boolean {
+        return status == STATUS_ERROR_BEFORE_CONSUME && consumed == 0 && !graphAlive
+    }
+
+
+    fun mayBypass(status: Int, written: Int, graphAlive: Boolean): Boolean {
+        return !graphAlive && written == 0 && status == STATUS_ERROR_BEFORE_CONSUME
+    }
 
     fun updateFilterGraph(handle: Long, settings: EqualizerSettings, channels: Int): Boolean {
         if (!libraryLoaded || handle == 0L) return false
@@ -79,7 +102,9 @@ object FfmpegNative {
     private external fun nativeCreateFilterGraph(sampleRate: Int, channels: Int, filterSpec: String): Long
     private external fun nativeProcessFilterGraph(handle: Long, pcm: FloatArray): FloatArray?
     private external fun nativeProcessFilterGraphInto(handle: Long, pcm: FloatArray, output: FloatArray): Int
+    private external fun nativeProcessFilterGraphStatus(handle: Long, pcm: FloatArray, output: FloatArray): IntArray
     private external fun nativeDrainFilterGraph(handle: Long): FloatArray?
+    private external fun nativeDrainFilterGraphInto(handle: Long, output: FloatArray): Int
     private external fun nativeUpdateFilterGraph(handle: Long, filterSpec: String): Boolean
     private external fun nativeUpdateFilterGraphStatus(handle: Long, filterSpec: String): Int
     private external fun nativeReleaseFilterGraph(handle: Long)

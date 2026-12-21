@@ -1969,7 +1969,11 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
                 this,
             )
         }
-        val processed = result ?: FfmpegNative.process(input, channels, if (appliedSettings.enabled) appliedSettings.preampDb else 0f, appliedSettings.limiterEnabled) ?: input
+        val processed = when {
+            result != null -> result
+            graph != 0L -> FloatArray(0)
+            else -> FfmpegNative.process(input, channels, if (appliedSettings.enabled) appliedSettings.preampDb else 0f, appliedSettings.limiterEnabled) ?: input
+        }
         if (configurationError) {
             DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg rejected a live parameter update", this)
         }
@@ -1984,6 +1988,14 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
 
 
     override fun drainPendingInto(output: FloatArray, maxSamples: Int): Int {
+        if (pendingOutput.isEmpty() && graph != 0L) {
+            val room = minOf(output.size, maxSamples).let { it - (it % channels.coerceAtLeast(1)) }
+            if (room > 0) {
+                val pulled = FloatArray(room)
+                val written = FfmpegNative.drainFilterGraphInto(graph, pulled)
+                if (written > 0) pendingOutput = pulled.copyOf(written)
+            }
+        }
         if (pendingOutput.isEmpty() || output.isEmpty() || maxSamples <= 0) return 0
         val width = channels.coerceAtLeast(1)
         val count = minOf(pendingOutput.size, output.size, maxSamples).let { it - (it % width) }
@@ -1996,11 +2008,26 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
 
     override fun processInto(input: FloatArray, output: FloatArray): Int {
         val jniStarted = System.nanoTime()
-        val written = if (graph != 0L) FfmpegNative.processFilterGraphInto(graph, input, output) else -1
+        if (graph == 0L) {
+            DspPerformanceMonitor.recordJni(System.nanoTime() - jniStarted)
+            return if (FfmpegNative.mayReprocess(FfmpegNative.STATUS_ERROR_BEFORE_CONSUME, 0, false)) super.processInto(input, output) else 0
+        }
+        val result = FfmpegNative.processFilterGraphStatus(graph, input, output)
         DspPerformanceMonitor.recordJni(System.nanoTime() - jniStarted)
-        if (written >= 0) return compensateDelayInto(output, written, output)
-        if (graph != 0L) return 0
-        return super.processInto(input, output)
+        val written = result.getOrElse(0) { 0 }
+        val consumed = result.getOrElse(1) { 0 }
+        val status = result.getOrElse(2) { FfmpegNative.STATUS_ERROR_BEFORE_CONSUME }
+        if (status == FfmpegNative.STATUS_ERROR_AFTER_CONSUME || (status == FfmpegNative.STATUS_ERROR_BEFORE_CONSUME && consumed > 0)) {
+            configurationError = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg graph failed after accepting PCM", this)
+            return compensateDelayInto(output, written, output)
+        }
+        if (status == FfmpegNative.STATUS_ERROR_BEFORE_CONSUME) {
+            configurationError = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg graph failed before accepting PCM", this)
+            return 0
+        }
+        return compensateDelayInto(output, written, output)
     }
 
 
