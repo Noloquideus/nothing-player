@@ -325,7 +325,7 @@ private fun DrawScope.drawDotMeter(value: Float, y: Float, width: Float, peak: B
     }
 }
 
-private fun meterLevel(value: Float, available: Boolean): Float = if (available) ((value + 60f) / 60f).coerceIn(0f, 1f) else 0f
+private fun meterLevel(value: Float, available: Boolean): Float = if (available && value.isFinite()) ((value + 60f) / 60f).coerceIn(0f, 1f) else 0f
 
 private fun staticGlyphFrame(mode: GlyphMode): GlyphFrame = GlyphFrame(13, 13, List(169) { index ->
     val x = index % 13

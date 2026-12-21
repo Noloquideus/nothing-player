@@ -55,8 +55,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private var reportedStatus: String? = null
 
     fun setSettings(value: EqualizerSettings) {
-        val sampleRate = format.sampleRate.takeIf { it > 0 } ?: 48_000
-        settings = value.acceptedForRuntime(sampleRate)
+        settings = value
         publishNothingDspStatus(settings)
     }
 
@@ -67,7 +66,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         format = inputAudioFormat
-        settings = settings.acceptedForRuntime(inputAudioFormat.sampleRate)
+        settings = settings
         filters = emptyArray()
         filterConfig = null
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
@@ -96,13 +95,13 @@ class ParametricEqAudioProcessor : AudioProcessor {
 
     override fun queueInput(input: ByteBuffer) {
         if (!input.hasRemaining()) return
-        val current = settings
+        val current = if (standaloneMode && format.sampleRate > 0) settings.acceptedForRuntime(format.sampleRate) else settings
         if (!standaloneMode) publishNothingDspStatus(current, processingPcm = true)
         ensureProcessingState(current)
         inputMeter.observeByteBuffer(input, format.encoding)
         val bytes = input.remaining()
         output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (!current.enabled || (!standaloneMode && !PcmOwnerCoordinator.ownsNothingDsp())) {
+        if (!standaloneMode || !current.enabled) {
             lastGainReductionDb = 0f
             output.put(input.slice())
             output.flip()
@@ -145,9 +144,9 @@ class ParametricEqAudioProcessor : AudioProcessor {
         val processing = selected && current.enabled && PcmOwnerCoordinator.ownsNothingDsp()
         val state = if (selected) DspRuntimeState.ACTIVE else DspRuntimeState.UNAVAILABLE
         val message = when {
-            processing && processingPcm -> "Processing PCM"
+            processing && processingPcm -> "Nothing DSP ready"
             processing -> "Nothing DSP ready"
-            selected -> "Nothing DSP bypassed"
+            selected -> "Nothing DSP ready"
             else -> "Nothing DSP idle"
         }
         val statusKey = "$state|$message"
@@ -336,7 +335,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         if (inputEnded) return
         inputEnded = true
         val current = settings
-        if (!current.enabled || (!standaloneMode && current.engine != AudioEngineType.NOTHING_DSP) || !(current.parametric || standaloneMode) || !current.limiterEnabled || limiterDelaySamples <= 0) return
+        if (!standaloneMode || !current.enabled || !current.limiterEnabled || limiterDelaySamples <= 0) return
         val channels = format.channelCount.coerceAtLeast(1)
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val bytes = limiterDelaySamples * channels * bytesPerSample
@@ -366,6 +365,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         dynamicBassEnvelope = 0f; dynamicBassState.fill(0f)
         limiterDelay.forEach { it.fill(0f) }; delayedSamples.fill(0f); limiterDelayPosition = 0
         limiterPeakRing.fill(0f); limiterDequeHead = 0; limiterDequeTail = 0; limiterDequeCount = 0; limiterAbsolutePosition = 0
+        inputMeter.resetStream()
         resetMonitor()
         processingKey = null
         inputEnded = false

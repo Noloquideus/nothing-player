@@ -8,8 +8,9 @@ object FaustNative {
     private val loaded = runCatching { System.loadLibrary("nothing_faust_dsp"); true }.getOrDefault(false)
     fun create(sampleRate: Int): Long = if (loaded) runCatching { nativeCreate(sampleRate) }.getOrDefault(0L) else 0L
     fun setParameters(handle: Long, preampDb: Float, limiter: Boolean) { if (handle != 0L) nativeSetParameters(handle, preampDb, limiter) }
-    fun setChain(handle: Long, settings: EqualizerSettings) {
-        if (handle == 0L) return
+    fun setChain(handle: Long, settings: EqualizerSettings): Boolean {
+        if (handle == 0L) return false
+        if (settings.gains.size > 32) return false
         val bands = FloatArray(settings.gains.size * 5)
         for (index in settings.gains.indices) {
             val base = index * 5
@@ -19,18 +20,20 @@ object FaustNative {
             bands[base + 3] = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
             bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true }) 1f else 0f
         }
-        nativeSetChain(
-            handle,
-            bands,
-            settings.bassBoostDb,
-            settings.loudnessEnabled,
-            settings.dynamicBassEnabled,
-            settings.clarityEnabled,
-            settings.compressorEnabled,
-            settings.compressorThresholdDb,
-            settings.compressorRatio,
-            settings.stereoWidth,
-        )
+        return runCatching {
+            nativeSetChain(
+                handle,
+                bands,
+                settings.bassBoostDb,
+                settings.loudnessEnabled,
+                settings.dynamicBassEnabled,
+                settings.clarityEnabled,
+                settings.compressorEnabled,
+                settings.compressorThresholdDb,
+                settings.compressorRatio,
+                settings.stereoWidth,
+            )
+        }.getOrDefault(false)
     }
     fun process(handle: Long, pcm: FloatArray, channels: Int): FloatArray? =
         if (handle != 0L) runCatching { nativeProcess(handle, pcm, channels) }.getOrNull() else null
@@ -53,7 +56,7 @@ object FaustNative {
         compressorThresholdDb: Float,
         compressorRatio: Float,
         stereoWidth: Float,
-    )
+    ): Boolean
     private external fun nativeProcess(handle: Long, input: FloatArray, channels: Int): FloatArray?
     private external fun nativeDrain(handle: Long, channels: Int): FloatArray?
     private external fun nativeLatencySamples(handle: Long): Int

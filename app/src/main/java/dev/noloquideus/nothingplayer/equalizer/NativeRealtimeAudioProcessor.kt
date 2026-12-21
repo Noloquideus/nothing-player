@@ -21,14 +21,19 @@ class NativeRealtimeAudioProcessor(
     private var output = AudioProcessor.EMPTY_BUFFER
     private var inputEnded = false
     private var bypassUnsupportedChannels = false
+    private var engineConfigured = false
     private var settings = EqualizerSettings()
     private val outputMeter = AudioSignalMeter()
+    private var sampleScratch = FloatArray(0)
+    private var encodeScratch: ByteBuffer? = null
 
     fun setSettings(settings: EqualizerSettings) {
-        val sampleRate = format.sampleRate.takeIf { it > 0 } ?: 48_000
-        this.settings = settings.acceptedForRuntime(sampleRate)
+        this.settings = settings
         engine.setSettings(this.settings)
     }
+
+
+    fun engineGainReductionDb(): Float = engine.gainReductionDb()
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
@@ -37,6 +42,7 @@ class NativeRealtimeAudioProcessor(
         format = inputAudioFormat
         outputMeter.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount.coerceAtLeast(1))
         bypassUnsupportedChannels = inputAudioFormat.channelCount !in 1..2
+        engineConfigured = false
         if (bypassUnsupportedChannels) {
             DspRuntimeStatusRegistry.update(
                 AudioEngineType.FIR_CONVOLUTION_ENGINE,
@@ -60,6 +66,8 @@ class NativeRealtimeAudioProcessor(
             )
         } else {
             engine.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+            engine.setSettings(settings)
+            engineConfigured = true
         }
         inputEnded = false
         return inputAudioFormat
@@ -70,14 +78,17 @@ class NativeRealtimeAudioProcessor(
     override fun queueInput(input: ByteBuffer) {
         if (!input.hasRemaining()) return
         val source = input.slice().order(ByteOrder.LITTLE_ENDIAN)
-        val samples = if (format.encoding == C.ENCODING_PCM_FLOAT) {
-            val values = source.asFloatBuffer()
-            FloatArray(values.remaining()).also { values.get(it) }
+        val sampleCount = if (format.encoding == C.ENCODING_PCM_FLOAT) source.remaining() / 4 else source.remaining() / 2
+        if (sampleScratch.size < sampleCount) sampleScratch = FloatArray(sampleCount)
+        val samples = sampleScratch
+        if (format.encoding == C.ENCODING_PCM_FLOAT) {
+            source.asFloatBuffer().get(samples, 0, sampleCount)
         } else {
             val values = source.asShortBuffer()
-            FloatArray(values.remaining()) { values.get() / 32768f }
+            for (index in 0 until sampleCount) samples[index] = values.get() / 32768f
         }
-        val processed = if (bypassUnsupportedChannels) samples else engine.process(samples)
+        val frame = if (sampleCount == samples.size) samples else samples.copyOf(sampleCount)
+        val processed = if (bypassUnsupportedChannels) frame else engine.process(frame)
         outputMeter.gainReductionDb = outputGainReductionDb()
         outputMeter.excludesSystemPostEffect = settings.engine == AudioEngineType.ANDROID_AUDIO_FX || PcmOwnerCoordinator.ownsAudioFx()
         outputMeter.observeInterleaved(processed)
@@ -89,9 +100,14 @@ class NativeRealtimeAudioProcessor(
     private fun encode(samples: FloatArray): ByteBuffer {
         if (samples.isEmpty()) return AudioProcessor.EMPTY_BUFFER
         val bytesPerSample = if (format.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-        val buffer = ByteBuffer.allocateDirect(samples.size * bytesPerSample).order(ByteOrder.LITTLE_ENDIAN)
+        val bytes = samples.size * bytesPerSample
+        val existing = encodeScratch
+        val buffer = if (existing != null && existing.capacity() >= bytes) existing else ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN).also { encodeScratch = it }
+        buffer.clear()
+        buffer.order(ByteOrder.LITTLE_ENDIAN)
         if (format.encoding == C.ENCODING_PCM_FLOAT) buffer.asFloatBuffer().put(samples)
         else buffer.asShortBuffer().let { target -> samples.forEach { target.put((it.coerceIn(-1f, .9999695f) * 32768f).toInt().toShort()) } }
+        buffer.limit(bytes)
         buffer.position(0)
         return buffer
     }
@@ -108,6 +124,6 @@ class NativeRealtimeAudioProcessor(
         }
         inputEnded = true
     }
-    override fun flush() { output = AudioProcessor.EMPTY_BUFFER; inputEnded = false; outputMeter.reset(); if (!bypassUnsupportedChannels) engine.reset() }
-    override fun reset() { flush(); if (!bypassUnsupportedChannels) engine.close(); outputMeter.release(); format = AudioProcessor.AudioFormat.NOT_SET; bypassUnsupportedChannels = false }
+    override fun flush() { output = AudioProcessor.EMPTY_BUFFER; inputEnded = false; outputMeter.resetStream(); if (engineConfigured) engine.reset() }
+    override fun reset() { flush(); if (engineConfigured) engine.close(); engineConfigured = false; outputMeter.release(); format = AudioProcessor.AudioFormat.NOT_SET; bypassUnsupportedChannels = false }
 }

@@ -33,6 +33,14 @@ internal class NativeLoudnessMeter(
         )
     }
 
+    fun reset() {
+        close()
+        handle = createNative(sampleRate, channels)
+        used = 0
+        frames = 0L
+    }
+
+
     fun snapshot(): RealtimeResult {
         check(handle != 0L)
         flush()

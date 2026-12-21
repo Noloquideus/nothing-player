@@ -30,6 +30,7 @@ internal class EngineOwnedEffects(
     private var limiterDequeTail = 0
     private var limiterDequeCount = 0
     private var limiterAbsolutePosition = 0
+    private var monitorReductionDb = 0f
 
 
     fun configure(sampleRate: Int, channels: Int) {
@@ -101,7 +102,11 @@ internal class EngineOwnedEffects(
         limiterDequeCount = 0
         limiterAbsolutePosition = 0
         limiterDelayPosition = 0
+        monitorReductionDb = 0f
     }
+
+
+    fun gainReductionDb(): Float = monitorReductionDb.coerceAtLeast(0f)
 
 
     private fun processFrame(frame: FloatArray) {
@@ -120,6 +125,7 @@ internal class EngineOwnedEffects(
         if (settings.dynamicBassEnabled) applyDynamicBass(frame)
         if (settings.compressorEnabled) applyCompressor(frame)
         if (settings.limiterEnabled) applyLimiter(frame)
+        if (!settings.compressorEnabled && !settings.limiterEnabled) monitorReductionDb = 0f
     }
 
 
@@ -154,6 +160,7 @@ internal class EngineOwnedEffects(
             }
         }
         val makeupDb = ((-threshold) * (1f - 1f / ratio) * .12f).coerceIn(0f, 3f)
+        monitorReductionDb = maxOf(monitorReductionDb * .92f, -reductionDb)
         val targetGain = 10f.pow((reductionDb + makeupDb) / 20f)
         compressorGain += (targetGain - compressorGain) * if (targetGain < compressorGain) attack else release
         for (channel in frame.indices) frame[channel] *= compressorGain
@@ -191,6 +198,7 @@ internal class EngineOwnedEffects(
         if (targetGain < limiterGain) limiterGain = targetGain
         val delayedPeak = delayedSamples.maxOfOrNull { abs(it) } ?: 0f
         if (delayedPeak * limiterGain > ceiling) limiterGain = ceiling / delayedPeak
+        monitorReductionDb = maxOf(monitorReductionDb, -20f * log10(limiterGain.coerceAtLeast(1e-6f)))
         for (channel in frame.indices) frame[channel] = delayedSamples[channel] * limiterGain
         limiterDelayPosition = (limiterDelayPosition + 1) % limiterDelaySamples
         limiterAbsolutePosition++

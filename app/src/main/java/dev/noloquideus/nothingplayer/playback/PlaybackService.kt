@@ -58,7 +58,7 @@ class PlaybackService : MediaLibraryService() {
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         parametricEq.onInputMetrics = runtime::publishInputSignalMetrics
         nativeDsp.onOutputMetrics = runtime::publishSignalMetrics
-        nativeDsp.outputGainReductionDb = { parametricEq.lastGainReductionDb }
+        nativeDsp.outputGainReductionDb = { nativeDsp.engineGainReductionDb() }
         equalizer.setParametricProcessor(parametricEq)
         player = ExoPlayer.Builder(this)
             .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, nativeDsp))

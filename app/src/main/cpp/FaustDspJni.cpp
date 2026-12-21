@@ -62,13 +62,13 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeSetParamete
     value->limiter_on = limiter == JNI_TRUE;
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeSetChain(
     JNIEnv* env, jclass, jlong handle, jfloatArray bands, jfloat bass_boost_db, jboolean loudness,
     jboolean dynamic_bass, jboolean clarity, jboolean compressor, jfloat compressor_threshold_db,
     jfloat compressor_ratio, jfloat stereo_width) {
     auto* value = instance(handle);
-    if (value == nullptr) return;
+    if (value == nullptr) return JNI_FALSE;
     value->ui.set("bass", bass_boost_db);
     value->ui.set("loudness", loudness ? 1.f : 0.f);
     value->ui.set("dynamic_bass", dynamic_bass ? 1.f : 0.f);
@@ -87,6 +87,7 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeSetChain(
             band_count = length / 5;
         }
     }
+    if (band_count > 32) return JNI_FALSE;
     for (int index = 0; index < 32; ++index) {
         char freq[16];
         char gain[16];
@@ -109,6 +110,7 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeSetChain(
             value->ui.set(enabled, 0.f);
         }
     }
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL

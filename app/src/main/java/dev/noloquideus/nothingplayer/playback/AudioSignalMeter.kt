@@ -74,6 +74,12 @@ class AudioSignalMeter {
     }
 
 
+    fun resetStream() {
+        reset()
+        runCatching { loudnessMeter?.reset() }
+    }
+
+
     fun release() {
         reset()
         loudnessMeter?.close()
@@ -88,17 +94,16 @@ class AudioSignalMeter {
         monitorRightPeak = maxOf(monitorRightPeak, abs(frame.getOrElse(1) { frame[0] }))
         monitorSumSquares += frame.sumOf { it.toDouble() * it.toDouble() } / frame.size
         loudnessMeter?.accept(frame)
-        val interpolatedPeak = frame.indices.maxOf { channel ->
-            val previous = previousSamples.getOrElse(channel) { 0f }
-            (1..4).maxOf { step -> abs(previous + (frame[channel] - previous) * step / 4f) }
-        }
-        monitorTruePeak = maxOf(monitorTruePeak, interpolatedPeak)
+        val samplePeak = frame.maxOf { abs(it) }
+        monitorTruePeak = maxOf(monitorTruePeak, samplePeak)
         frame.copyInto(previousSamples)
         monitorFrames++
         if (monitorFrames >= (sampleRate / 20).coerceAtLeast(1)) {
             fun db(value: Float) = (20f * log10(value.coerceAtLeast(1e-6f))).coerceIn(-120f, 6f)
             val rms = sqrt(monitorSumSquares / monitorFrames).toFloat()
             val loudness = runCatching { loudnessMeter?.snapshot() }.getOrNull()
+            val nativeTruePeak = loudness?.truePeakDbtp
+            val truePeakLinear = nativeTruePeak?.let { Math.pow(10.0, it / 20.0).toFloat() }
             onMetrics?.invoke(
                 AudioSignalMetrics(
                     leftPeakDbfs = db(monitorLeftPeak),
@@ -107,9 +112,9 @@ class AudioSignalMeter {
                     momentaryLufs = loudness?.momentaryLufs,
                     shortTermLufs = loudness?.shortTermLufs,
                     integratedLufs = loudness?.integratedLufs,
-                    truePeakDbtp = loudness?.truePeakDbtp ?: db(monitorTruePeak),
-                    gainReductionDb = gainReductionDb.coerceAtLeast(0f),
-                    clipping = monitorTruePeak >= .999f,
+                    truePeakDbtp = nativeTruePeak ?: Float.NaN,
+                    gainReductionDb = gainReductionDb,
+                    clipping = (truePeakLinear ?: monitorTruePeak) >= .999f,
                     available = true,
                     excludesSystemPostEffect = excludesSystemPostEffect,
                 ),

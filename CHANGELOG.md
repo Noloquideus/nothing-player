@@ -4,6 +4,14 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep one PCM owner across Nothing DSP and native engines so a switch cannot apply preamp twice.
+- Hold latency alignment after a crossfade, clear seek history, and refuse a failed engine configuration.
+- Drain a backend tail only after that backend processed enabled audio, and keep FFmpeg crossfades alive when block sizes differ.
+- Restore Nyquist-disabled bands from the original profile when the sample rate rises, and reset integrated loudness on seek.
+- Reject Faust chains longer than 32 bands in JNI, check SotF rollback results, and report gain reduction from the active backend.
+
 ## [0.10.33] - 2026-12-21
 
 ### Fixed

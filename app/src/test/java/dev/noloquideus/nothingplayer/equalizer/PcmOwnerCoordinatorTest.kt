@@ -40,9 +40,8 @@ class PcmOwnerCoordinatorTest {
 
 
     @Test
-    fun nothingDspDoesNotProcessWhileNativeEngineStillOwnsPcm() {
-        PcmOwnerCoordinator.markActive(AudioEngineType.FIR_CONVOLUTION_ENGINE)
-        PcmOwnerCoordinator.request(AudioEngineType.NOTHING_DSP)
+    fun media3ParametricProcessorPassesSourcePcmToTheRouter() {
+        PcmOwnerCoordinator.markActive(AudioEngineType.NOTHING_DSP)
         val processor = ParametricEqAudioProcessor()
         processor.setSettings(
             EqualizerSettings(
@@ -57,10 +56,22 @@ class PcmOwnerCoordinatorTest {
         processor.queueInput(floatBuffer(input))
         val output = readFloats(processor.getOutput())
         assertEquals(0.1f, output[0], 1e-5f)
-        PcmOwnerCoordinator.markActive(AudioEngineType.NOTHING_DSP)
-        processor.queueInput(floatBuffer(input))
-        val processed = readFloats(processor.getOutput())
-        assertTrue(processed[0] > 0.15f)
+        val router = NativeRealtimeDspRouter()
+        try {
+            router.configure(48_000, 2)
+            router.setSettings(
+                EqualizerSettings(
+                    enabled = true,
+                    selectedEngine = AudioEngineType.NOTHING_DSP,
+                    limiterEnabled = false,
+                    preampDb = 6f,
+                ),
+            )
+            val processed = router.process(input)
+            assertTrue(processed[0] > 0.15f)
+        } finally {
+            router.close()
+        }
     }
 
 

@@ -401,7 +401,12 @@ struct FilterGraph {
             filterSpec = nextSpec;
             return true;
         }
-        applySpec(previous);
+        if (!applySpec(previous)) {
+            if (graph && graphFree) graphFree(&graph);
+            graph = nullptr;
+            source = nullptr;
+            sink = nullptr;
+        }
         return false;
     }
 

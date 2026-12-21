@@ -113,8 +113,8 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
                 MonitorMetric("Short-term", metrics.shortTermLufs.formatLufs(active), "LUFS")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MonitorMetric("True peak", if (active) metrics.truePeakDbtp.formatDb() else "--", "dBTP")
-                MonitorMetric("Gain reduction", if (active) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
+                MonitorMetric("True peak", if (active && metrics.truePeakDbtp.isFinite()) metrics.truePeakDbtp.formatDb() else "--", "dBTP")
+                MonitorMetric("Gain reduction", if (active && metrics.gainReductionDb.isFinite()) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MonitorMetric("Integrated", metrics.integratedLufs.formatLufs(active), "LUFS")

@@ -76,7 +76,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     var presetMenu by remember { mutableStateOf(false) }
     var selectedBand by remember { mutableStateOf(0) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("EQUALIZER", "10-band · Player audio", onBack) {
+        ScreenChrome("EQUALIZER", "${settings.gains.size}/${settings.engine.maxFilters} bands · Player audio", onBack) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {

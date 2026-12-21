@@ -32,8 +32,8 @@ data class AudioSignalMetrics(
         momentaryLufs = momentaryLufs?.takeIf { it.isFinite() }?.coerceIn(-120f, 6f),
         shortTermLufs = shortTermLufs?.takeIf { it.isFinite() }?.coerceIn(-120f, 6f),
         integratedLufs = integratedLufs?.takeIf { it.isFinite() }?.coerceIn(-120f, 6f),
-        truePeakDbtp = truePeakDbtp.toFiniteDb(),
-        gainReductionDb = gainReductionDb.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f,
+        truePeakDbtp = truePeakDbtp.takeIf { it.isFinite() }?.coerceIn(-120f, 6f) ?: Float.NaN,
+        gainReductionDb = gainReductionDb.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: Float.NaN,
     )
 
     companion object {
