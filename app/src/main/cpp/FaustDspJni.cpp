@@ -29,6 +29,7 @@ struct FaustInstance {
     ParameterUi ui;
     int channels = 2;
     int sample_rate = 48000;
+    bool limiter_on = false;
 };
 
 FaustInstance* instance(jlong handle) { return reinterpret_cast<FaustInstance*>(handle); }
@@ -58,6 +59,7 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeSetParamete
     if (value == nullptr) return;
     value->ui.set("preamp", preamp_db);
     value->ui.set("limiter", limiter ? 1.f : 0.f);
+    value->limiter_on = limiter == JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -85,7 +87,7 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeSetChain(
             band_count = length / 5;
         }
     }
-    for (int index = 0; index < 16; ++index) {
+    for (int index = 0; index < 32; ++index) {
         char freq[16];
         char gain[16];
         char q[16];
@@ -145,6 +147,10 @@ Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeDrain(
     JNIEnv* env, jclass, jlong handle, jint channels) {
     auto* value = instance(handle);
     if (value == nullptr || (channels != 1 && channels != 2)) return nullptr;
+    if (!value->limiter_on) {
+        jfloatArray empty = env->NewFloatArray(0);
+        return empty;
+    }
     const int frames = lookaheadSamples(value->sample_rate);
     std::vector<float> left(static_cast<size_t>(frames), 0.f);
     std::vector<float> right(static_cast<size_t>(frames), 0.f);
@@ -166,7 +172,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_dev_noloquideus_nothingplayer_equalizer_faust_FaustNative_nativeLatencySamples(
     JNIEnv*, jclass, jlong handle) {
     auto* value = instance(handle);
-    if (value == nullptr) return 0;
+    if (value == nullptr || !value->limiter_on) return 0;
     return lookaheadSamples(value->sample_rate);
 }
 

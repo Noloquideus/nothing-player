@@ -1,7 +1,6 @@
 package dev.noloquideus.nothingplayer.playback
 
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
-import dev.noloquideus.nothingplayer.equalizer.acceptedForRuntime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,13 +27,16 @@ class PlaybackRuntime {
     private val _pauseAtEnd = MutableStateFlow(false)
     val pauseAtEnd = _pauseAtEnd.asStateFlow()
 
+    private val _inputSignalMetrics = MutableStateFlow(AudioSignalMetrics.DEFAULT)
+    val inputSignalMetrics: StateFlow<AudioSignalMetrics> = _inputSignalMetrics.asStateFlow()
+
     private val _signalMetrics = MutableStateFlow(AudioSignalMetrics.DEFAULT)
-    /** Latest processor snapshot, safe to collect from Compose or other UI code. */
+    /** Latest post-DSP processor snapshot, safe to collect from Compose or other UI code. */
     val signalMetrics: StateFlow<AudioSignalMetrics> = _signalMetrics.asStateFlow()
 
     fun setAudioSessionId(id: Int) { _audioSessionId.value = id.takeIf { it > 0 } ?: 0 }
     fun setPlaying(playing: Boolean) { _isPlaying.value = playing }
-    fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings.acceptedForRuntime(48_000) }
+    fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings }
     fun setBaseEqualizer(settings: EqualizerSettings) { _baseEqualizerSettings.value = settings }
     fun setGlobalEqualizer(settings: EqualizerSettings) { _globalEqualizerSettings.value = settings }
     fun setPauseAtEnd(value: Boolean) { _pauseAtEnd.value = value }
@@ -46,12 +48,18 @@ class PlaybackRuntime {
      * the Media3 audio thread. The processor should publish at a low cadence
      * (for example, once per 40-100 ms), rather than once per PCM sample.
      */
+    fun publishInputSignalMetrics(metrics: AudioSignalMetrics) {
+        _inputSignalMetrics.value = metrics.sanitized()
+    }
+
+
     fun publishSignalMetrics(metrics: AudioSignalMetrics) {
         _signalMetrics.value = metrics.sanitized()
     }
 
     /** Clears stale meter values when playback has no active audio signal. */
     fun resetSignalMetrics() {
+        _inputSignalMetrics.value = AudioSignalMetrics.DEFAULT
         _signalMetrics.value = AudioSignalMetrics.DEFAULT
     }
 

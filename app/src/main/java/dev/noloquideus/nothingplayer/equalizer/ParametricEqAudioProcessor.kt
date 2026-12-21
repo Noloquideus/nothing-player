@@ -2,21 +2,24 @@ package dev.noloquideus.nothingplayer.equalizer
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import dev.noloquideus.nothingplayer.playback.AudioSignalMeter
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
-import dev.noloquideus.nothingplayer.dna.NativeLoudnessMeter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** Real-time PCM processor shared by the Media3 EQ and Nothing-style effect modes. */
 class ParametricEqAudioProcessor : AudioProcessor {
-    var onMetrics: ((AudioSignalMetrics) -> Unit)? = null
+    var onInputMetrics: ((AudioSignalMetrics) -> Unit)? = null
+        set(value) {
+            field = value
+            inputMeter.onMetrics = value
+        }
+    @Volatile var lastGainReductionDb = 0f
+        private set
     @Volatile private var settings = EqualizerSettings()
     private var format = AudioProcessor.AudioFormat.NOT_SET
     private var output = AudioProcessor.EMPTY_BUFFER
@@ -38,14 +41,8 @@ class ParametricEqAudioProcessor : AudioProcessor {
     private var limiterDequeTail = 0
     private var limiterDequeCount = 0
     private var limiterAbsolutePosition = 0
-    private var monitorFrames = 0
-    private var monitorSumSquares = 0.0
-    private var monitorLeftPeak = 0f
-    private var monitorRightPeak = 0f
-    private var monitorTruePeak = 0f
     private var monitorReductionDb = 0f
-    private var previousSamples = FloatArray(0)
-    private var loudnessMeter: NativeLoudnessMeter? = null
+    private val inputMeter = AudioSignalMeter()
     private var inputEnded = false
     private var processingKey: ProcessingKey? = null
     /**
@@ -55,11 +52,12 @@ class ParametricEqAudioProcessor : AudioProcessor {
      * without rewriting the selected engine in the settings object.
      */
     @Volatile private var standaloneMode = false
-    private var reportedProcessing: Boolean? = null
+    private var reportedStatus: String? = null
 
     fun setSettings(value: EqualizerSettings) {
         val sampleRate = format.sampleRate.takeIf { it > 0 } ?: 48_000
         settings = value.acceptedForRuntime(sampleRate)
+        publishNothingDspStatus(settings)
     }
 
     fun setStandaloneMode(value: Boolean) { standaloneMode = value }
@@ -73,8 +71,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         filters = emptyArray()
         filterConfig = null
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-        loudnessMeter?.close()
-        loudnessMeter = if (channels <= 2) runCatching { NativeLoudnessMeter(inputAudioFormat.sampleRate, channels) }.getOrNull() else null
+        inputMeter.configure(inputAudioFormat.sampleRate, channels)
         dynamicBassState = FloatArray(channels)
         // Four milliseconds provides look-ahead for transients without excessive playback latency.
         limiterDelaySamples = (inputAudioFormat.sampleRate * .004f).toInt().coerceAtLeast(1)
@@ -86,11 +83,11 @@ class ParametricEqAudioProcessor : AudioProcessor {
         limiterDequeValues = FloatArray(dequeCapacity)
         limiterDequeHead = 0; limiterDequeTail = 0; limiterDequeCount = 0; limiterAbsolutePosition = 0
         limiterDelayPosition = 0
-        previousSamples = FloatArray(channels)
         resetMonitor()
         inputEnded = false
         processingKey = null
-        reportedProcessing = null
+        reportedStatus = null
+        publishNothingDspStatus(settings)
         return inputAudioFormat
     }
 
@@ -100,22 +97,13 @@ class ParametricEqAudioProcessor : AudioProcessor {
     override fun queueInput(input: ByteBuffer) {
         if (!input.hasRemaining()) return
         val current = settings
-        if (!standaloneMode) {
-            val processing = current.enabled && current.engine == AudioEngineType.NOTHING_DSP
-            if (reportedProcessing != processing) {
-                reportedProcessing = processing
-                DspRuntimeStatusRegistry.update(
-                    AudioEngineType.NOTHING_DSP,
-                    if (processing) DspRuntimeState.ACTIVE else DspRuntimeState.UNAVAILABLE,
-                    if (processing) "Processing PCM" else "Nothing DSP bypassed",
-                )
-            }
-        }
+        if (!standaloneMode) publishNothingDspStatus(current, processingPcm = true)
         ensureProcessingState(current)
+        inputMeter.observeByteBuffer(input, format.encoding)
         val bytes = input.remaining()
         output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (!current.enabled || (!standaloneMode && current.engine != AudioEngineType.NOTHING_DSP)) {
-            observeBypassedInput(input)
+        if (!current.enabled || (!standaloneMode && !PcmOwnerCoordinator.ownsNothingDsp())) {
+            lastGainReductionDb = 0f
             output.put(input.slice())
             output.flip()
             input.position(input.limit())
@@ -146,30 +134,33 @@ class ParametricEqAudioProcessor : AudioProcessor {
         input.position(input.limit())
     }
 
-    private fun observeBypassedInput(input: ByteBuffer) {
-        if (onMetrics == null) return
-        val channels = format.channelCount.coerceAtLeast(1)
-        val frame = FloatArray(channels)
-        if (format.encoding == C.ENCODING_PCM_FLOAT) {
-            val source = input.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-            while (source.hasRemaining()) {
-                for (channel in 0 until channels) frame[channel] = if (source.hasRemaining()) source.get() else 0f
-                observeFrame(frame)
-            }
-        } else {
-            val source = input.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            while (source.hasRemaining()) {
-                for (channel in 0 until channels) frame[channel] = if (source.hasRemaining()) source.get() / 32768f else 0f
-                observeFrame(frame)
-            }
-        }
-    }
-
     /**
      * A Media3 processor instance survives settings changes. Clear all time
      * dependent state when the processing topology changes, otherwise samples
      * captured before bypass/mode/limiter changes could leak into the output.
      */
+    private fun publishNothingDspStatus(current: EqualizerSettings, processingPcm: Boolean = false) {
+        if (standaloneMode) return
+        val selected = current.engine == AudioEngineType.NOTHING_DSP
+        val processing = selected && current.enabled && PcmOwnerCoordinator.ownsNothingDsp()
+        val state = if (selected) DspRuntimeState.ACTIVE else DspRuntimeState.UNAVAILABLE
+        val message = when {
+            processing && processingPcm -> "Processing PCM"
+            processing -> "Nothing DSP ready"
+            selected -> "Nothing DSP bypassed"
+            else -> "Nothing DSP idle"
+        }
+        val statusKey = "$state|$message"
+        if (reportedStatus == statusKey) return
+        reportedStatus = statusKey
+        DspRuntimeStatusRegistry.update(
+            AudioEngineType.NOTHING_DSP,
+            state,
+            message,
+        )
+    }
+
+
     private fun ensureProcessingState(current: EqualizerSettings) {
         val key = ProcessingKey(current.enabled, current.engine, current.parametric || standaloneMode, current.limiterEnabled)
         if (key == processingKey) return
@@ -188,10 +179,6 @@ class ParametricEqAudioProcessor : AudioProcessor {
         dynamicBassEnvelope = 0f
         dynamicBassState.fill(0f)
         filters.forEach { channel -> channel.forEach { it.reset() } }
-        loudnessMeter?.close()
-        loudnessMeter = if (format != AudioProcessor.AudioFormat.NOT_SET && format.channelCount <= 2) {
-            runCatching { NativeLoudnessMeter(format.sampleRate, format.channelCount) }.getOrNull()
-        } else null
         resetMonitor()
     }
 
@@ -212,7 +199,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         if (effectsEnabled && current.dynamicBassEnabled) applyDynamicBass(frame)
         if (effectsEnabled && current.compressorEnabled) applyLinkedCompressor(frame, current)
         if (effectsEnabled && current.limiterEnabled) applyLookAheadLimiter(frame)
-        observeFrame(frame)
+        lastGainReductionDb = monitorReductionDb.coerceAtLeast(0f)
     }
 
     /** Adaptive low-band lift: quiet bass is restored, already-loud bass is left alone. */
@@ -287,47 +274,10 @@ class ParametricEqAudioProcessor : AudioProcessor {
         limiterAbsolutePosition++
     }
 
-    private fun observeFrame(frame: FloatArray) {
-        if (frame.isEmpty()) return
-        monitorLeftPeak = maxOf(monitorLeftPeak, abs(frame[0]))
-        monitorRightPeak = maxOf(monitorRightPeak, abs(frame.getOrElse(1) { frame[0] }))
-        monitorSumSquares += frame.sumOf { it.toDouble() * it.toDouble() } / frame.size
-        loudnessMeter?.accept(frame)
-        val interpolatedPeak = frame.indices.maxOf { channel ->
-            val previous = previousSamples.getOrElse(channel) { 0f }
-            (1..4).maxOf { step -> abs(previous + (frame[channel] - previous) * step / 4f) }
-        }
-        monitorTruePeak = maxOf(monitorTruePeak, interpolatedPeak)
-        frame.copyInto(previousSamples)
-        monitorFrames++
-        if (monitorFrames >= (format.sampleRate / 20).coerceAtLeast(1)) {
-            fun db(value: Float) = (20f * log10(value.coerceAtLeast(1e-6f))).coerceIn(-120f, 6f)
-            val rms = sqrt(monitorSumSquares / monitorFrames).toFloat()
-            val loudness = runCatching { loudnessMeter?.snapshot() }.getOrNull()
-            onMetrics?.invoke(AudioSignalMetrics(
-                leftPeakDbfs = db(monitorLeftPeak),
-                rightPeakDbfs = db(monitorRightPeak),
-                shortTermLoudnessDbfs = db(rms),
-                momentaryLufs = loudness?.momentaryLufs,
-                shortTermLufs = loudness?.shortTermLufs,
-                integratedLufs = loudness?.integratedLufs,
-                truePeakDbtp = loudness?.truePeakDbtp ?: db(monitorTruePeak),
-                gainReductionDb = monitorReductionDb.coerceAtLeast(0f),
-                clipping = monitorTruePeak >= .999f,
-                available = true,
-            ))
-            resetMonitor()
-        }
-    }
-
     private fun resetMonitor() {
-        monitorFrames = 0
-        monitorSumSquares = 0.0
-        monitorLeftPeak = 0f
-        monitorRightPeak = 0f
-        monitorTruePeak = 0f
         monitorReductionDb = 0f
-        previousSamples.fill(0f)
+        lastGainReductionDb = 0f
+        inputMeter.reset()
     }
 
     private fun ensureFilters(current: EqualizerSettings) {
@@ -416,10 +366,6 @@ class ParametricEqAudioProcessor : AudioProcessor {
         dynamicBassEnvelope = 0f; dynamicBassState.fill(0f)
         limiterDelay.forEach { it.fill(0f) }; delayedSamples.fill(0f); limiterDelayPosition = 0
         limiterPeakRing.fill(0f); limiterDequeHead = 0; limiterDequeTail = 0; limiterDequeCount = 0; limiterAbsolutePosition = 0
-        loudnessMeter?.close()
-        loudnessMeter = if (format != AudioProcessor.AudioFormat.NOT_SET && format.channelCount <= 2) {
-            runCatching { NativeLoudnessMeter(format.sampleRate, format.channelCount) }.getOrNull()
-        } else null
         resetMonitor()
         processingKey = null
         inputEnded = false
@@ -431,7 +377,7 @@ class ParametricEqAudioProcessor : AudioProcessor {
         delayedSamples = FloatArray(0)
         limiterPeakRing = FloatArray(0); limiterDequeIndices = IntArray(0); limiterDequeValues = FloatArray(0)
         processingKey = null
-        loudnessMeter?.close(); loudnessMeter = null
+        inputMeter.release()
     }
 
     private data class FilterConfig(

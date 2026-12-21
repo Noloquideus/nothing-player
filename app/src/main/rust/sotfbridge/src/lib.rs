@@ -14,9 +14,19 @@ use sotf_plugin_dynamic_eq::{DynamicEqPlugin, DynamicEqPluginParams, DynEqBandPa
 use sotf_plugin_dynamic_eq::params::DynEqShape;
 use math_audio_iir_fir::{Biquad, BiquadFilterType};
 
+const SOTF_EQ_STAGE_FILTERS: usize = 20;
+
+
+fn create_eq_stage(channels: usize, rate: f64) -> Option<EqPlugin> {
+    let mut eq = EqPlugin::new(channels, Vec::new());
+    if eq.plugin_initialize(rate).is_err() { return None; }
+    Some(eq)
+}
+
+
 struct Engine {
     gain: GainPlugin,
-    eq: EqPlugin,
+    eq_stages: Vec<EqPlugin>,
     compressor: AnalogCompressorPlugin,
     loudness: LoudnessCompensationPlugin,
     dynamic_eq: DynamicEqPlugin,
@@ -43,8 +53,7 @@ pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNati
     if gain.plugin_initialize(rate as f64).is_err() { return 0; }
     let mut limiter = LimiterPlugin::new(channels as usize, -0.1, 50.0, 0.0, false);
     if limiter.initialize(rate as f64).is_err() { return 0; }
-    let mut eq = EqPlugin::new(channels as usize, Vec::new());
-    if eq.plugin_initialize(rate as f64).is_err() { return 0; }
+    let Some(eq) = create_eq_stage(channels as usize, rate as f64) else { return 0; };
     let mut compressor = AnalogCompressorPlugin::new(channels as usize);
     if compressor.initialize(rate as f64).is_err() { return 0; }
     let mut loudness = LoudnessCompensationPlugin::new(channels as usize, 120.0, 3.0, 4_000.0, 2.0);
@@ -60,7 +69,7 @@ pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNati
         if plugin.initialize(rate as f64).is_err() { return 0; }
         Some(plugin)
     } else { None };
-    Box::into_raw(Box::new(Engine { gain, eq, compressor, loudness, dynamic_eq, dynamic_bass_enabled: false,
+    Box::into_raw(Box::new(Engine { gain, eq_stages: vec![eq], compressor, loudness, dynamic_eq, dynamic_bass_enabled: false,
         compressor_enabled: false, loudness_enabled: false,
         limiter, imager, limiter_enabled: false, width: 1.0,
         channels: channels as usize, rate: rate as f64, input: Vec::new(), output: Vec::new(), eq_output: Vec::new() })) as jlong
@@ -69,18 +78,19 @@ pub extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNati
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNative_nativeSetGain(
     _env: JNIEnv, _class: JClass, handle: jlong, db: jfloat,
-) {
-    if handle == 0 { return; }
+) -> jboolean {
+    if handle == 0 || !db.is_finite() { return 0; }
     let engine = unsafe { &mut *(handle as *mut Engine) };
     engine.gain.set_gain_db(db);
+    1
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfRustNative_nativeSetOptions(
     _env: JNIEnv, _class: JClass, handle: jlong, limiter: jboolean, width: jfloat,
     loudness: jboolean, compressor: jboolean, threshold: jfloat, ratio: jfloat, dynamic_bass: jboolean,
-) {
-    if handle == 0 { return; }
+) -> jboolean {
+    if handle == 0 || !width.is_finite() || !threshold.is_finite() || !ratio.is_finite() { return 0; }
     let engine = unsafe { &mut *(handle as *mut Engine) };
     engine.limiter_enabled = limiter != 0;
     engine.loudness_enabled = loudness != 0;
@@ -91,12 +101,13 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
     let mut compressor_values = sotf_host::parametric_plugin::ParameterSet::new();
     compressor_values.insert(ParameterId::from("threshold"), ParameterValue::Float(threshold.clamp(-60.0, 0.0)));
     compressor_values.insert(ParameterId::from("ratio"), ParameterValue::Float(ratio.clamp(1.0, 20.0)));
-    let _ = engine.compressor.apply_values(compressor_values);
+    if engine.compressor.apply_values(compressor_values).is_err() { return 0; }
     if let Some(imager) = &mut engine.imager {
         let mut values = sotf_host::parametric_plugin::ParameterSet::new();
         values.insert(ParameterId::from("width"), ParameterValue::Float(engine.width));
-        let _ = imager.apply_values(values);
+        if imager.apply_values(values).is_err() { return 0; }
     }
+    1
 }
 
 /// Each band is [Hz, gain dB, Q, type index, enabled].
@@ -125,7 +136,8 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
             _ => BiquadFilterType::Peak,
         };
         if band.iter().any(|v| !v.is_finite()) { return 0; }
-        filters.push(Biquad::new(kind, band[0].clamp(20.0, engine.rate as f32 * 0.45) as f64,
+        let max_hz = (engine.rate as f32 * 0.45).min(20_000.0);
+        filters.push(Biquad::new(kind, band[0].clamp(20.0, max_hz) as f64,
             engine.rate, band[2].clamp(0.1, 10.0) as f64, band[1].clamp(-12.0, 12.0) as f64));
     }
     if bass_db.is_finite() && bass_db.abs() > 0.01 {
@@ -135,7 +147,19 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
     if clarity != 0 {
         filters.push(Biquad::new(BiquadFilterType::Highshelf, 4_000.0, engine.rate, 0.707, 2.5));
     }
-    if engine.eq.set_filters(filters).is_ok() { 1 } else { 0 }
+    let stage_count = filters.len().div_ceil(SOTF_EQ_STAGE_FILTERS).max(1);
+    while engine.eq_stages.len() < stage_count {
+        let Some(stage) = create_eq_stage(engine.channels, engine.rate) else { return 0; };
+        engine.eq_stages.push(stage);
+    }
+    engine.eq_stages.truncate(stage_count);
+    if filters.is_empty() {
+        return if engine.eq_stages[0].set_filters(Vec::new()).is_ok() { 1 } else { 0 };
+    }
+    for (index, chunk) in filters.chunks(SOTF_EQ_STAGE_FILTERS).enumerate() {
+        if engine.eq_stages[index].set_filters(chunk.to_vec()).is_err() { return 0; }
+    }
+    1
 }
 
 #[unsafe(no_mangle)]
@@ -160,8 +184,10 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
         let output_chunk = &mut engine.output[start..end];
         let eq_chunk = &mut engine.eq_output[start..end];
         if engine.gain.process(input_chunk, output_chunk, &ctx).is_err() { return std::ptr::null_mut(); }
-        if engine.eq.process(output_chunk, eq_chunk, &ctx).is_err() { return std::ptr::null_mut(); }
-        output_chunk.copy_from_slice(eq_chunk);
+        for stage in &mut engine.eq_stages {
+            if stage.process(output_chunk, eq_chunk, &ctx).is_err() { return std::ptr::null_mut(); }
+            output_chunk.copy_from_slice(eq_chunk);
+        }
         if engine.dynamic_bass_enabled && engine.dynamic_eq.process_in_place(output_chunk, &ctx).is_err() { return std::ptr::null_mut(); }
         if engine.loudness_enabled && engine.loudness.process_in_place(output_chunk, &ctx).is_err() { return std::ptr::null_mut(); }
         if engine.compressor_enabled && engine.compressor.process_in_place(output_chunk, &ctx).is_err() { return std::ptr::null_mut(); }
@@ -191,7 +217,7 @@ pub unsafe extern "system" fn Java_dev_noloquideus_nothingplayer_equalizer_SotfR
     if handle == 0 { return; }
     let engine = unsafe { &mut *(handle as *mut Engine) };
     engine.gain.plugin_reset();
-    engine.eq.plugin_reset();
+    engine.eq_stages.iter_mut().for_each(|stage| stage.plugin_reset());
     engine.compressor.reset();
     engine.loudness.reset();
     engine.dynamic_eq.reset();

@@ -46,7 +46,12 @@ object FfmpegNative {
 
     fun updateFilterGraph(handle: Long, settings: EqualizerSettings, channels: Int): Boolean {
         if (!libraryLoaded || handle == 0L) return false
-        val spec = settings.toFfmpegFilterSpec(channels)
+        return updateFilterGraphSpec(handle, settings.toFfmpegFilterSpec(channels))
+    }
+
+
+    fun updateFilterGraphSpec(handle: Long, spec: String): Boolean {
+        if (!libraryLoaded || handle == 0L) return false
         return runCatching { nativeUpdateFilterGraph(handle, spec) }.getOrDefault(false)
     }
 

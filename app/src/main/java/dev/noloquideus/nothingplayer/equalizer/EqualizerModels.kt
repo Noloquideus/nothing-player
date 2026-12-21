@@ -25,6 +25,9 @@ enum class AudioEngineType(
     SOTF_DSP_ENGINE("sotf_dsp_engine", true, "SotF DSP Engine"),
     ;
 
+    val maxFilters: Int
+        get() = if (this == FAUST_DSP_ENGINE) 32 else 64
+
     companion object {
         fun fromStorageKey(value: String?): AudioEngineType? =
             entries.firstOrNull { it.storageKey == value }
@@ -77,11 +80,11 @@ data class EqualizerSettings(
     }
 }
 
-internal fun EqualizerSettings.runtimeValidationError(sampleRate: Int, maxFilters: Int = 64): String? {
+internal fun EqualizerSettings.structureValidationError(maxFilters: Int = 64): String? {
     val sizes = listOf(gains.size, frequenciesHz.size, q.size, filterTypes.size, bandEnabled.size)
     if (sizes.any { it != gains.size }) return "EQ filter arrays have different lengths"
     if (gains.size > maxFilters) return "EQ chain has ${gains.size} filters; the selected backend supports at most $maxFilters"
-    if (frequenciesHz.any { !it.isFinite() || it < 20f || it >= sampleRate / 2f }) return "EQ contains a frequency outside the Nyquist range"
+    if (frequenciesHz.any { !it.isFinite() || it < 20f }) return "EQ contains a frequency outside the Nyquist range"
     if (q.any { !it.isFinite() || it !in .1f..10f }) return "EQ contains an invalid Q factor"
     if (gains.any { !it.isFinite() || it !in -1f..1f }) return "EQ contains an invalid gain"
     if (!preampDb.isFinite() || preampDb !in -12f..6f) return "EQ contains an invalid preamp"
@@ -93,8 +96,18 @@ internal fun EqualizerSettings.runtimeValidationError(sampleRate: Int, maxFilter
 }
 
 
-internal fun EqualizerSettings.acceptedForRuntime(sampleRate: Int): EqualizerSettings =
-    if (runtimeValidationError(sampleRate) == null) this else copy(enabled = false)
+internal fun EqualizerSettings.runtimeValidationError(sampleRate: Int, maxFilters: Int = 64): String? {
+    structureValidationError(maxFilters)?.let { return it }
+    if (frequenciesHz.any { it >= sampleRate / 2f }) return "EQ contains a frequency outside the Nyquist range"
+    return null
+}
+
+
+internal fun EqualizerSettings.acceptedForRuntime(sampleRate: Int, maxFilters: Int = engine.maxFilters): EqualizerSettings {
+    if (structureValidationError(maxFilters) != null) return copy(enabled = false)
+    val nyquist = sampleRate / 2f
+    return copy(bandEnabled = bandEnabled.mapIndexed { index, enabled -> enabled && frequenciesHz[index] < nyquist })
+}
 
 val DEFAULT_FREQUENCIES_HZ = listOf(31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f)
 

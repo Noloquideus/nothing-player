@@ -41,6 +41,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 
 @Composable
 fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
+    val inputMetrics by viewModel.inputSignalMetrics.collectAsStateWithLifecycle()
     val metrics by viewModel.signalMetrics.collectAsStateWithLifecycle()
     val peakHistory = remember { mutableStateListOf<Float>() }
     var clippingCount by remember { mutableIntStateOf(0) }
@@ -60,10 +61,18 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                SignalMonitorCard(metrics, peakHistory, clippingCount) {
+                SignalMonitorCard("Input", inputMetrics, emptyList(), 0, showHistory = false) {}
+                SignalMonitorCard("Output", metrics, peakHistory, clippingCount) {
                     peakHistory.clear()
                     clippingCount = 0
                     clippingPreviously = false
+                }
+                if (metrics.excludesSystemPostEffect) {
+                    Text(
+                        "Media3 PCM does not include the Android AudioFX system post-effect",
+                        color = Color.LightGray,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
                 Spacer(Modifier.padding(bottom = 8.dp))
             }
@@ -72,7 +81,7 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SignalMonitorCard(metrics: AudioSignalMetrics, peakHistory: List<Float>, clippingCount: Int, onReset: () -> Unit) {
+private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHistory: List<Float>, clippingCount: Int, showHistory: Boolean = true, onReset: () -> Unit) {
     val active = metrics.available
     Surface(
         Modifier.fillMaxWidth(),
@@ -85,7 +94,7 @@ private fun SignalMonitorCard(metrics: AudioSignalMetrics, peakHistory: List<Flo
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Signal monitor", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold)
                 Text(
                     if (active) "LIVE" else "WAITING",
                     color = if (active) Color(0xFF3FC98A) else Color.Gray,
@@ -111,10 +120,12 @@ private fun SignalMonitorCard(metrics: AudioSignalMetrics, peakHistory: List<Flo
                 MonitorMetric("Integrated", metrics.integratedLufs.formatLufs(active), "LUFS")
                 MonitorMetric("Clip count", if (active) clippingCount.toString() else "--", "events")
             }
-            Text("Peak history · last 60 samples", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-            PeakHistoryGraph(peakHistory, Modifier.fillMaxWidth().height(64.dp))
-            Surface(onClick = onReset, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp)) {
-                Text("Reset statistics", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+            if (showHistory) {
+                Text("Peak history · last 60 samples", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                PeakHistoryGraph(peakHistory, Modifier.fillMaxWidth().height(64.dp))
+                Surface(onClick = onReset, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp)) {
+                    Text("Reset statistics", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
             }
             Text(
                 if (!active) "○ Waiting for an active audio stream" else if (metrics.clipping) "● Clipping detected" else "○ No clipping",

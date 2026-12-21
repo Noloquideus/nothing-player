@@ -66,6 +66,7 @@ data class EffectiveStudioState(
     val glyphStatus: GlyphStatus = GlyphStatus.Disabled,
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val signalMetrics: AudioSignalMetrics = AudioSignalMetrics.DEFAULT,
+    val inputSignalMetrics: AudioSignalMetrics = AudioSignalMetrics.DEFAULT,
     val analysis: AudioAnalysisFrame = AudioAnalysisFrame(),
     val selectedVisualizer: String = "SPECTRUM",
     val playback: PlaybackState = PlaybackState(),
@@ -104,6 +105,7 @@ fun StudioScreen(
             glyphViewModel.selectedVisualizer,
             equalizerViewModel.settings,
             equalizerViewModel.signalMetrics,
+            equalizerViewModel.inputSignalMetrics,
             playerViewModel.playbackState,
         ) { values ->
             @Suppress("UNCHECKED_CAST")
@@ -116,7 +118,8 @@ fun StudioScreen(
                 selectedVisualizer = values[5] as String,
                 equalizer = values[6] as EqualizerSettings,
                 signalMetrics = values[7] as AudioSignalMetrics,
-                playback = values[8] as PlaybackState,
+                inputSignalMetrics = values[8] as AudioSignalMetrics,
+                playback = values[9] as PlaybackState,
             )
         }
     }
@@ -145,7 +148,7 @@ fun StudioScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, Modifier.weight(1f).aspectRatio(1f))
-                    StudioAudioLabTile(studioState.signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
+                    StudioAudioLabTile(studioState.inputSignalMetrics, studioState.signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioMixerTile(
@@ -197,10 +200,16 @@ private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Un
 }
 
 @Composable
-private fun StudioAudioLabTile(metrics: AudioSignalMetrics, onClick: () -> Unit, modifier: Modifier) {
+private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMetrics, onClick: () -> Unit, modifier: Modifier) {
     Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            AudioLabMiniMonitor(metrics, Modifier.fillMaxSize())
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("IN", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            AudioLabMiniMonitor(input, Modifier.fillMaxWidth().weight(1f))
+            Text("OUT", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            AudioLabMiniMonitor(output, Modifier.fillMaxWidth().weight(1f))
+            if (output.excludesSystemPostEffect) {
+                Text("AudioFX post-effect is outside Media3 PCM", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
@@ -292,7 +301,7 @@ private fun AudioLabMiniMonitor(metrics: AudioSignalMetrics, modifier: Modifier)
             meterLevel(metrics.shortTermLoudnessDbfs, available),
             meterLevel(metrics.truePeakDbtp, available),
         )
-        val rowHeight = size.height / 5.5f
+        val rowHeight = size.height / 4.6f
         levels.forEachIndexed { index, value ->
             drawDotMeter(value, rowHeight * (index + 1.1f), size.width, index == 3)
         }

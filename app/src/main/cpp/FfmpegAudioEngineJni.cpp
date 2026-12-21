@@ -376,10 +376,9 @@ struct FilterGraph {
         return result;
     }
 
-    bool update(const std::string& nextSpec) {
-        if (!graph || !sendCommand) return false;
+    bool applySpec(const std::string& spec) {
         std::vector<std::string> nextStages;
-        std::stringstream stages(nextSpec);
+        std::stringstream stages(spec);
         std::string stage;
         while (std::getline(stages, stage, ';')) if (!stage.empty()) nextStages.push_back(stage);
         if (nextStages.size() != stageFilters.size()) return false;
@@ -392,8 +391,18 @@ struct FilterGraph {
             if (filterName != stageFilters[i]) return false;
             if (!applyStage(stageNames[i], filterName, filterArgs)) return false;
         }
-        filterSpec = nextSpec;
         return true;
+    }
+
+    bool update(const std::string& nextSpec) {
+        if (!graph || !sendCommand) return false;
+        const std::string previous = filterSpec;
+        if (applySpec(nextSpec)) {
+            filterSpec = nextSpec;
+            return true;
+        }
+        applySpec(previous);
+        return false;
     }
 
     bool applyStage(const std::string& target, const std::string& filterName, const std::string& args) {

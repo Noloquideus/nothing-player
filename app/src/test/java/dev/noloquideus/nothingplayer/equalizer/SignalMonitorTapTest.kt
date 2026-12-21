@@ -1,0 +1,136 @@
+package dev.noloquideus.nothingplayer.equalizer
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.log10
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+
+class SignalMonitorTapTest {
+    @Before
+    fun resetOwner() {
+        PcmOwnerCoordinator.reset()
+    }
+
+
+    @After
+    fun clearOwner() {
+        PcmOwnerCoordinator.reset()
+    }
+
+
+    @Test
+    fun sixDbPreampRaisesOutputAndLeavesInputUnchanged() {
+        val chain = MonitorChain()
+        try {
+            chain.apply(
+                EqualizerSettings(
+                    enabled = true,
+                    selectedEngine = AudioEngineType.NOTHING_DSP,
+                    limiterEnabled = false,
+                    preampDb = 6f,
+                ),
+            )
+            chain.process(constantStereo(0.2f, 4_096))
+            val input = chain.requireInput()
+            val output = chain.requireOutput()
+            val expectedInput = db(0.2f)
+            val expectedOutput = db(0.2f * dbToLinear(6f))
+            assertEquals(expectedInput, input.leftPeakDbfs, 0.35f)
+            assertEquals(expectedInput, input.rightPeakDbfs, 0.35f)
+            assertEquals(expectedOutput, output.leftPeakDbfs, 0.5f)
+            assertEquals(expectedOutput, output.rightPeakDbfs, 0.5f)
+            assertTrue(output.leftPeakDbfs > input.leftPeakDbfs + 5f)
+            assertFalse(output.excludesSystemPostEffect)
+        } finally {
+            chain.close()
+        }
+    }
+
+
+    @Test
+    fun audioFxMonitorKeepsMedia3PcmAndMarksSystemPostEffect() {
+        val chain = MonitorChain()
+        try {
+            chain.apply(
+                EqualizerSettings(
+                    enabled = true,
+                    selectedEngine = AudioEngineType.ANDROID_AUDIO_FX,
+                    limiterEnabled = false,
+                    preampDb = 6f,
+                ),
+            )
+            chain.process(constantStereo(0.2f, 4_096))
+            val input = chain.requireInput()
+            val output = chain.requireOutput()
+            assertEquals(db(0.2f), input.leftPeakDbfs, 0.35f)
+            assertEquals(input.leftPeakDbfs, output.leftPeakDbfs, 0.35f)
+            assertTrue(output.excludesSystemPostEffect)
+        } finally {
+            chain.close()
+        }
+    }
+
+
+    private inner class MonitorChain {
+        private val parametric = ParametricEqAudioProcessor()
+        private val native = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
+        private var input: AudioSignalMetrics? = null
+        private var output: AudioSignalMetrics? = null
+
+
+        fun apply(settings: EqualizerSettings) {
+            parametric.onInputMetrics = { input = it }
+            native.onOutputMetrics = { output = it }
+            parametric.setSettings(settings)
+            native.setSettings(settings)
+            val format = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
+            parametric.configure(format)
+            native.configure(format)
+        }
+
+
+        fun process(samples: FloatArray) {
+            parametric.queueInput(floatBuffer(samples))
+            native.queueInput(parametric.getOutput().order(ByteOrder.LITTLE_ENDIAN))
+            native.getOutput()
+        }
+
+
+        fun requireInput(): AudioSignalMetrics = requireNotNull(input) { "pre-DSP monitor published nothing" }
+
+
+        fun requireOutput(): AudioSignalMetrics = requireNotNull(output) { "post-DSP monitor published nothing" }
+
+
+        fun close() {
+            parametric.reset()
+            native.reset()
+        }
+    }
+
+
+    private fun constantStereo(value: Float, frames: Int): FloatArray = FloatArray(frames * 2) { value }
+
+
+    private fun floatBuffer(samples: FloatArray): ByteBuffer {
+        val buffer = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.asFloatBuffer().put(samples)
+        buffer.position(0)
+        return buffer
+    }
+
+
+    private fun db(value: Float): Float = (20f * log10(value.coerceAtLeast(1e-6f))).coerceIn(-120f, 6f)
+
+
+    private fun dbToLinear(db: Float): Float = Math.pow(10.0, db / 20.0).toFloat()
+}

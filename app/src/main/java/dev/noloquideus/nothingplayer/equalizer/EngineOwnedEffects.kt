@@ -34,7 +34,7 @@ internal class EngineOwnedEffects(
 
     fun configure(sampleRate: Int, channels: Int) {
         this.sampleRate = sampleRate.coerceAtLeast(8_000)
-        this.channels = channels.coerceIn(1, 2)
+        this.channels = channels
         dynamicBassState = FloatArray(this.channels)
         limiterDelaySamples = (this.sampleRate * .004f).toInt().coerceAtLeast(1)
         limiterDelay = Array(this.channels) { FloatArray(limiterDelaySamples) }

@@ -66,6 +66,7 @@ interface RealtimeDspEngine : AutoCloseable {
     val name: String
     fun configure(sampleRate: Int, channels: Int)
     fun setSettings(settings: EqualizerSettings)
+    fun configurationAccepted(): Boolean = true
     fun process(input: FloatArray): FloatArray
     /** Flushes delayed samples after the input stream has reached EOS. */
     fun drain(): FloatArray = floatArrayOf()
@@ -84,16 +85,18 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     private var settings = EqualizerSettings()
     private var sampleRate = 48_000
     private var designSignature: Int? = null
+    private var drained = false
     private val ownedEffects = EngineOwnedEffects(applyEqBands = false)
 
     override fun configure(sampleRate: Int, channels: Int) {
         this.sampleRate = sampleRate
-        this.channels = channels.coerceIn(1, 2)
+        this.channels = channels
         taps = FirDesigner.design(settings, this.sampleRate)
         history = Array(this.channels) { FloatArray(taps.size) }
         historyIndex = 0
         fftConvolver = if (taps.size > 1) FirFftConvolver(taps, this.channels) else null
         designSignature = impulseSignature(settings, this.sampleRate)
+        drained = false
         ownedEffects.configure(this.sampleRate, this.channels)
         DspRuntimeStatusRegistry.update(AudioEngineType.FIR_CONVOLUTION_ENGINE, DspRuntimeState.ACTIVE, "FIR convolution engine ready", this)
     }
@@ -109,15 +112,40 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         history = Array(channels) { FloatArray(taps.size) }
         historyIndex = 0
         fftConvolver = if (taps.size > 1) FirFftConvolver(taps, channels) else null
+        drained = false
     }
 
     @Synchronized override fun process(input: FloatArray): FloatArray {
-        // A neutral FIR still has to run the rest of the selected chain
-        // (preamp, compressor, limiter, etc.).  Returning the input here
-        // silently disabled every non-convolution effect whenever the FIR
-        // design collapsed to an identity impulse.
-        if (taps.size == 1) return ownedEffects.process(input)
-        if (taps.size > 257) return ownedEffects.process(fftConvolver?.process(input) ?: input.copyOf())
+        drained = false
+        return ownedEffects.process(convolve(input))
+    }
+
+
+    @Synchronized override fun drain(): FloatArray {
+        if (drained) return floatArrayOf()
+        drained = true
+        val tailFrames = (taps.size - 1).coerceAtLeast(0)
+        val firTail = if (tailFrames == 0) floatArrayOf() else convolve(FloatArray(tailFrames * channels))
+        val effected = if (firTail.isEmpty()) floatArrayOf() else ownedEffects.process(firTail)
+        return effected + ownedEffects.drain()
+    }
+
+
+    override fun latencySamples(): Int = ((taps.size - 1) / 2) + ownedEffects.latencySamples()
+
+
+    override fun reset() {
+        history.forEach { it.fill(0f) }
+        historyIndex = 0
+        fftConvolver?.reset()
+        ownedEffects.reset()
+        drained = false
+    }
+
+
+    private fun convolve(input: FloatArray): FloatArray {
+        if (taps.size == 1) return input
+        if (taps.size > 257) return fftConvolver?.process(input) ?: input.copyOf()
         val output = FloatArray(input.size)
         val frames = input.size / channels
         for (frame in 0 until frames) {
@@ -129,26 +157,11 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
                 for (tap in taps.indices) {
                     sum += taps[tap] * channelHistory[(historyIndex - tap + channelHistory.size) % channelHistory.size]
                 }
-                // Preserve FIR overshoots for the downstream limiter. Clamping
-                // here would turn a transient into irreversible hard clipping.
                 output[frame * channels + channel] = sum
             }
             historyIndex = (historyIndex + 1) % taps.size
         }
-        return ownedEffects.process(output)
-    }
-
-    override fun drain(): FloatArray = ownedEffects.drain()
-
-
-    override fun latencySamples(): Int = ownedEffects.latencySamples()
-
-
-    override fun reset() {
-        history.forEach { it.fill(0f) }
-        historyIndex = 0
-        fftConvolver?.reset()
-        ownedEffects.reset()
+        return output
     }
 
     override fun close() {
@@ -305,6 +318,51 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     @Volatile private var formatConfigured = false
     private var hasProcessedAudio = false
     private var heavyFuture: ScheduledFuture<*>? = null
+    private var pcmHistory = FloatArray(0)
+    private var outputHistory = FloatArray(0)
+    private var transition: Transition? = null
+
+
+    private data class Transition(
+        val previous: Prepared,
+        val oldDelay: FrameDelay,
+        val newDelay: FrameDelay,
+        val totalFrames: Int,
+        var elapsedFrames: Int = 0,
+    )
+
+
+    private class FrameDelay(private val channels: Int, delayFrames: Int) {
+        private val delay = delayFrames.coerceAtLeast(0)
+        private val buffer = FloatArray(delay * channels)
+        private var index = 0
+
+
+        fun process(input: FloatArray): FloatArray {
+            if (delay == 0) return input
+            val output = FloatArray(input.size)
+            val frames = input.size / channels
+            for (frame in 0 until frames) {
+                for (channel in 0 until channels) {
+                    val sampleIndex = frame * channels + channel
+                    val bufferIndex = index * channels + channel
+                    output[sampleIndex] = buffer[bufferIndex]
+                    buffer[bufferIndex] = input[sampleIndex]
+                }
+                index = (index + 1) % delay
+            }
+            return output
+        }
+
+
+        fun prime(history: FloatArray) {
+            if (delay == 0 || history.isEmpty()) return
+            val needed = delay * channels
+            val source = if (history.size >= needed) history.copyOfRange(history.size - needed, history.size) else FloatArray(needed - history.size) + history
+            source.copyInto(buffer)
+            index = 0
+        }
+    }
 
 
     private fun invalidatePreparation() {
@@ -365,6 +423,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             return
         }
         active?.engine?.setSettings(next)
+        if (active?.engine?.configurationAccepted() == false) return
         active = active?.let { current -> current.copy(request = current.request.copy(settings = next)) }
         prepared?.let { current ->
             if (current.request.engine == next.engine) {
@@ -414,6 +473,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         if (formatChanged) {
             cancelHeavySchedule()
             invalidatePreparation()
+            transition?.previous?.engine?.close()
+            transition = null
             active?.engine?.close()
             active = null
         }
@@ -421,6 +482,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         this.channels = channels
         formatConfigured = true
         hasProcessedAudio = false
+        this.settings = this.settings.acceptedForRuntime(sampleRate)
         // Media3 calls configure before it starts delivering PCM. Build the
         // first instance here so the first audio block is never unprocessed;
         // only subsequent engine switches are staged asynchronously.
@@ -431,6 +493,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 initial?.setSettings(settings)
                 initial?.let { DspRuntimeStatusRegistry.activate(settings.engine, it) }
                 active = Prepared(initial, DspRequest(++generation, settings.engine, sampleRate, channels, settings))
+                PcmOwnerCoordinator.markActive(settings.engine)
             }.onFailure {
                 initial?.close()
                 DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
@@ -441,7 +504,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
     @Synchronized override fun setSettings(settings: EqualizerSettings) {
-        val validationError = settings.runtimeValidationError(sampleRate)
+        PcmOwnerCoordinator.request(settings.engine)
+        val validationError = settings.structureValidationError(settings.engine.maxFilters)
         if (validationError != null) {
             cancelHeavySchedule()
             invalidatePreparation()
@@ -451,7 +515,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             return
         }
         val previous = appliedSettings()
-        this.settings = settings
+        this.settings = settings.acceptedForRuntime(sampleRate)
         if (!formatConfigured || closed) return
         if (previous == settings && matchesDesired(active)) {
             cancelHeavySchedule()
@@ -472,6 +536,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 replacement?.let { DspRuntimeStatusRegistry.activate(settings.engine, it) }
                 val old = active
                 active = Prepared(replacement, DspRequest(++generation, settings.engine, sampleRate, channels, settings))
+                PcmOwnerCoordinator.markActive(settings.engine)
                 old?.engine?.close()
             }.onFailure {
                 replacement?.close()
@@ -527,6 +592,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         // playback starts; later changes keep the current instance until an
         // immutable prepared snapshot is ready at a block boundary.
         hasProcessedAudio = true
+        if (prepared == null && transition == null && !PcmOwnerCoordinator.ownsNative() && active?.engine == null) {
+            return input.copyOf()
+        }
         val next = synchronized(this) {
             prepared?.takeIf {
                 it.request.revision == generation &&
@@ -538,25 +606,77 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
         if (next != null) {
             val previous = active
+            val warmed = if (pcmHistory.isNotEmpty()) next.engine?.process(pcmHistory) ?: pcmHistory.copyOf() else floatArrayOf()
             active = next
             next.engine?.let { DspRuntimeStatusRegistry.activate(next.request.engine, it) }
+            PcmOwnerCoordinator.markActive(next.request.engine)
             if (previous != null) {
-                val oldOutput = if (previous.request.settings.enabled) previous.engine?.process(input) ?: input.copyOf() else input.copyOf()
-                val newOutput = if (next.request.settings.enabled) next.engine?.process(input) ?: input.copyOf() else input.copyOf()
-                prepareExecutor.execute { previous.engine?.close() }
-                if (oldOutput.size == input.size && newOutput.size == input.size) {
-                    val alignedOld = alignLatency(oldOutput, previous.engine?.latencySamples() ?: 0, next.engine?.latencySamples() ?: 0)
-                    return FloatArray(input.size) { index ->
-                        val progress = (index / channels).toFloat() / (input.size / channels).coerceAtLeast(1)
-                        alignedOld[index] * (1f - progress) + newOutput[index] * progress
-                    }
-                }
-                return newOutput
+                val oldLatency = previous.engine?.latencySamples() ?: 0
+                val newLatency = next.engine?.latencySamples() ?: 0
+                val target = maxOf(oldLatency, newLatency)
+                transition?.previous?.engine?.let { engine -> prepareExecutor.execute { engine.close() } }
+                val oldDelay = FrameDelay(channels, target - oldLatency)
+                val newDelay = FrameDelay(channels, target - newLatency)
+                oldDelay.prime(outputHistory)
+                newDelay.prime(warmed)
+                transition = Transition(
+                    previous,
+                    oldDelay,
+                    newDelay,
+                    (sampleRate * 0.04f).toInt().coerceAtLeast(1),
+                )
             }
         }
-        val current = active ?: return input.copyOf()
-        if (!current.request.settings.enabled) return input.copyOf()
-        return current.engine?.process(input) ?: input.copyOf()
+        val fading = transition
+        val output = when {
+            fading != null -> mixTransition(fading, input)
+            else -> {
+                val current = active ?: return input.copyOf().also { rememberHistory(input); rememberOutput(it) }
+                if (!current.request.settings.enabled) input.copyOf() else current.engine?.process(input) ?: input.copyOf()
+            }
+        }
+        rememberHistory(input)
+        rememberOutput(output)
+        return output
+    }
+
+
+    private fun mixTransition(fading: Transition, input: FloatArray): FloatArray {
+        val previous = fading.previous
+        val current = active
+        val oldOutput = if (previous.request.settings.enabled) previous.engine?.process(input) ?: input.copyOf() else input.copyOf()
+        val newOutput = if (current?.request?.settings?.enabled == true) current.engine?.process(input) ?: input.copyOf() else input.copyOf()
+        if (oldOutput.size != input.size || newOutput.size != input.size) {
+            prepareExecutor.execute { previous.engine?.close() }
+            transition = null
+            return newOutput
+        }
+        val alignedOld = fading.oldDelay.process(oldOutput)
+        val alignedNew = fading.newDelay.process(newOutput)
+        val frames = input.size / channels
+        val mixed = FloatArray(input.size) { index ->
+            val frame = index / channels
+            val progress = ((fading.elapsedFrames + frame).toFloat() / fading.totalFrames).coerceIn(0f, 1f)
+            alignedOld[index] * (1f - progress) + alignedNew[index] * progress
+        }
+        fading.elapsedFrames += frames
+        if (fading.elapsedFrames >= fading.totalFrames) {
+            prepareExecutor.execute { previous.engine?.close() }
+            transition = null
+        }
+        return mixed
+    }
+
+
+    private fun rememberHistory(input: FloatArray) {
+        val keep = 4_096 * channels
+        pcmHistory = if (pcmHistory.size + input.size <= keep) pcmHistory + input else (pcmHistory + input).takeLast(keep).toFloatArray()
+    }
+
+
+    private fun rememberOutput(output: FloatArray) {
+        val keep = 4_096 * channels
+        outputHistory = if (outputHistory.size + output.size <= keep) outputHistory + output else (outputHistory + output).takeLast(keep).toFloatArray()
     }
 
     @Synchronized override fun drain(): FloatArray = active?.engine?.drain() ?: floatArrayOf()
@@ -566,6 +686,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     @Synchronized override fun reset() {
+        transition?.previous?.engine?.close()
+        transition = null
+        pcmHistory = FloatArray(0)
         active?.engine?.reset()
         restoreDesiredEngine()
     }
@@ -577,6 +700,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             closed = true
             cancelHeavySchedule()
             invalidatePreparation()
+            transition?.previous?.engine?.close()
+            transition = null
             active?.engine?.close()
             active = null
             formatConfigured = false
@@ -589,13 +714,6 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     }
 
 
-    private fun alignLatency(samples: FloatArray, fromLatency: Int, toLatency: Int): FloatArray {
-        val delta = (toLatency - fromLatency).coerceAtLeast(0)
-        if (delta == 0) return samples
-        val shift = delta * channels
-        if (shift >= samples.size) return FloatArray(samples.size)
-        return FloatArray(samples.size) { index -> if (index < shift) 0f else samples[index - shift] }
-    }
 }
 
 internal class FfmpegNativeDspEngine : RealtimeDspEngine {
@@ -608,11 +726,14 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
     private var reportedNative: Boolean? = null
     private var pendingOutput = FloatArray(0)
     private var latencyFilled = 0
+    private var appliedSettings = EqualizerSettings()
+    private var configurationError = false
+    override fun configurationAccepted(): Boolean = !configurationError
     override fun configure(sampleRate: Int, channels: Int) {
         FfmpegNative.releaseFilterGraph(graph)
         graph = 0L
         this.sampleRate = sampleRate
-        this.channels = channels.coerceIn(1, 2)
+        this.channels = channels
         reportedNative = null
         DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.UNAVAILABLE, "Native PCM processing has not started", this)
     }
@@ -625,42 +746,52 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
             graphSpec = ""
             pendingOutput = FloatArray(0)
             latencyFilled = 0
+            appliedSettings = settings
+            configurationError = false
             return
         }
         if (graph != 0L && spec == graphSpec) {
             reportedNative = null
+            configurationError = false
+            appliedSettings = settings
             DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ACTIVE, "Independent libavfilter EQ and effects graph ready", this)
             return
         }
         if (graph != 0L && sameFfmpegTopology(graphSpec, spec) && FfmpegNative.updateFilterGraph(graph, settings, channels)) {
             graphSpec = spec
             reportedNative = null
+            configurationError = false
+            appliedSettings = settings
             DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ACTIVE, "Independent libavfilter EQ and effects graph ready", this)
             return
         }
-        if (graph != 0L && sameFfmpegTopology(graphSpec, spec)) {
-            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg rejected a live parameter update", this)
-            return
-        }
-        FfmpegNative.releaseFilterGraph(graph)
-        graph = runCatching {
+        val previousGraph = graph
+        val previousSpec = graphSpec
+        val rebuilt = runCatching {
             FfmpegNative.createFilterGraph(sampleRate, channels, spec)
-        }.getOrElse {
-            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, it.message ?: "Unsupported FFmpeg filter", this)
-            0L
-        }
-        graphSpec = if (graph != 0L) spec else ""
-        pendingOutput = FloatArray(0)
-        latencyFilled = 0
-        reportedNative = null
-        if (graph != 0L) {
+        }.getOrDefault(0L)
+        if (rebuilt != 0L) {
+            if (previousGraph != 0L) FfmpegNative.releaseFilterGraph(previousGraph)
+            graph = rebuilt
+            graphSpec = spec
+            pendingOutput = FloatArray(0)
+            latencyFilled = 0
+            reportedNative = null
+            configurationError = false
+            appliedSettings = settings
             DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ACTIVE, "Independent libavfilter EQ and effects graph ready", this)
+            return
         }
+        graph = previousGraph
+        graphSpec = previousSpec
+        this.settings = appliedSettings
+        configurationError = true
+        DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg rejected a live parameter update", this)
     }
     override fun process(input: FloatArray): FloatArray {
         val result = FfmpegNative.processFilterGraph(graph, input)
         val native = result != null
-        if (reportedNative != native) {
+        if (!configurationError && reportedNative != native) {
             reportedNative = native
             DspRuntimeStatusRegistry.update(
                 AudioEngineType.FFMPEG_AUDIO_ENGINE,
@@ -670,7 +801,10 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
             )
         }
         val processed = result ?: FfmpegNative.process(input, channels, if (settings.enabled) settings.preampDb else 0f, settings.limiterEnabled) ?: input
-        return compensateDelay(processed, input.size)
+        if (configurationError) {
+            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg rejected a live parameter update", this)
+        }
+        return compensateDelay(processed)
     }
 
 
@@ -700,11 +834,16 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
     }
 
 
-    private fun compensateDelay(processed: FloatArray, expected: Int): FloatArray {
+    private fun compensateDelay(processed: FloatArray): FloatArray {
         pendingOutput += processed
-        if (pendingOutput.size < expected) return FloatArray(expected)
-        val output = pendingOutput.copyOf(expected)
-        pendingOutput = pendingOutput.copyOfRange(expected, pendingOutput.size)
+        if (pendingOutput.size > 384_000 * channels) {
+            pendingOutput = FloatArray(0)
+            configurationError = true
+            DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.ERROR, "FFmpeg output FIFO overflow", this)
+            return floatArrayOf()
+        }
+        val output = pendingOutput
+        pendingOutput = FloatArray(0)
         return output
     }
 }
@@ -746,7 +885,7 @@ internal class FaustNativeDspEngine : RealtimeDspEngine {
     private var channels = 2
     private val ownedEffects = EngineOwnedEffects(applyEqBands = true)
     override fun configure(sampleRate: Int, channels: Int) {
-        this.channels = channels.coerceIn(1, 2)
+        this.channels = channels
         FaustNative.release(handle)
         handle = FaustNative.create(sampleRate)
         ownedEffects.configure(sampleRate, this.channels)
@@ -788,9 +927,11 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
     private var rustHandle = 0L
     private var reportedFallback = false
     private var configurationError = false
+    private var appliedSettings = EqualizerSettings()
     private val ownedEffects = EngineOwnedEffects(applyEqBands = true)
+    override fun configurationAccepted(): Boolean = !configurationError
     @Synchronized override fun configure(sampleRate: Int, channels: Int) {
-        this.channels = channels.coerceIn(1, 2)
+        this.channels = channels
         SotfRustNative.release(rustHandle)
         rustHandle = SotfRustNative.create(sampleRate, this.channels)
         reportedFallback = false
@@ -801,41 +942,55 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
             if (rustHandle != 0L) "Original SotF Rust plugins" else if (SotfRustNative.isLoaded()) "Rust engine initialization failed" else "Rust native library unavailable",
             this,
         )
-        if (rustHandle != 0L) SotfRustNative.setGain(rustHandle, settings.preampDb)
-        if (rustHandle != 0L) SotfRustNative.setOptions(rustHandle, settings.limiterEnabled, settings.stereoWidth, settings.loudnessEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio, settings.dynamicBassEnabled)
-        configureRustEq()
+        applySotfSettings(settings)
     }
     @Synchronized override fun setSettings(settings: EqualizerSettings) {
-        this.settings = settings
-        if (rustHandle != 0L) SotfRustNative.setGain(rustHandle, settings.preampDb)
-        if (rustHandle != 0L) SotfRustNative.setOptions(rustHandle, settings.limiterEnabled, settings.stereoWidth, settings.loudnessEnabled, settings.compressorEnabled, settings.compressorThresholdDb, settings.compressorRatio, settings.dynamicBassEnabled)
-        configureRustEq()
-        ownedEffects.setSettings(settings)
+        applySotfSettings(settings)
+        ownedEffects.setSettings(if (configurationError) appliedSettings else settings)
     }
-    private fun configureRustEq() {
+
+
+    private fun applySotfSettings(next: EqualizerSettings) {
+        this.settings = next
         if (rustHandle == 0L) return
-        val bands = FloatArray(settings.gains.size * 5)
-        for (index in settings.gains.indices) {
-            val base = index * 5
-            bands[base] = settings.frequenciesHz.getOrElse(index) { DEFAULT_FREQUENCIES_HZ[index] }
-            bands[base + 1] = settings.gains[index] * 12f
-            bands[base + 2] = settings.q.getOrElse(index) { 1f }
-            bands[base + 3] = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
-            bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true }) 1f else 0f
-        }
-        if (!SotfRustNative.setEq(rustHandle, bands, settings.bassBoostDb, settings.clarityEnabled)) {
-            configurationError = true
-            reportedFallback = true
-            DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ERROR, "SotF rejected the EQ filter chain", this)
-        } else {
+        val gainOk = SotfRustNative.setGain(rustHandle, next.preampDb)
+        val optionsOk = SotfRustNative.setOptions(rustHandle, next.limiterEnabled, next.stereoWidth, next.loudnessEnabled, next.compressorEnabled, next.compressorThresholdDb, next.compressorRatio, next.dynamicBassEnabled)
+        val eqOk = configureRustEq(next)
+        if (gainOk && optionsOk && eqOk) {
+            appliedSettings = next
             configurationError = false
+            reportedFallback = false
+            DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ACTIVE, "Original SotF Rust plugins", this)
+            return
         }
+        configurationError = true
+        reportedFallback = true
+        this.settings = appliedSettings
+        SotfRustNative.setGain(rustHandle, appliedSettings.preampDb)
+        SotfRustNative.setOptions(rustHandle, appliedSettings.limiterEnabled, appliedSettings.stereoWidth, appliedSettings.loudnessEnabled, appliedSettings.compressorEnabled, appliedSettings.compressorThresholdDb, appliedSettings.compressorRatio, appliedSettings.dynamicBassEnabled)
+        configureRustEq(appliedSettings)
+        DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ERROR, "SotF rejected the requested configuration", this)
+    }
+
+
+    private fun configureRustEq(source: EqualizerSettings): Boolean {
+        if (rustHandle == 0L) return false
+        val bands = FloatArray(source.gains.size * 5)
+        for (index in source.gains.indices) {
+            val base = index * 5
+            bands[base] = source.frequenciesHz.getOrElse(index) { DEFAULT_FREQUENCIES_HZ.getOrElse(index) { 1_000f } }.coerceIn(20f, 20_000f)
+            bands[base + 1] = source.gains[index] * 12f
+            bands[base + 2] = source.q.getOrElse(index) { 1f }
+            bands[base + 3] = source.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
+            bands[base + 4] = if (source.bandEnabled.getOrElse(index) { true }) 1f else 0f
+        }
+        return SotfRustNative.setEq(rustHandle, bands, source.bassBoostDb, source.clarityEnabled)
     }
     @Synchronized override fun process(input: FloatArray): FloatArray {
         if (rustHandle != 0L) {
             SotfRustNative.process(rustHandle, input)?.let {
                 if (configurationError) {
-                    DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ERROR, "SotF rejected the EQ filter chain", this)
+                    DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.ERROR, "SotF rejected the requested configuration", this)
                     return it
                 }
                 if (reportedFallback) {

@@ -22,6 +22,7 @@ import dev.noloquideus.nothingplayer.equalizer.EqualizerController
 import dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
+import dev.noloquideus.nothingplayer.equalizer.PcmOwnerCoordinator
 import dev.noloquideus.nothingplayer.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,9 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
-        parametricEq.onMetrics = runtime::publishSignalMetrics
+        parametricEq.onInputMetrics = runtime::publishInputSignalMetrics
+        nativeDsp.onOutputMetrics = runtime::publishSignalMetrics
+        nativeDsp.outputGainReductionDb = { parametricEq.lastGainReductionDb }
         equalizer.setParametricProcessor(parametricEq)
         player = ExoPlayer.Builder(this)
             .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, nativeDsp))
@@ -168,6 +171,9 @@ class PlaybackService : MediaLibraryService() {
             .setId("nothing-player-wear")
             .build()
         widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
+        PcmOwnerCoordinator.setListener {
+            widgetScope.launch { equalizer.apply(runtime.equalizerSettings.value) }
+        }
         widgetScope.launch { runtime.equalizerSettings.collect { nativeDsp.setSettings(it); equalizer.apply(it) } }
         widgetJob = widgetScope.launch {
             while (isActive) {
@@ -184,6 +190,7 @@ class PlaybackService : MediaLibraryService() {
         widgetScope.cancel()
         WidgetUpdater.stopped(this)
         runtime.serviceStopped()
+        PcmOwnerCoordinator.setListener(null)
         equalizer.release()
         nativeDsp.reset()
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)

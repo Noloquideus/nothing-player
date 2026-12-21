@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 class EqualizerViewModel(
     private val repository: EqualizerSettingsRepository,
     val signalMetrics: StateFlow<AudioSignalMetrics>,
+    val inputSignalMetrics: StateFlow<AudioSignalMetrics>,
     private val scope: CoroutineScope,
 ) {
     val settings: StateFlow<EqualizerSettings> = repository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())

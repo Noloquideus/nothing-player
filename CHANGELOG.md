@@ -4,8 +4,16 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.33] - 2026-12-21
+
 ### Fixed
 
+- Keep Faust limiter ceiling, latency and drain tied to the limiter switch, and apply Dynamic Bass, notch and shelf Q as frequency-selective filters.
+- Report FIR group delay, drain the convolution tail at end of stream, and keep FFmpeg live updates transactional without substituting silent PCM blocks.
+- Return SotF JNI apply failures, keep last-known-good settings, and refuse EQ profiles that exceed the selected backend capability.
+- Bypass unsupported channel layouts without remixing PCM, give one engine ownership of the Media3 buffer, and crossfade backend switches after latency alignment.
+- Show pre-DSP and post-DSP Signal Monitor values in Studio and Audio Lab, including the AudioFX note that Media3 PCM excludes the system post-effect.
+- Hand PCM ownership back to Nothing DSP after Android AudioFX, including when the native router has no engine instance.
 - Show the Effects controls for FFmpeg, FIR, Faust and SotF instead of hiding them behind the Nothing DSP parametric flag.
 - Run FFmpeg, FIR, Faust and SotF effects inside those engines instead of routing them through the Nothing DSP processor.
 - Keep the FFmpeg engine available when loudness or notch filters are requested, and report FIR/FFmpeg runtime readiness instead of leaving those engines marked unavailable.
@@ -18,6 +26,7 @@ All notable changes to Nothing Player are documented here.
 - Keep SotF configuration errors visible after later successful audio blocks, wait for the DSP prepare worker outside the router lock, and require confirmation before permanent deletion of shared library files.
 - Keep Global EQ independent from device correction, follow the actual playback route, restore deleted tracks on reimport, and keep listening history after a track is removed.
 - Make Library Doctor repair missing metadata and remove orphaned managed files, publish runtime status from the active DSP instance, and validate EQ settings through one runtime contract.
+- Keep Nothing DSP ready as soon as it is selected, and let SotF run EQ chains longer than 20 filters when device correction and Clarity are both active.
 
 ### Changed
 
