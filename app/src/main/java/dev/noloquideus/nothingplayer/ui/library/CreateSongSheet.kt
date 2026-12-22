@@ -32,6 +32,7 @@ import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun CreateSongSheet(
@@ -50,21 +51,21 @@ fun CreateSongSheet(
     var linkOpen by remember { mutableStateOf(false) }
     var audioQuery by remember { mutableStateOf("") }
     var selectedSources by remember { mutableStateOf(MusicSource.entries.toSet()) }
-    FullScreenOverlay("ADD MUSIC", "Choose where your audio comes from", onDismiss) {
+    FullScreenOverlay(tr("ADD MUSIC"), tr("Choose where your audio comes from"), onDismiss) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SourceCard("01", "From device", "Select one or more audio files", onPickMp3)
-            SourceCard("02", "Import MP3 folder", "Add all MP3 files in the selected folder", onPickFolder)
-            Text("SEARCH MUSIC SOURCES", style = MaterialTheme.typography.titleMedium)
-            Text("Choose one or several catalogs, then pick the file to add.", style = MaterialTheme.typography.bodySmall,
+            SourceCard("01", tr("From device"), tr("Select one or more audio files"), onPickMp3)
+            SourceCard("02", tr("Import MP3 folder"), tr("Add all MP3 files in the selected folder"), onPickFolder)
+            Text(tr("SEARCH MUSIC SOURCES"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("Choose one or several catalogs, then pick the file to add."), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             MusicSourcePicker(selectedSources, onChange = { selectedSources = it })
             OutlinedTextField(
                 value = audioQuery,
                 onValueChange = { audioQuery = it },
-                label = { Text("Song or artist") },
+                label = { Text(tr("Song or artist")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -72,24 +73,24 @@ fun CreateSongSheet(
                 onClick = { onOpenSources(selectedSources, audioQuery.trim()) },
                 enabled = selectedSources.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("CHOOSE AUDIO FILE") }
-            SourceCard("03", "From a link", "YouTube, MP3Party, Muzofond or Hitmo") { linkOpen = true }
-            Text("Files are stored locally.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("FIND TRACK DETAILS", style = MaterialTheme.typography.titleLarge)
-            Text("Add a song using its title now; attach an MP3 later if needed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ) { Text(tr("CHOOSE AUDIO FILE")) }
+            SourceCard("03", tr("From a link"), tr("YouTube, MP3Party, Muzofond or Hitmo")) { linkOpen = true }
+            Text(tr("Files are stored locally."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("FIND TRACK DETAILS"), style = MaterialTheme.typography.titleLarge)
+            Text(tr("Add a song using its title now; attach an MP3 later if needed."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Search song or artist") },
+                label = { Text(tr("Search song or artist")) },
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !searching) {
-                        Icon(Icons.Default.Search, "Find song details")
+                        Icon(Icons.Default.Search, tr("Find song details"))
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (searching) Text("Searching track details…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (searching) Text(tr("Searching track details…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             results.forEach { result ->
                 Surface(
                     onClick = { onSaveMetadata(result) },
@@ -98,32 +99,32 @@ fun CreateSongSheet(
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ArtworkImage(result.artwork, "Album artwork", size = 48.dp)
+                        ArtworkImage(result.artwork, tr("Album artwork"), size = 48.dp)
                         Column(Modifier.weight(1f)) {
                             Text(result.title, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text(result.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
-                        Text("ADD", color = NothingRed, fontWeight = FontWeight.Bold)
+                        Text(tr("ADD"), color = NothingRed, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
     }
     if (linkOpen) {
-        FullScreenOverlay("FROM LINK", "Paste an audio or YouTube link", onDismiss = { linkOpen = false }) {
+        FullScreenOverlay(tr("FROM LINK"), tr("Paste an audio or YouTube link"), onDismiss = { linkOpen = false }) {
             Column(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
-                    "The link is downloaded inside Nothing Player and converted to MP3. The track is added only after the audio file passes validation.",
+                    tr("The link is downloaded inside Nothing Player and converted to MP3. The track is added only after the audio file passes validation."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Supported link") },
+                    label = { Text(tr("Supported link")) },
                     placeholder = { Text("https://youtu.be/…") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -135,7 +136,7 @@ fun CreateSongSheet(
                     },
                     enabled = url.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("DOWNLOAD MP3") }
+                ) { Text(tr("DOWNLOAD MP3")) }
             }
         }
     }

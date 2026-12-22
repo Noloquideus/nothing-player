@@ -11,6 +11,8 @@ import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 data class ArtworkTransform(
     val scale: Float = 1f,
@@ -82,7 +84,7 @@ object ArtworkProcessor {
             quality -= 8
         } while (bytes.size > MAX_ARTWORK_BYTES && quality >= 50)
         bitmap.recycle()
-        require(bytes.size <= MAX_ARTWORK_BYTES) { "Edited artwork is too complex" }
+        require(bytes.size <= MAX_ARTWORK_BYTES) { trNow("Edited artwork is too complex") }
         return bytes
     }
 

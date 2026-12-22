@@ -55,6 +55,7 @@ import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.settings.tr
 
 private val SurfaceBlack = Color(0xFF090909)
 private val TileSurface = Color(0xFF171717)
@@ -78,33 +79,33 @@ fun QueueBuilderScreen(
     ) {
         item(contentType = "header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text("Queue builder", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("Queue builder"), color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
         }
-        item(contentType = "section") { Text("CREATE QUEUE", color = NothingRed, fontSize = 11.sp, letterSpacing = 1.5.sp) }
+        item(contentType = "section") { Text(tr("CREATE QUEUE"), color = NothingRed, fontSize = 11.sp, letterSpacing = 1.5.sp) }
         item(contentType = "modes") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QueueModeTile("Original", "Library order", Icons.Default.Reorder, Modifier.weight(1f)) { playerViewModel.startOriginalQueue() }
-                    QueueModeTile("Random", "Shuffle library", Icons.Default.Shuffle, Modifier.weight(1f)) { playerViewModel.startRandomQueue() }
+                    QueueModeTile(tr("Original"), tr("Library order"), Icons.Default.Reorder, Modifier.weight(1f)) { playerViewModel.startOriginalQueue() }
+                    QueueModeTile(tr("Random"), tr("Shuffle library"), Icons.Default.Shuffle, Modifier.weight(1f)) { playerViewModel.startRandomQueue() }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QueueModeTile("Discovery", "Least played first", Icons.Default.Explore, Modifier.weight(1f)) { playerViewModel.startDiscoveryQueue() }
-                    QueueModeTile("DNA queue", "Acoustic similarity", Icons.Default.GraphicEq, Modifier.weight(1f)) { playerViewModel.startDnaQueue() }
+                    QueueModeTile(tr("Discovery"), tr("Least played first"), Icons.Default.Explore, Modifier.weight(1f)) { playerViewModel.startDiscoveryQueue() }
+                    QueueModeTile(tr("DNA queue"), tr("Acoustic similarity"), Icons.Default.GraphicEq, Modifier.weight(1f)) { playerViewModel.startDnaQueue() }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QueueModeTile("Harmony", "Compatible keys", Icons.Default.MusicNote, Modifier.weight(1f)) { playerViewModel.startHarmonyQueue() }
-                    QueueModeTile("Custom DNA", "Tune all parameters", Icons.Default.GraphicEq, Modifier.weight(1f), onOpenCustomDna)
+                    QueueModeTile(tr("Harmony"), tr("Compatible keys"), Icons.Default.MusicNote, Modifier.weight(1f)) { playerViewModel.startHarmonyQueue() }
+                    QueueModeTile(tr("Custom DNA"), tr("Tune all parameters"), Icons.Default.GraphicEq, Modifier.weight(1f), onOpenCustomDna)
                 }
             }
         }
         item(contentType = "queue_header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("CURRENT QUEUE", color = Color.White, fontSize = 13.sp, letterSpacing = 1.sp)
-                    Text(if (queue.isEmpty()) "No queue selected" else "${queue.size} tracks · edit order below", color = Muted, fontSize = 10.sp)
+                    Text(tr("CURRENT QUEUE"), color = Color.White, fontSize = 13.sp, letterSpacing = 1.sp)
+                    Text(if (queue.isEmpty()) tr("No queue selected") else "${queue.size} tracks · edit order below", color = Muted, fontSize = 10.sp)
                 }
                 if (state.currentIndex >= 0 && queue.isNotEmpty()) Text("${state.currentIndex + 1} / ${queue.size}", color = NothingRed, fontSize = 11.sp)
             }
@@ -112,7 +113,7 @@ fun QueueBuilderScreen(
         if (queue.isEmpty()) {
             item(contentType = "empty") {
                 Surface(color = TileSurface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text("Choose a queue style above. Starting a track from Library also creates a queue in library-addition order.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+                    Text(tr("Choose a queue style above. Starting a track from Library also creates a queue in library-addition order."), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
                 }
             }
         } else {
@@ -178,9 +179,9 @@ private fun QueueTrackRow(
                 Text(track.title, color = Color.White, fontSize = 11.sp, maxLines = 1)
                 Text(track.artist, color = Muted, fontSize = 9.sp, maxLines = 1)
             }
-            IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp, "Move up", tint = Color.White) }
-            IconButton(onClick = onMoveDown, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown, "Move down", tint = Color.White) }
-            IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, "Remove from queue", tint = NothingRed) }
+            IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp, tr("Move up"), tint = Color.White) }
+            IconButton(onClick = onMoveDown, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown, tr("Move down"), tint = Color.White) }
+            IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, tr("Remove from queue"), tint = NothingRed) }
         }
     }
 }

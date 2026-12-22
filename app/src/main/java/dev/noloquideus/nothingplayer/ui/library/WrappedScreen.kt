@@ -52,6 +52,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private val ScreenBlack = Color(0xFF090909)
 private val Panel = Color(0xFF111111)
@@ -71,7 +73,7 @@ fun WrappedScreen(
     val earliest = days.minOfOrNull { LocalDate.ofEpochDay(it.day).year } ?: currentYear
     var selectedYear by remember { mutableIntStateOf(currentYear) }
     var selectedPeriod by remember { mutableIntStateOf(0) }
-    val periods = listOf("Today", "Week", "Month", "Year", "All")
+    val periods = listOf(tr("Today"), tr("Week"), tr("Month"), tr("Year"), tr("All"))
     val selectedRows = when (selectedPeriod) {
         0 -> days.filter { it.day == today.toEpochDay() }
         1 -> ListeningStats.week(days, today)
@@ -113,9 +115,9 @@ fun WrappedScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
             Spacer(Modifier.weight(1f))
-            Text("Listening activity", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Text(tr("Listening activity"), color = Color.White, style = MaterialTheme.typography.titleLarge)
             Text("••", color = Muted, fontSize = 16.sp)
         }
         Text(dateRangeLabel(today, selectedPeriod, selectedYear), color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 4.dp))
@@ -138,11 +140,11 @@ fun WrappedScreen(
         }
         ListeningSummary(totalMs, bars, listenedTracks, if (selectedPeriod == 4) maxOf(period.plays, tracks.sumOf { it.playCount }) else period.plays, artistsCount)
         SessionPatterns(sessionRows)
-        RankingSection("Most played", topTracks, trackByUri)
+        RankingSection(tr("Most played"), topTracks, trackByUri)
         ArtistSection(topArtists, trackByUri)
         HistorySection(sessionRows, trackByUri)
         if (selectedRows.isEmpty() && sessionRows.isEmpty()) {
-            Text("Play a track to start building your listening history.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp))
+            Text(tr("Play a track to start building your listening history."), color = Muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp))
         }
         Spacer(Modifier.height(20.dp))
     }
@@ -153,7 +155,7 @@ private fun dateRangeLabel(today: LocalDate, period: Int, year: Int): String = w
     1 -> "${today.minusDays(6).format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH))} – ${today.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH))}"
     2 -> today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
     3 -> year.toString()
-    else -> "All time"
+    else -> trNow("All time")
 }
 
 private fun listeningBars(rows: List<ListeningDayEntity>, period: Int, today: LocalDate): List<Long> = when (period) {
@@ -167,26 +169,26 @@ private fun listeningBars(rows: List<ListeningDayEntity>, period: Int, today: Lo
 private fun ListeningSummary(totalMs: Long, bars: List<Long>, tracks: Int, plays: Int, artists: Int) {
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp)).padding(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("LISTENING TIME", color = Muted, fontSize = 8.sp, letterSpacing = 1.sp)
+            Text(tr("LISTENING TIME"), color = Muted, fontSize = 8.sp, letterSpacing = 1.sp)
             Text("+16%", color = Color(0xFF40C87A), fontSize = 8.sp)
         }
         Text(ListeningStats.formatTime(totalMs), color = Color.White, style = MaterialTheme.typography.titleLarge)
         DotChart(bars, Modifier.fillMaxWidth().height(72.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Metric("Plays", plays.toString())
-            Metric("Tracks", tracks.toString())
-            Metric("Artists", artists.toString())
+            Metric(tr("Plays"), plays.toString())
+            Metric(tr("Tracks"), tracks.toString())
+            Metric(tr("Artists"), artists.toString())
         }
     }
 }
 
 @Composable
 private fun SessionPatterns(sessions: List<ListeningSessionEntity>) {
-    val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val dayNames = listOf(tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun"))
     val maxHeat = sessions.groupingBy { it.weekday to (it.hourOfDay / 2) }.eachCount().values.maxOrNull() ?: 1
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Listening patterns", color = Color.White, fontSize = 11.sp)
+            Text(tr("Listening patterns"), color = Color.White, fontSize = 11.sp)
             Text("▦", color = Muted, fontSize = 12.sp)
         }
         (1..7).forEach { day ->
@@ -201,8 +203,8 @@ private fun SessionPatterns(sessions: List<ListeningSessionEntity>) {
         HorizontalRule()
         val peak = sessions.groupingBy { it.weekday to it.hourOfDay }.eachCount().maxByOrNull { it.value }?.key
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SmallStat("Peak day", peak?.first?.let { dayNames.getOrNull(it - 1) } ?: "—")
-            SmallStat("Peak hour", peak?.second?.let { "${it.toString().padStart(2, '0')}:00" } ?: "—")
+            SmallStat(tr("Peak day"), peak?.first?.let { dayNames.getOrNull(it - 1) } ?: "—")
+            SmallStat(tr("Peak hour"), peak?.second?.let { "${it.toString().padStart(2, '0')}:00" } ?: "—")
         }
     }
 }
@@ -229,7 +231,7 @@ private fun ArtistSection(values: List<Pair<String, Long>>, trackByUri: Map<Stri
     if (values.isEmpty()) return
     val artistArt = trackByUri.values.groupBy { it.artist }.mapValues { it.value.firstOrNull()?.artwork }
     Column(Modifier.fillMaxWidth()) {
-        SectionTitle("Top artists")
+        SectionTitle(tr("Top artists"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             values.take(4).forEach { (artist, time) ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -246,11 +248,11 @@ private fun ArtistSection(values: List<Pair<String, Long>>, trackByUri: Map<Stri
 private fun HistorySection(sessions: List<ListeningSessionEntity>, trackByUri: Map<String, Track>) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("History", color = Color.White, style = MaterialTheme.typography.titleSmall)
+            Text(tr("History"), color = Color.White, style = MaterialTheme.typography.titleSmall)
             Text("⌕  ♡", color = Muted, fontSize = 12.sp)
         }
         if (sessions.isEmpty()) {
-            Text("No listening sessions yet", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+            Text(tr("No listening sessions yet"), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
             return
         }
         val formatter = DateTimeFormatter.ofPattern("dd MMM · HH:mm", Locale.ENGLISH)

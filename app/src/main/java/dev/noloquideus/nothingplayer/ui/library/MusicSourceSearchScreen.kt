@@ -27,6 +27,7 @@ import dev.noloquideus.nothingplayer.download.groupMusicResults
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.ui.components.NothingOutlineCard
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun MusicSourceSearchScreen(
@@ -59,7 +60,7 @@ fun MusicSourceSearchScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("Song or artist") },
+            label = { Text(tr("Song or artist")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -68,9 +69,9 @@ fun MusicSourceSearchScreen(
             onClick = { hasSearched = true; onSearch(query.trim(), selected) },
             enabled = query.isNotBlank() && selected.isNotEmpty() && !searching,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (searching) "SEARCHING…" else "SEARCH SELECTED SOURCES") }
+        ) { Text(if (searching) tr("SEARCHING…") else tr("SEARCH SELECTED SOURCES")) }
         Text(
-            "Matching songs are grouped here. If a song is already in your library, its new audio file is added as another version. Musopen opens its online catalog.",
+            tr("Matching songs are grouped here. If a song is already in your library, its new audio file is added as another version. Musopen opens its online catalog."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -89,13 +90,13 @@ fun MusicSourceSearchScreen(
                             style = MaterialTheme.typography.bodyMedium)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (replacementTrackUri != null && item.pageUrl == currentSourceUrl) {
-                                Text("CURRENT FILE", color = NothingRed, style = MaterialTheme.typography.labelMedium)
+                                Text(tr("CURRENT FILE"), color = NothingRed, style = MaterialTheme.typography.labelMedium)
                             } else if (item.canImport) {
                                 Button(onClick = { onImport(item) }) {
                                     Text(if (replacementTrackUri == null) "IMPORT MP3" else "DOWNLOAD & USE")
                                 }
                             }
-                            OutlinedButton(onClick = { open(item.pageUrl) }) { Text(if (item.browseOnly) "BROWSE" else "OPEN SITE") }
+                            OutlinedButton(onClick = { open(item.pageUrl) }) { Text(if (item.browseOnly) tr("BROWSE") else tr("OPEN SITE")) }
                         }
                     }
                 }
@@ -104,11 +105,11 @@ fun MusicSourceSearchScreen(
                 NothingOutlineCard {
                     Text(source.label.uppercase(), color = NothingRed)
                     Text(message, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { open(source.searchUrl(query)) }) { Text("OPEN SITE SEARCH") }
+                    OutlinedButton(onClick = { open(source.searchUrl(query)) }) { Text(tr("OPEN SITE SEARCH")) }
                 }
             }
             if (!searching && visibleResults.isEmpty() && visibleErrors.isEmpty()) {
-                item { Text(if (hasSearched) "No matches in the selected sources. Try a shorter title or another source." else "Enter a title or artist to search.",
+                item { Text(if (hasSearched) tr("No matches in the selected sources. Try a shorter title or another source.") else tr("Enter a title or artist to search."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }

@@ -9,6 +9,7 @@
     <string name="widget_play_pause">Play or pause</string>
     <string name="widget_next">Next song</string>
     <string name="widget_seek">Seek through song</string>
+    <string name="widget_audio_dna_title">AUDIO DNA</string>
     <string name="widget_audio_dna_name">Nothing Player · Audio DNA</string>
     <string name="widget_audio_dna_description">BPM, key, loudness and Glyph analysis for the current track</string>
     <string name="playback_source_unavailable">Audio source is unavailable. Retrying once.</string>

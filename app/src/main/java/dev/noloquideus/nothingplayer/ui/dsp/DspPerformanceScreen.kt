@@ -30,6 +30,7 @@ import dev.noloquideus.nothingplayer.equalizer.DspPerformanceMonitor
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
 
 
 @Composable
@@ -38,7 +39,7 @@ fun DspPerformanceScreen(onBack: () -> Unit) {
     val live = snapshot.live
     val stable = live && snapshot.stable
     Surface(color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("DSP PERFORMANCE", "Realtime budget", onBack) {
+        ScreenChrome(tr("DSP PERFORMANCE"), tr("Realtime budget"), onBack) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -46,8 +47,8 @@ fun DspPerformanceScreen(onBack: () -> Unit) {
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Realtime CPU budget", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(if (!live) "WAITING" else if (stable) "LIVE · STABLE" else "LIVE · LOAD", color = if (stable) Color(0xFF3FC98A) else NothingRed, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Realtime CPU budget"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(if (!live) tr("WAITING") else if (stable) tr("LIVE · STABLE") else tr("LIVE · LOAD"), color = if (stable) Color(0xFF3FC98A) else NothingRed, style = MaterialTheme.typography.labelSmall)
                         }
                         Text(if (live) "${"%.1f".format(snapshot.budgetUsage * 100f)}%" else "--", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                         BudgetChart(snapshot.history, Modifier.fillMaxWidth().height(120.dp))
@@ -59,24 +60,24 @@ fun DspPerformanceScreen(onBack: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PerfChip("DSP deadline misses", snapshot.deadlineMisses.toString(), Modifier.weight(1f))
-                    PerfChip("Audio underruns", snapshot.underruns.toString(), Modifier.weight(1f))
+                    PerfChip(tr("DSP deadline misses"), snapshot.deadlineMisses.toString(), Modifier.weight(1f))
+                    PerfChip(tr("Audio underruns"), snapshot.underruns.toString(), Modifier.weight(1f))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PerfChip("Active filters", snapshot.activeFilters.toString(), Modifier.weight(1f))
-                    PerfChip("JNI duration", if (live) "${"%.2f".format(snapshot.jniMs)} ms" else "--", Modifier.weight(1f))
+                    PerfChip(tr("Active filters"), snapshot.activeFilters.toString(), Modifier.weight(1f))
+                    PerfChip(tr("JNI duration"), if (live) "${"%.2f".format(snapshot.jniMs)} ms" else "--", Modifier.weight(1f))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PerfChip("DSP latency", if (live) "${"%.2f".format(snapshot.latencyMs)} ms" else "--", Modifier.weight(1f))
-                    PerfChip("Preparation", "${"%.2f".format(snapshot.prepareMs)} ms", Modifier.weight(1f))
+                    PerfChip(tr("DSP latency"), if (live) "${"%.2f".format(snapshot.latencyMs)} ms" else "--", Modifier.weight(1f))
+                    PerfChip(tr("Preparation"), "${"%.2f".format(snapshot.prepareMs)} ms", Modifier.weight(1f))
                 }
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PerfRow("Sample rate", if (live) sampleRateLabel(snapshot.sampleRate) else "--")
-                        PerfRow("Frames / block", if (live) snapshot.framesPerBlock.toString() else "--")
-                        PerfRow("Engine processing time", if (live) "${"%.2f".format(snapshot.processingMs)} ms" else "--")
-                        PerfRow("Tracked buffer allocations/sec", snapshot.allocationsPerSecond.toString())
-                        PerfRow("Buffered frames / capacity", "${snapshot.fifoOccupancy} / ${snapshot.fifoCapacity}")
+                        PerfRow(tr("Sample rate"), if (live) sampleRateLabel(snapshot.sampleRate) else "--")
+                        PerfRow(tr("Frames / block"), if (live) snapshot.framesPerBlock.toString() else "--")
+                        PerfRow(tr("Engine processing time"), if (live) "${"%.2f".format(snapshot.processingMs)} ms" else "--")
+                        PerfRow(tr("Tracked buffer allocations/sec"), snapshot.allocationsPerSecond.toString())
+                        PerfRow(tr("Buffered frames / capacity"), "${snapshot.fifoOccupancy} / ${snapshot.fifoCapacity}")
                     }
                 }
             }

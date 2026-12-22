@@ -66,6 +66,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlin.math.abs
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class SearchMode { TRACKS, DNA, SIMILAR }
 private data class SearchResult(val track: Track, val match: Int? = null)
@@ -87,10 +89,10 @@ fun SmartSearchScreen(
     var query by remember { mutableStateOf("") }
     var minBpm by remember { mutableFloatStateOf(60f) }
     var maxBpm by remember { mutableFloatStateOf(180f) }
-    var key by remember { mutableStateOf("Any") }
+    var key by remember { mutableStateOf(trNow("Any")) }
     var page by remember { mutableIntStateOf(1) }
     var savedMessage by remember { mutableStateOf<String?>(null) }
-    val axes = listOf("Energy", "Bass", "Brightness", "Atmosphere", "Dynamics", "Rhythm")
+    val axes = listOf(tr("Energy"), tr("Bass"), tr("Brightness"), tr("Atmosphere"), tr("Dynamics"), tr("Rhythm"))
     val values = remember { mutableStateOf(listOf(70, 70, 70, 70, 70, 70)) }
 
     LaunchedEffect(mode, query, minBpm, maxBpm, key, values.value, tracks.size, profiles.size) { page = 1 }
@@ -124,9 +126,9 @@ fun SmartSearchScreen(
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text("SMART SEARCH", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(tr("SMART SEARCH"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
         item {
@@ -138,11 +140,11 @@ fun SmartSearchScreen(
         }
         if (mode == SearchMode.TRACKS) {
             item {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search title or artist") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(tr("Search title or artist")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
             }
         } else {
             item {
-                SectionCard("TARGET SOUND") {
+                SectionCard(tr("TARGET SOUND")) {
                     DnaRadarChart(axes.zip(target), modifier = Modifier.fillMaxWidth().height(220.dp))
                     axes.forEachIndexed { index, label ->
                         Text("$label  ${target[index]}", color = Color.White, fontSize = 12.sp)
@@ -151,30 +153,30 @@ fun SmartSearchScreen(
                 }
             }
             item {
-                SectionCard("AUDIO FILTERS") {
+                SectionCard(tr("AUDIO FILTERS")) {
                     Text("Minimum BPM  ${minBpm.toInt()}", color = Color.White, fontSize = 12.sp)
                     Slider(minBpm, { minBpm = it.coerceAtMost(maxBpm) }, valueRange = 40f..220f)
                     Text("Maximum BPM  ${maxBpm.toInt()}", color = Color.White, fontSize = 12.sp)
                     Slider(maxBpm, { maxBpm = it.coerceAtLeast(minBpm) }, valueRange = 40f..220f)
-                    Text("Musical key", color = Color.LightGray, fontSize = 12.sp)
-                    OutlinedTextField(key, { key = it.ifBlank { "Any" } }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Any") })
-                    Text("Reset filters", color = NothingRed, modifier = Modifier.clickable { values.value = List(6) { 70 }; minBpm = 60f; maxBpm = 180f; key = "Any" }.padding(top = 8.dp))
+                    Text(tr("Musical key"), color = Color.LightGray, fontSize = 12.sp)
+                    OutlinedTextField(key, { key = it.ifBlank { trNow("Any") } }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(trNow("Any")) })
+                    Text(trNow("Reset filters"), color = NothingRed, modifier = Modifier.clickable { values.value = List(6) { 70 }; minBpm = 60f; maxBpm = 180f; key = trNow("Any") }.padding(top = 8.dp))
                 }
             }
         }
         item {
-            SectionCard("SEARCH RESULTS") {
+            SectionCard(tr("SEARCH RESULTS")) {
                 Text("${results.size} tracks · ${if (mode == SearchMode.TRACKS) "metadata" else "ranked by Audio DNA"}", color = Color.LightGray, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { visible.firstOrNull()?.let { playback.playTrack(it.track, visible.map(SearchResult::track)) } }, colors = ButtonDefaults.buttonColors(containerColor = NothingRed), modifier = Modifier.weight(1f)) { Icon(Icons.Default.PlayArrow, null); Text(" Play all") }
-                    Button(onClick = { scope.launch { val id = albumRepository.create("Smart Search", null); visible.forEach { albumRepository.addTrack(id, it.track) }; savedMessage = "Playlist saved" } }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.BookmarkBorder, null); Text(" Save") }
+                    Button(onClick = { scope.launch { val id = albumRepository.create(trNow("Smart Search"), null); visible.forEach { albumRepository.addTrack(id, it.track) }; savedMessage = trNow("Playlist saved") } }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.BookmarkBorder, null); Text(" Save") }
                 }
             }
         }
         items(visible, key = { it.track.uri }) { result ->
             TrackResultRow(result, onPlay = { playback.playTrack(result.track, visible.map(SearchResult::track)) })
         }
-        if (visible.size < results.size) item { Text("Load more", color = NothingRed, modifier = Modifier.fillMaxWidth().clickable { page++ }.padding(16.dp)) }
+        if (visible.size < results.size) item { Text(tr("Load more"), color = NothingRed, modifier = Modifier.fillMaxWidth().clickable { page++ }.padding(16.dp)) }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.QueueMusic, null, tint = NothingRed); Text(" Send to Queue Builder", color = Color.White, modifier = Modifier.clickable(onClick = onOpenQueueBuilder).padding(10.dp)); Spacer(Modifier.weight(1f)); savedMessage?.let { Text(it, color = Color(0xFF61D095), fontSize = 11.sp) } } }
     }
 }

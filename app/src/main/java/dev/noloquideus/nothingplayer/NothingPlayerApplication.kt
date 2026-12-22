@@ -103,6 +103,8 @@ class NothingPlayerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.noloquideus.nothingplayer.settings.AppLanguageStore.load(this)
+        dev.noloquideus.nothingplayer.settings.UiText.load(this)
         container = AppContainer(this, playbackRuntime)
         trackRepository = container.trackRepository
         albumRepository = container.albumRepository

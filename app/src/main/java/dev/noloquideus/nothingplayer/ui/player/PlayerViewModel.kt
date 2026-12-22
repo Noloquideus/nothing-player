@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 class PlayerViewModel(
     private val trackRepository: TrackRepository,
@@ -125,7 +127,7 @@ class PlayerViewModel(
                     _whisperModelInstalled.value = whisperModelStore.isInstalled(model)
                     _whisperDownload.value = WhisperModelDownloadState(model, progress = 100, downloadedBytes = whisperModelStore.installedBytes(model), totalBytes = whisperModelStore.installedBytes(model))
                 } else {
-                    _whisperDownload.value = WhisperModelDownloadState(model, error = info.outputData.getString(dev.noloquideus.nothingplayer.lyrics.WhisperModelDownloadWorker.KEY_ERROR) ?: "Model download failed")
+                    _whisperDownload.value = WhisperModelDownloadState(model, error = info.outputData.getString(dev.noloquideus.nothingplayer.lyrics.WhisperModelDownloadWorker.KEY_ERROR) ?: trNow("Model download failed"))
                 }
                 return@collect
             }
@@ -143,12 +145,12 @@ class PlayerViewModel(
         if (track == null) return
         if (method == LrcGenerationMethod.WHISPER_CPP) {
             if (!_whisperModelInstalled.value) {
-                _lyricsError.value = "Сначала скачайте модель Whisper.cpp ниже"
+                _lyricsError.value = trNow("Download the Whisper.cpp model below first")
                 return
             }
         }
         if (method == LrcGenerationMethod.GROQ && !_groqKeyConfigured.value) {
-            _lyricsError.value = "Add your Groq API key to generate synced lyrics"
+            _lyricsError.value = trNow("Add your Groq API key to generate synced lyrics")
             return
         }
         scope.launch {
@@ -160,7 +162,7 @@ class PlayerViewModel(
                 if (info.state == androidx.work.WorkInfo.State.SUCCEEDED) {
                     _lyricsError.value = null
                 } else {
-                    _lyricsError.value = info.outputData.getString(dev.noloquideus.nothingplayer.lyrics.GenerateLyricsWorker.KEY_ERROR) ?: "Lyrics generation failed"
+                    _lyricsError.value = info.outputData.getString(dev.noloquideus.nothingplayer.lyrics.GenerateLyricsWorker.KEY_ERROR) ?: trNow("Lyrics generation failed")
                 }
                 _lyricsLoading.value = false
                 return@collect
@@ -195,7 +197,7 @@ class PlayerViewModel(
                         else -> null
                     }
                 }
-                .onFailure { _lyricsError.value = it.message ?: "Поиск текста не удался" }
+                .onFailure { _lyricsError.value = it.message ?: trNow("Lyrics search failed") }
             _lyricsLoading.value = false
         }
     }
@@ -297,11 +299,11 @@ class PlayerViewModel(
                 val text = plain?.plain.orEmpty().ifBlank { synced?.plain.orEmpty() }.ifBlank {
                     LrcParser.parse(fallbackLrc).joinToString("\n") { it.text }
                 }
-                if (lrc.isBlank() && text.isBlank()) error("Lyrics not found")
+                if (lrc.isBlank() && text.isBlank()) error(trNow("Lyrics not found"))
                 LyricsMatch(track.title, track.artist, synced?.source ?: plain?.source ?: LyricsSource.AUTO, text, lrc)
             }
                 .onSuccess { trackRepository.fillMissingLyrics(track.uri, it) }
-                .onFailure { _lyricsError.value = it.message ?: "Lyrics unavailable" }
+                .onFailure { _lyricsError.value = it.message ?: trNow("Lyrics unavailable") }
             _lyricsLoading.value = false
         }
     }

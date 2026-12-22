@@ -57,6 +57,8 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun AudioDnaScreen(
@@ -82,9 +84,9 @@ fun AudioDnaScreen(
     }
     val exporting = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { output ->
         if (output != null && validProfile != null) {
-            runCatching { context.contentResolver.openOutputStream(output)?.use { it.write(validProfile!!.toJson().toByteArray()) } ?: error("Cannot open output") }
-                .onSuccess { Toast.makeText(context, "Audio DNA saved", Toast.LENGTH_SHORT).show() }
-                .onFailure { Toast.makeText(context, it.message ?: "Save failed", Toast.LENGTH_LONG).show() }
+            runCatching { context.contentResolver.openOutputStream(output)?.use { it.write(validProfile!!.toJson().toByteArray()) } ?: error(trNow("Cannot open output")) }
+                .onSuccess { Toast.makeText(context, trNow("Audio DNA saved"), Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, it.message ?: trNow("Save failed"), Toast.LENGTH_LONG).show() }
         }
     }
     LaunchedEffect(track?.uri, validProfile?.sourceHash) {
@@ -105,9 +107,9 @@ fun AudioDnaScreen(
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                     Spacer(Modifier.weight(1f))
-                    Text("AUDIO DNA", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("AUDIO DNA"), color = Color.White, style = MaterialTheme.typography.titleLarge)
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -115,15 +117,15 @@ fun AudioDnaScreen(
             item {
                 NothingOutlineCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        ArtworkImage(track?.artwork, "Cover", Modifier, 76.dp)
+                        ArtworkImage(track?.artwork, tr("Cover"), Modifier, 76.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(track?.title ?: "Track unavailable", fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track?.title ?: tr("Track unavailable"), fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track?.artist.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             Spacer(Modifier.height(7.dp))
                             Text(when { running -> "● Analyzing audio…"; validProfile != null -> "✓ Analysis saved"; error != null -> "Analysis failed"; else -> "Waiting for audio" }, color = if (error != null) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         }
                         if (playbackState.currentMediaId == trackUri) IconButton(onClick = playback::togglePlayPause) {
-                            Icon(if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause")
+                            Icon(if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Play or pause"))
                         }
                     }
                     if (playbackState.currentMediaId == trackUri && playbackState.durationMs > 0) {
@@ -137,26 +139,26 @@ fun AudioDnaScreen(
             if (analysisTask != null) {
                 item {
                     NothingOutlineCard(Modifier.fillMaxWidth()) {
-                        Text("ANALYSIS CONTROL", fontSize = 12.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("ANALYSIS CONTROL"), fontSize = 12.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
                         Text("${analysisTask.taskStatus().name} · ${analysisTask.progress}%", fontSize = 13.sp)
                         analysisTask.error?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Spacer(Modifier.height(8.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text("Rebuild saved Audio DNA profiles for every available library track.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Rebuild saved Audio DNA profiles for every available library track."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = { scope.launch { repository.analyze(track ?: return@launch, force = true) } },
                                 modifier = Modifier.weight(1f),
                                 enabled = track != null && analysisTask.taskStatus() != AudioDnaTaskStatus.RUNNING,
                                 contentPadding = PaddingValues(horizontal = 2.dp),
-                            ) { Text("RETRY", fontSize = 10.sp, maxLines = 1) }
+                            ) { Text(tr("RETRY"), fontSize = 10.sp, maxLines = 1) }
                             OutlinedButton(
                                 onClick = { scope.launch { repository.cancel(trackUri) } },
                                 modifier = Modifier.weight(1f),
                                 enabled = analysisTask.taskStatus() == AudioDnaTaskStatus.PENDING || analysisTask.taskStatus() == AudioDnaTaskStatus.RUNNING,
                                 contentPadding = PaddingValues(horizontal = 2.dp),
-                            ) { Text("CANCEL", fontSize = 10.sp, maxLines = 1) }
+                            ) { Text(tr("CANCEL"), fontSize = 10.sp, maxLines = 1) }
                             Button(
                                 onClick = {
                                     scope.launch {
@@ -169,7 +171,7 @@ fun AudioDnaScreen(
                                 contentPadding = PaddingValues(horizontal = 2.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
                             ) {
-                                Text(if (rebuildRunning) "REBUILDING" else "REBUILD ALL", fontSize = 10.sp, maxLines = 1)
+                                Text(if (rebuildRunning) tr("REBUILDING") else tr("REBUILD ALL"), fontSize = 10.sp, maxLines = 1)
                             }
                         }
                     }
@@ -183,12 +185,12 @@ fun AudioDnaScreen(
                 item { DnaLoudnessCard(validProfile!!) }
                 item { DnaSpectrumCard(validProfile!!) }
                 item { DnaDynamicsCard(validProfile!!) }
-                item { SuggestedGlyph(validProfile!!, onApply = { mode, intensity -> scope.launch { trackRepository.updateGlyphOverride(trackUri, mode.name, intensity, null); Toast.makeText(context, "Glyph preset applied", Toast.LENGTH_SHORT).show() } }) }
-                item { Text("SIMILAR TRACKS", letterSpacing = 2.sp, fontSize = 13.sp) }
-                if (similar.isEmpty()) item { Text("Add more songs to build a mix", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { SuggestedGlyph(validProfile!!, onApply = { mode, intensity -> scope.launch { trackRepository.updateGlyphOverride(trackUri, mode.name, intensity, null); Toast.makeText(context, trNow("Glyph preset applied"), Toast.LENGTH_SHORT).show() } }) }
+                item { Text(tr("SIMILAR TRACKS"), letterSpacing = 2.sp, fontSize = 13.sp) }
+                if (similar.isEmpty()) item { Text(tr("Add more songs to build a mix"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(similar.take(5), key = { it.uri }) { candidate ->
                     Row(Modifier.fillMaxWidth().clickable { onOpenTrack(candidate.uri) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ArtworkImage(candidate.artwork, "Cover", Modifier, 46.dp)
+                        ArtworkImage(candidate.artwork, tr("Cover"), Modifier, 46.dp)
                         Column(Modifier.weight(1f)) {
                             Text(candidate.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(candidate.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
@@ -208,7 +210,7 @@ fun AudioDnaScreen(
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                         enabled = track != null && similar.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
-                    ) { NothingDotTitle("CREATE SMART MIX", compact = true) }
+                    ) { NothingDotTitle(tr("CREATE SMART MIX"), compact = true) }
                 }
             }
             if (validProfile != null && activeView == AudioDnaView.COMPARE) {
@@ -231,14 +233,14 @@ fun AudioDnaScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { exporting.launch("${track?.title?.replace(Regex("[^\\p{L}\\p{N}._-]"), "_") ?: "track"}-audio-dna.json") }, modifier = Modifier.weight(1f), enabled = validProfile != null) {
-                        Icon(Icons.Default.SaveAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Save analysis", maxLines = 1)
+                        Icon(Icons.Default.SaveAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Save analysis"), maxLines = 1)
                     }
                     OutlinedButton(onClick = { if (track != null) scope.launch { repository.analyze(track, force = true) } }, modifier = Modifier.weight(1f), enabled = track?.isAvailable == true && !running) {
-                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Re-run")
+                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Re-run"))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Tempo, beat grid, key, mood and traits are experimental estimates. RMS and sample peak come from decoded PCM. Integrated LUFS, true peak and loudness range are measured for supported mono and stereo audio.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(tr("Tempo, beat grid, key, mood and traits are experimental estimates. RMS and sample peak come from decoded PCM. Integrated LUFS, true peak and loudness range are measured for supported mono and stereo audio."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
         }
     }
@@ -246,58 +248,58 @@ fun AudioDnaScreen(
 
 @Composable private fun DnaOverviewCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
-        Text("AUDIO TRAITS · EXPERIMENTAL", letterSpacing = 2.sp, fontSize = 12.sp)
+        Text(tr("AUDIO TRAITS · EXPERIMENTAL"), letterSpacing = 2.sp, fontSize = 12.sp)
         DnaRadarChart(
             listOf(
-                "Energy" to profile.energy,
-                "Bass" to profile.bass,
-                "Brightness" to profile.brightness,
-                "Atmosphere" to profile.atmospheric,
-                "Dynamics" to profile.dynamic,
-                "Rhythm" to profile.rhythmic,
+                tr("Energy") to profile.energy,
+                tr("Bass") to profile.bass,
+                tr("Brightness") to profile.brightness,
+                tr("Atmosphere") to profile.atmospheric,
+                tr("Dynamics") to profile.dynamic,
+                tr("Rhythm") to profile.rhythmic,
             ),
             modifier = Modifier.fillMaxWidth().height(220.dp),
         )
         DnaWaveform((profile.waveformMedium.ifBlank { profile.waveform }).split(',').mapNotNull(String::toIntOrNull), Modifier.fillMaxWidth().height(52.dp))
-        Text("Waveform · full track · experimental traits", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TraitBar("Rhythmic", profile.rhythmic)
-        TraitBar("Dynamic", profile.dynamic)
-        TraitBar("Atmospheric", profile.atmospheric)
-        DnaMetric("MOOD EST.", profile.mood)
+        Text(tr("Waveform · full track · experimental traits"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TraitBar(tr("Rhythmic"), profile.rhythmic)
+        TraitBar(tr("Dynamic"), profile.dynamic)
+        TraitBar(tr("Atmospheric"), profile.atmospheric)
+        DnaMetric(tr("MOOD EST."), profile.mood)
     }
 }
 
 @Composable private fun DnaExtendedTraitsCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
-        DnaSectionTitle("EXTENDED DNA · LOCAL ESTIMATE")
+        DnaSectionTitle(tr("EXTENDED DNA · LOCAL ESTIMATE"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
-                DnaMetric("ACOUSTICNESS", "${profile.acousticness}%")
-                DnaMetric("DANCEABILITY", "${profile.danceability}%")
-                DnaMetric("VALENCE", "${profile.valence}%")
+                DnaMetric(tr("ACOUSTICNESS"), "${profile.acousticness}%")
+                DnaMetric(tr("DANCEABILITY"), "${profile.danceability}%")
+                DnaMetric(tr("VALENCE"), "${profile.valence}%")
             }
             Column(Modifier.weight(1f)) {
-                DnaMetric("INSTRUMENTAL", "${profile.instrumentalness}%")
-                DnaMetric("LIVENESS", "${profile.liveness}%")
-                DnaMetric("SPEECHINESS", "${profile.speechiness}%")
+                DnaMetric(tr("INSTRUMENTAL"), "${profile.instrumentalness}%")
+                DnaMetric(tr("LIVENESS"), "${profile.liveness}%")
+                DnaMetric(tr("SPEECHINESS"), "${profile.speechiness}%")
             }
         }
-        Text("Calculated offline from decoded PCM; these values are not a cloud classification.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Calculated offline from decoded PCM; these values are not a cloud classification."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable private fun DnaTempoCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
-        DnaSectionTitle("TEMPO")
+        DnaSectionTitle(tr("TEMPO"))
         DnaMetric("BPM EST.", if (profile.bpm == 0 || profile.bpmConfidence < 0.15f) "Unknown" else "${profile.bpm}")
-        DnaMetric("SCORE", String.format(Locale.US, "%.2f", profile.bpmConfidence))
+        DnaMetric(tr("SCORE"), String.format(Locale.US, "%.2f", profile.bpmConfidence))
         val beats = remember(profile.beatTimesJson) {
             runCatching { JSONArray(profile.beatTimesJson ?: "[]") }.getOrNull()?.let { data ->
                 (0 until data.length()).mapNotNull { index -> runCatching { data.getLong(index) }.getOrNull() }
             }.orEmpty()
         }
         if (beats.isNotEmpty() && (profile.analyzedDurationMs ?: 0L) > 0) {
-            Text("ESTIMATED BEAT GRID", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("ESTIMATED BEAT GRID"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Canvas(Modifier.fillMaxWidth().height(34.dp)) {
                 val duration = profile.analyzedDurationMs!!.toFloat()
                 drawLine(Color.Gray, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.dp.toPx())
@@ -306,26 +308,26 @@ fun AudioDnaScreen(
                     drawLine(NothingRed, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                 }
             }
-        } else Text("Beat grid unavailable for this signal", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Text(tr("Beat grid unavailable for this signal"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable private fun DnaKeyCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
-        DnaSectionTitle("KEY")
-        DnaMetric("KEY EST.", if (profile.keyConfidence < 0.10f) "Unknown" else profile.musicalKey)
-        DnaMetric("SCORE", String.format(Locale.US, "%.2f", profile.keyConfidence))
-        Text("Experimental tonal estimate; ambiguous recordings are shown as Unknown.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DnaSectionTitle(tr("KEY"))
+        DnaMetric(tr("KEY EST."), if (profile.keyConfidence < 0.10f) tr("Unknown") else profile.musicalKey)
+        DnaMetric(tr("SCORE"), String.format(Locale.US, "%.2f", profile.keyConfidence))
+        Text(tr("Experimental tonal estimate; ambiguous recordings are shown as Unknown."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable private fun DnaLoudnessCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
-        DnaSectionTitle("LOUDNESS")
-        DnaMetric("RMS", String.format(Locale.US, "%.1f dBFS", profile.loudnessDbfs))
-        DnaMetric("SAMPLE PEAK", profile.samplePeakDbfs?.let { String.format(Locale.US, "%.1f dBFS", it) } ?: "Not measured")
-        DnaMetric("INTEGRATED", profile.integratedLufsMeasured?.let { String.format(Locale.US, "%.1f LUFS", it) } ?: "Not measured")
-        DnaMetric("TRUE PEAK", profile.truePeakDbtpMeasured?.let { String.format(Locale.US, "%.1f dBTP", it) } ?: "Not measured")
+        DnaSectionTitle(tr("LOUDNESS"))
+        DnaMetric("RMS", String.format(Locale.US, tr("%.1f dBFS"), profile.loudnessDbfs))
+        DnaMetric(tr("SAMPLE PEAK"), profile.samplePeakDbfs?.let { String.format(Locale.US, tr("%.1f dBFS"), it) } ?: tr("Not measured"))
+        DnaMetric(tr("INTEGRATED"), profile.integratedLufsMeasured?.let { String.format(Locale.US, tr("%.1f LUFS"), it) } ?: tr("Not measured"))
+        DnaMetric(tr("TRUE PEAK"), profile.truePeakDbtpMeasured?.let { String.format(Locale.US, tr("%.1f dBTP"), it) } ?: tr("Not measured"))
     }
 }
 
@@ -333,24 +335,24 @@ fun AudioDnaScreen(
     val bands = remember(profile.spectralBandsJson) {
         profile.spectralBandsJson?.split(',')?.mapNotNull(String::toDoubleOrNull).orEmpty()
     }
-    val names = listOf("20–60 Hz", "60–250 Hz", "250–500 Hz", "500–2k Hz", "2–4k Hz", "4–6k Hz", "6–20k Hz")
+    val names = listOf(tr("20–60 Hz"), tr("60–250 Hz"), tr("250–500 Hz"), tr("500–2k Hz"), tr("2–4k Hz"), tr("4–6k Hz"), tr("6–20k Hz"))
     val edges = intArrayOf(60, 250, 500, 2_000, 4_000, 6_000, 20_000)
     NothingOutlineCard {
-        DnaSectionTitle("SPECTRUM")
-        Text("Share of analyzed spectral power", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DnaSectionTitle(tr("SPECTRUM"))
+        Text(tr("Share of analyzed spectral power"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (bands.size == 7) names.forEachIndexed { index, name ->
             val available = (profile.sampleRateHz ?: 0) / 2 > (if (index == 0) 20 else edges[index - 1])
-            DnaMetric(name, if (available) String.format(Locale.US, "%.1f%%", bands[index]) else "Unavailable")
-        } else Text("Spectrum unavailable; re-run analysis", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DnaMetric(name, if (available) String.format(Locale.US, "%.1f%%", bands[index]) else tr("Unavailable"))
+        } else Text(tr("Spectrum unavailable; re-run analysis"), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable private fun DnaDynamicsCard(profile: AudioDnaEntity) {
     NothingOutlineCard {
-        DnaSectionTitle("DYNAMICS")
-        DnaMetric("CREST FACTOR", String.format(Locale.US, "%.1f dB", profile.crestFactorDb))
-        DnaMetric("LOUDNESS RANGE", profile.loudnessRangeLuMeasured?.let { String.format(Locale.US, "%.1f LU", it) } ?: "Not measured")
-        DnaMetric("DYNAMIC SCORE", "${profile.dynamic}/100 · experimental")
+        DnaSectionTitle(tr("DYNAMICS"))
+        DnaMetric(tr("CREST FACTOR"), String.format(Locale.US, tr("%.1f dB"), profile.crestFactorDb))
+        DnaMetric(tr("LOUDNESS RANGE"), profile.loudnessRangeLuMeasured?.let { String.format(Locale.US, tr("%.1f LU"), it) } ?: tr("Not measured"))
+        DnaMetric(tr("DYNAMIC SCORE"), "${profile.dynamic}/100 · experimental")
     }
 }
 
@@ -396,7 +398,7 @@ fun AudioDnaScreen(
     }
     val intensity = (0.35f + profile.energy / 200f).coerceIn(0.35f, 0.85f)
     NothingOutlineCard {
-        Text("SUGGESTED GLYPH", letterSpacing = 2.sp, fontSize = 12.sp)
+        Text(tr("SUGGESTED GLYPH"), letterSpacing = 2.sp, fontSize = 12.sp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
                 NothingDotTitle(mode.name, compact = true)
@@ -404,7 +406,7 @@ fun AudioDnaScreen(
             }
             DotGlyphPreview(mode, Modifier.size(110.dp))
         }
-        TextButton(onClick = { onApply(mode, intensity) }) { Text("USE THIS PRESET", color = NothingRed) }
+        TextButton(onClick = { onApply(mode, intensity) }) { Text(tr("USE THIS PRESET"), color = NothingRed) }
     }
 }
 
@@ -443,20 +445,20 @@ private fun AudioDnaEntity.toJson(): String = JSONObject().apply {
     put("tempo", JSONObject().apply {
         put("bpm", if (bpm > 0) bpm else JSONObject.NULL)
         put("score", bpmConfidence)
-        put("status", if (bpm > 0 && bpmConfidence >= 0.15f) "EXPERIMENTAL" else "UNKNOWN")
+        put("status", if (bpm > 0 && bpmConfidence >= 0.15f) trNow("EXPERIMENTAL") else trNow("UNKNOWN"))
         put("beatTimesMs", runCatching { JSONArray(beatTimesJson ?: "[]") }.getOrDefault(JSONArray()))
     })
     put("key", JSONObject().apply {
         put("value", if (keyConfidence >= 0.10f) musicalKey else JSONObject.NULL)
         put("score", keyConfidence)
-        put("status", if (keyConfidence >= 0.10f) "EXPERIMENTAL" else "UNKNOWN")
+        put("status", if (keyConfidence >= 0.10f) trNow("EXPERIMENTAL") else trNow("UNKNOWN"))
     })
     put("loudness", JSONObject().apply {
         put("rms", dnaMetric(loudnessDbfs, "dBFS", "MEASURED_PCM"))
         put("samplePeak", dnaMetric(samplePeakDbfs, "dBFS", "MEASURED_PCM"))
-        put("integrated", dnaMetric(integratedLufsMeasured, "LUFS", "MEASURED"))
-        put("truePeak", dnaMetric(truePeakDbtpMeasured, "dBTP", "MEASURED"))
-        put("loudnessRange", dnaMetric(loudnessRangeLuMeasured, "LU", "MEASURED"))
+        put("integrated", dnaMetric(integratedLufsMeasured, "LUFS", trNow("MEASURED")))
+        put("truePeak", dnaMetric(truePeakDbtpMeasured, "dBTP", trNow("MEASURED")))
+        put("loudnessRange", dnaMetric(loudnessRangeLuMeasured, "LU", trNow("MEASURED")))
         put("crestFactor", dnaMetric(crestFactorDb, "dB", "MEASURED_PCM"))
     })
     put("spectralPowerSharePercent", runCatching {
@@ -466,7 +468,7 @@ private fun AudioDnaEntity.toJson(): String = JSONObject().apply {
     put("waveformMedium", JSONArray(waveformMedium.split(',').mapNotNull(String::toIntOrNull)))
     put("waveformFine", JSONArray(waveformFine.split(',').mapNotNull(String::toIntOrNull)))
     put("traits", JSONObject().apply {
-        put("status", "EXPERIMENTAL")
+        put("status", trNow("EXPERIMENTAL"))
         put("energyScore", energy)
         put("bassScore", bass)
         put("brightnessScore", brightness)

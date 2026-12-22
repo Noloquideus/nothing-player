@@ -8,20 +8,20 @@ enum class LyricsSource(
     val glyph: String,
     val implemented: Boolean = false,
 ) {
-    AUTO("Авто", "Nothing Player попробует сам найти лучшие тексты песен", "ϟ", true),
-    VK("VK", "Официальные синхронизированные тексты от лейблов", "VK"),
-    GENIUS("Genius", "Обычный текст (доступность зависит от Genius)", "◎", true),
-    LRCLIB("LrcLib", "Синхронизированные тексты из базы данных сообщества", "+", true),
-    LRC_RED("lrc.red", "Синхронизированные тексты сообщества", "Tt", true),
-    NETEASE("NetEase Cloud Music", "Тексты с временными метками", "▶", true),
-    MUSIXMATCH("Musixmatch", "Официальный API · личный ключ · доступ зависит от тарифа", "Tt", true),
-    TXTSONG("TxtSong", "Обычные тексты песен", "Tt", true),
-    LYRICSTRANSLATE("LyricsTranslate", "Оригинальные тексты и переводы", "文", true),
+    AUTO("Auto", "Nothing Player will try to find the best lyrics on its own", "ϟ", true),
+    VK("VK", "Official synced lyrics from labels", "VK"),
+    GENIUS("Genius", "Plain lyrics (availability depends on Genius)", "◎", true),
+    LRCLIB("LrcLib", "Synced lyrics from the community database", "+", true),
+    LRC_RED("lrc.red", "Community synced lyrics", "Tt", true),
+    NETEASE("NetEase Cloud Music", "Lyrics with timestamps", "▶", true),
+    MUSIXMATCH("Musixmatch", "Official API · personal key · access depends on the plan", "Tt", true),
+    TXTSONG("TxtSong", "Plain song lyrics", "Tt", true),
+    LYRICSTRANSLATE("LyricsTranslate", "Original lyrics and translations", "文", true),
 }
 
 enum class LrcGenerationMethod(val title: String, val subtitle: String) {
-    GROQ("Groq", "Облако · ваш API key · точные сегменты"),
-    WHISPER_CPP("Whisper.cpp", "Офлайн · модель хранится на телефоне"),
+    GROQ("Groq", "Cloud · your API key · precise segments"),
+    WHISPER_CPP("Whisper.cpp", "Offline · the model stays on the phone"),
 }
 
 class LrcGenerationSettings(context: Context) {

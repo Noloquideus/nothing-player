@@ -116,6 +116,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenNetwork: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
@@ -162,7 +163,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
         if (uri != null && track != null) viewModel.addLocalAudioVariant(track, uri)
     }
     LaunchedEffect(message) {
-        message?.let { snackbars.showSnackbar(it); viewModel.clearMessage() }
+        message?.let { snackbars.showSnackbar(dev.noloquideus.nothingplayer.settings.trNow(it)); viewModel.clearMessage() }
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
@@ -224,7 +225,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             }
             item {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("My tracks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 Text("${allTracks.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
@@ -232,9 +233,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     Icon(filterIcon(libraryFilter), "Filter: ${libraryFilter.title}", tint = if (filterMenuOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Default.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp).rotate(if (filterMenuOpen) 180f else 0f))
                 }
-                IconButton(onClick = { queueMenuOpen = true }) { Icon(Icons.Default.SyncAlt, "Build queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { queueMenuOpen = true }) { Icon(Icons.Default.SyncAlt, tr("Build queue"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = viewModel::openCreateSong) {
-                    Icon(Icons.Default.Add, "Add track", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.Add, tr("Add track"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
               }
               AnimatedVisibility(
@@ -467,7 +468,7 @@ private fun LibraryTile(
 private fun SearchSongsPlaceholder() {
     Box(Modifier.width(180.dp).height(24.dp)) {
         NothingDotTitle(
-            "Search Songs",
+            tr("Search Songs"),
             modifier = Modifier.fillMaxSize(),
             compact = true,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -483,9 +484,9 @@ private fun EmptyLibrary(onImport: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
-        Text("NO TRACKS YET", style = MaterialTheme.typography.titleLarge)
-        Text("Choose MP3 files stored on this device", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onImport) { Text("IMPORT MUSIC") }
+        Text(tr("NO TRACKS YET"), style = MaterialTheme.typography.titleLarge)
+        Text(tr("Choose MP3 files stored on this device"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onImport) { Text(tr("IMPORT MUSIC")) }
     }
 }
 
@@ -552,7 +553,7 @@ private fun TrackRow(
         Column(Modifier.weight(1f)) {
             Text(track.title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             Text(
-                if (track.isAvailable) track.artist else "File unavailable",
+                if (track.isAvailable) track.artist else tr("File unavailable"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 style = MaterialTheme.typography.bodyMedium,
@@ -560,7 +561,7 @@ private fun TrackRow(
         }
         if (track.isAvailable) {
             Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Track actions") }
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, tr("Track actions")) }
             }
             if (menuOpen) {
                 TrackActionsSheet(
@@ -574,8 +575,8 @@ private fun TrackRow(
                 )
             }
         } else {
-            IconButton(onClick = onAttach) { Icon(Icons.Default.Link, "Attach MP3") }
-            IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Remove unavailable track") }
+            IconButton(onClick = onAttach) { Icon(Icons.Default.Link, tr("Attach MP3")) }
+            IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, tr("Remove unavailable track")) }
         }
     }
 }
@@ -617,17 +618,17 @@ private fun TrackActionsSheet(
                         Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(track.artist, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Default.MoreVert, "Track actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.MoreVert, tr("Track actions"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                SheetAction(Icons.Default.Edit, "Edit track", onEdit)
-                SheetAction(Icons.Default.GraphicEq, "Audio DNA", onAudioDna)
-                SheetAction(Icons.Default.SkipNext, "Play next", onPlayNext)
-                SheetAction(Icons.Default.QueueMusic, "Add to queue", onAddToQueue)
+                SheetAction(Icons.Default.Edit, tr("Edit track"), onEdit)
+                SheetAction(Icons.Default.GraphicEq, tr("Audio DNA"), onAudioDna)
+                SheetAction(Icons.Default.SkipNext, tr("Play next"), onPlayNext)
+                SheetAction(Icons.Default.QueueMusic, tr("Add to queue"), onAddToQueue)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .7f))
-            SheetListAction(Icons.Default.Delete, "Remove from library (keep file)", onRemove, destructive = true)
+            SheetListAction(Icons.Default.Delete, tr("Remove from library (keep file)"), onRemove, destructive = true)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -671,11 +672,11 @@ private fun LibraryQueueSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("QUEUE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            LibraryQueueAction(Icons.Default.Shuffle, "Random", "Случайный порядок всей библиотеки", onRandom)
-            LibraryQueueAction(Icons.Default.Schedule, "Discovery", "Сначала реже всего прослушиваемые", onDiscovery)
-            LibraryQueueAction(Icons.Default.GraphicEq, "DNA queue", "Очередь по акустическому сходству текущего трека", onDna)
-            LibraryQueueAction(Icons.Default.People, "Harmony", "Очередь по совместимым тональностям", onHarmony)
+            Text(tr("QUEUE"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            LibraryQueueAction(Icons.Default.Shuffle, tr("Random"), tr("Shuffle the whole library"), onRandom)
+            LibraryQueueAction(Icons.Default.Schedule, tr("Discovery"), tr("Least played first"), onDiscovery)
+            LibraryQueueAction(Icons.Default.GraphicEq, tr("DNA queue"), tr("Queue by acoustic similarity to the current track"), onDna)
+            LibraryQueueAction(Icons.Default.People, tr("Harmony"), tr("Queue by compatible keys"), onHarmony)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -685,11 +686,11 @@ private fun LibraryQueueSheet(
 private fun LibraryQueueAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(NothingSurface), contentAlignment = Alignment.Center) {
-            Icon(icon, title, tint = NothingWhite, modifier = Modifier.size(25.dp))
+            Icon(icon, tr(title), tint = NothingWhite, modifier = Modifier.size(25.dp))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(title), style = MaterialTheme.typography.titleMedium)
+            Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -697,7 +698,7 @@ private fun LibraryQueueAction(icon: androidx.compose.ui.graphics.vector.ImageVe
 @Composable
 private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
     Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp))) {
-        ArtworkImage(track.artwork, "Album artwork", Modifier, 46.dp)
+        ArtworkImage(track.artwork, tr("Album artwork"), Modifier, 46.dp)
         if (selected) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)))
             val transition = rememberInfiniteTransition(label = "library-playing-artwork")

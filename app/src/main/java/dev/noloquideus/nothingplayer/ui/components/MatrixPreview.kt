@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.glyph.GlyphFrame
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun MatrixPreview(frame: GlyphFrame, modifier: Modifier = Modifier, intensity: Float = 1f) {
@@ -24,7 +26,7 @@ fun MatrixPreview(frame: GlyphFrame, modifier: Modifier = Modifier, intensity: F
             .height(230.dp)
             .background(NothingSurface, RoundedCornerShape(24.dp))
             .padding(22.dp)
-            .semantics { contentDescription = "Live 13 by 13 Glyph Matrix preview" },
+            .semantics { contentDescription = trNow("Live 13 by 13 Glyph Matrix preview") },
     ) {
         val cell = minOf(size.width / frame.width, size.height / frame.height)
         val radius = cell * 0.26f

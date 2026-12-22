@@ -29,17 +29,19 @@ import dev.noloquideus.nothingplayer.remote.RemoteService
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private data class IntegrationItem(val service: RemoteService, val title: String, val hint: String)
 
 private val credentialedServices = listOf(
-    IntegrationItem(RemoteService.AUDIUS, "Audius", "Optional API key for higher limits"),
-    IntegrationItem(RemoteService.JAMENDO, "Jamendo", "Client ID"),
-    IntegrationItem(RemoteService.PLEX, "Plex", "Server URL and X-Plex-Token"),
-    IntegrationItem(RemoteService.WEBDAV, "Nextcloud / WebDAV", "Server URL, username and app password"),
-    IntegrationItem(RemoteService.SUBSONIC, "Subsonic / Navidrome", "Server URL and account credentials"),
-    IntegrationItem(RemoteService.JELLYFIN, "Jellyfin", "Server URL and account credentials"),
-    IntegrationItem(RemoteService.SOUNDCLOUD, "SoundCloud", "Client ID and client secret"),
+    IntegrationItem(RemoteService.AUDIUS, "Audius", trNow("Optional API key for higher limits")),
+    IntegrationItem(RemoteService.JAMENDO, "Jamendo", trNow("Client ID")),
+    IntegrationItem(RemoteService.PLEX, "Plex", trNow("Server URL and X-Plex-Token")),
+    IntegrationItem(RemoteService.WEBDAV, "Nextcloud / WebDAV", trNow("Server URL, username and app password")),
+    IntegrationItem(RemoteService.SUBSONIC, "Subsonic / Navidrome", trNow("Server URL and account credentials")),
+    IntegrationItem(RemoteService.JELLYFIN, "Jellyfin", trNow("Server URL and account credentials")),
+    IntegrationItem(RemoteService.SOUNDCLOUD, "SoundCloud", trNow("Client ID and client secret")),
 )
 
 @Composable
@@ -55,24 +57,24 @@ fun IntegrationsScreen(
     BackHandler(onBack = onBack)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("INTEGRATIONS", "Credentials stay encrypted on this device", onBack) {
+        ScreenChrome(tr("INTEGRATIONS"), tr("Credentials stay encrypted on this device"), onBack) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("ONLINE SOURCES", style = MaterialTheme.typography.titleMedium)
-                Text("Add credentials here and apply them to connect a source. Tokens are not shown after saving.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IntegrationRow("Online catalog", "Browse connected sources", state.accounts.isNotEmpty(), onOpenCatalog)
+                Text(tr("ONLINE SOURCES"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Add credentials here and apply them to connect a source. Tokens are not shown after saving."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IntegrationRow(tr("Online catalog"), tr("Browse connected sources"), state.accounts.isNotEmpty(), onOpenCatalog)
                 credentialedServices.forEach { item ->
                     val connected = item.service == RemoteService.AUDIUS && state.accounts.any { it.service == RemoteService.AUDIUS } ||
                         state.accounts.any { it.service == item.service }
                     IntegrationRow(item.title, item.hint, connected) { selected = item.service }
                 }
-                IntegrationRow("Internet Archive", "Public catalog · no credentials required", true) { }
+                IntegrationRow("Internet Archive", tr("Public catalog · no credentials required"), true) { }
 
-                Text("OTHER INTEGRATIONS", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                IntegrationRow("Music recognition", "AudD, AcoustID and ACRCloud keys", false, onOpenShazam)
-                IntegrationRow("Cover and metadata catalogs", "AutoEQ, OPRA and Spinorama device profiles", false, onOpenDeviceProfiles)
+                Text(tr("OTHER INTEGRATIONS"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                IntegrationRow(tr("Music recognition"), tr("AudD, AcoustID and ACRCloud keys"), false, onOpenShazam)
+                IntegrationRow(tr("Cover and metadata catalogs"), tr("AutoEQ, OPRA and Spinorama device profiles"), false, onOpenDeviceProfiles)
             }
         }
     }
@@ -107,7 +109,7 @@ private fun IntegrationRow(title: String, description: String, connected: Boolea
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (connected) "READY" else "SET UP", color = if (connected) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (connected) tr("READY") else tr("SET UP"), color = if (connected) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -125,13 +127,13 @@ private fun IntegrationCredentialsDialog(
     var apiKey by remember(service) { mutableStateOf(false) }
     val needsServer = service in setOf(RemoteService.PLEX, RemoteService.WEBDAV, RemoteService.SUBSONIC, RemoteService.JELLYFIN)
     val title = when (service) {
-        RemoteService.AUDIUS -> "AUDIUS API KEY"
-        RemoteService.JAMENDO -> "JAMENDO CLIENT ID"
-        RemoteService.PLEX -> "PLEX CREDENTIALS"
+        RemoteService.AUDIUS -> tr("AUDIUS API KEY")
+        RemoteService.JAMENDO -> tr("JAMENDO CLIENT ID")
+        RemoteService.PLEX -> tr("PLEX CREDENTIALS")
         RemoteService.WEBDAV -> "NEXTCLOUD / WEBDAV"
-        RemoteService.SUBSONIC -> "SUBSONIC CREDENTIALS"
-        RemoteService.JELLYFIN -> "JELLYFIN CREDENTIALS"
-        RemoteService.SOUNDCLOUD -> "SOUNDCLOUD CREDENTIALS"
+        RemoteService.SUBSONIC -> tr("SUBSONIC CREDENTIALS")
+        RemoteService.JELLYFIN -> tr("JELLYFIN CREDENTIALS")
+        RemoteService.SOUNDCLOUD -> tr("SOUNDCLOUD CREDENTIALS")
         else -> service.name
     }
     AlertDialog(
@@ -139,34 +141,34 @@ private fun IntegrationCredentialsDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (needsServer) OutlinedTextField(server, { server = it }, label = { Text("Server URL") }, singleLine = true)
+                if (needsServer) OutlinedTextField(server, { server = it }, label = { Text(tr("Server URL")) }, singleLine = true)
                 if (service == RemoteService.SOUNDCLOUD) {
-                    OutlinedTextField(username, { username = it }, label = { Text("Client ID") }, singleLine = true)
+                    OutlinedTextField(username, { username = it }, label = { Text(tr("Client ID")) }, singleLine = true)
                 } else if (service != RemoteService.AUDIUS && service != RemoteService.JAMENDO && service != RemoteService.PLEX) {
-                    OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
+                    OutlinedTextField(username, { username = it }, label = { Text(tr("Username")) }, singleLine = true)
                 }
                 if (service == RemoteService.SUBSONIC) {
-                    TextButton(onClick = { apiKey = !apiKey }) { Text(if (apiKey) "● API KEY" else "○ PASSWORD") }
+                    TextButton(onClick = { apiKey = !apiKey }) { Text(if (apiKey) tr("● API KEY") else tr("○ PASSWORD")) }
                 }
                 OutlinedTextField(
                     secret,
                     { secret = it },
                     label = { Text(when (service) {
                         RemoteService.PLEX -> "X-Plex-Token"
-                        RemoteService.SOUNDCLOUD -> "Client secret"
-                        RemoteService.WEBDAV -> "App password"
-                        RemoteService.JAMENDO -> "Client ID"
-                        else -> if (apiKey) "API key" else "Password / token"
+                        RemoteService.SOUNDCLOUD -> tr("Client secret")
+                        RemoteService.WEBDAV -> tr("App password")
+                        RemoteService.JAMENDO -> tr("Client ID")
+                        else -> if (apiKey) tr("API key") else tr("Password / token")
                     }) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                 )
-                if (server.startsWith("http://")) Text("HTTP is unencrypted. Use only a trusted local server.", color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                if (server.startsWith("http://")) Text(tr("HTTP is unencrypted. Use only a trusted local server."), color = NothingRed, style = MaterialTheme.typography.labelSmall)
             }
         },
         confirmButton = {
-            Button(onClick = { onApply(server, username, secret, apiKey) }, enabled = !connecting && secret.isNotBlank() && (!needsServer || server.isNotBlank())) { Text("APPLY") }
+            Button(onClick = { onApply(server, username, secret, apiKey) }, enabled = !connecting && secret.isNotBlank() && (!needsServer || server.isNotBlank())) { Text(tr("APPLY")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("CANCEL")) } },
     )
 }

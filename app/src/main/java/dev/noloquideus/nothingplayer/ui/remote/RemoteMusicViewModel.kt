@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 data class RemoteMusicState(
     val accounts: List<RemoteAccount> = emptyList(),
@@ -87,7 +89,7 @@ class RemoteMusicViewModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            _state.update { it.copy(loading = false, error = failure.message ?: "Could not load music") }
+            _state.update { it.copy(loading = false, error = failure.message ?: trNow("Could not load music")) }
         }
     }
 
@@ -99,7 +101,7 @@ class RemoteMusicViewModel(
                 _state.update { it.copy(accounts = repository.accounts, selectedAccount = account.id, tracks = emptyList(), connecting = false) }
                 refresh()
             } catch (failure: Exception) {
-                _state.update { it.copy(connecting = false, error = failure.message ?: "Could not connect") }
+                _state.update { it.copy(connecting = false, error = failure.message ?: trNow("Could not connect")) }
             }
         }
     }
@@ -112,7 +114,7 @@ class RemoteMusicViewModel(
                 _state.update { it.copy(accounts = repository.accounts, selectedAccount = account.id, tracks = emptyList(), connecting = false) }
                 refresh()
             } catch (failure: Exception) {
-                _state.update { it.copy(connecting = false, error = failure.message ?: "Could not connect") }
+                _state.update { it.copy(connecting = false, error = failure.message ?: trNow("Could not connect")) }
             }
         }
     }
@@ -131,7 +133,7 @@ class RemoteMusicViewModel(
                 _state.update { it.copy(accounts = repository.accounts, selectedAccount = account.id, tracks = emptyList(), connecting = false) }
                 refresh()
             } catch (failure: Exception) {
-                _state.update { it.copy(connecting = false, error = failure.message ?: "Could not connect") }
+                _state.update { it.copy(connecting = false, error = failure.message ?: trNow("Could not connect")) }
             }
         }
     }
@@ -143,7 +145,7 @@ class RemoteMusicViewModel(
                 _state.update { it.copy(accounts = repository.accounts, selectedAccount = repository.accounts.first { account -> account.service.name == "AUDIUS" }.id) }
                 refresh()
             } catch (failure: Exception) {
-                _state.update { it.copy(error = failure.message ?: "Could not save API key") }
+                _state.update { it.copy(error = failure.message ?: trNow("Could not save API key")) }
             }
         }
     }

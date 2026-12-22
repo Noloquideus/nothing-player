@@ -63,6 +63,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import kotlin.math.pow
 import kotlinx.coroutines.flow.first
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
 
@@ -80,24 +82,24 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(if (method == LrcGenerationMethod.GROQ) "GROQ LRC" else "WHISPER.CPP LRC", style = MaterialTheme.typography.titleMedium)
-                            Text("Generate synchronized lyrics separately from playback", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Generate synchronized lyrics separately from playback"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { onSourceChange(source) }) { Text("SOURCE: ${source.title.uppercase()}", color = NothingRed) }
                     }
-                    Text(method.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(method.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (method == LrcGenerationMethod.WHISPER_CPP) {
                         WhisperModelCard(whisperModel, whisperModelInstalled, whisperDownload, onWhisperModelChange, onDownloadWhisperModel, onDeleteWhisperModel)
                     }
                     OutlinedButton(onClick = onGenerate, enabled = track != null && !loading && (method != LrcGenerationMethod.WHISPER_CPP || whisperModelInstalled)) {
-                        Text(if (loading) "GENERATING…" else "GENERATE LRC")
+                        Text(if (loading) tr("GENERATING…") else tr("GENERATE LRC"))
                     }
                     if (value.isBlank()) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (loading) "Searching LRCLIB…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            track?.let { TextButton(onClick = { onEdit(it) }) { Text("EDIT TRACK") } }
+                            Text(if (loading) tr("Searching LRCLIB…") else error?.let { tr(it) } ?: tr("No lyrics found"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            track?.let { TextButton(onClick = { onEdit(it) }) { Text(tr("EDIT TRACK")) } }
                         }
                     } else {
-                        Text("The generated result will appear in LYRICS.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("The generated result will appear in LYRICS."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -109,7 +111,7 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                     // plain-text view. When LRC is missing, the synced view falls
                     // back to the available plain text below.
                     NothingSegmentedControl(
-                        options = listOf("SYNCED", "PLAIN"),
+                        options = listOf(tr("SYNCED"), tr("PLAIN")),
                         selectedIndex = if (synced) 0 else 1,
                         onSelected = { onSyncedChange(it == 0) },
                         dotText = true,
@@ -132,7 +134,7 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                             ) {
                                 Icon(Icons.Default.Search, contentDescription = null, tint = NothingWhite, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(10.dp))
-                                NothingDotTitle("FIND TEXT", compact = true, color = NothingWhite, modifier = Modifier.width(112.dp))
+                                NothingDotTitle(tr("FIND TEXT"), compact = true, color = NothingWhite, modifier = Modifier.width(112.dp))
                             }
                         }
                     }
@@ -140,7 +142,7 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         value.isBlank() -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                            Text(if (loading) "Searching lyrics…" else error ?: "No lyrics found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (loading) tr("Searching lyrics…") else error?.let { tr(it) } ?: tr("No lyrics found"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         lrcLines.isEmpty() -> Text(value, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
                         !synced -> Text(lrcLines.joinToString("\n\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
@@ -187,10 +189,10 @@ private fun WhisperModelCard(
     NothingOutlineCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("OFFLINE MODEL", style = MaterialTheme.typography.labelLarge, color = NothingRed)
+                Text(tr("OFFLINE MODEL"), style = MaterialTheme.typography.labelLarge, color = NothingRed)
                 Text("Whisper.cpp", style = MaterialTheme.typography.titleMedium)
             }
-            Text(if (installed) "READY" else "NOT INSTALLED", color = if (installed) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Text(if (installed) tr("READY") else tr("NOT INSTALLED"), color = if (installed) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             WhisperModel.entries.forEach { option ->
@@ -202,7 +204,7 @@ private fun WhisperModelCard(
                 )
             }
         }
-        Text(model.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(tr(model.subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         if (download.running) {
             LinearProgressIndicator(progress = { download.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = NothingRed)
             Text("${download.progress}% · ${formatBytes(download.downloadedBytes)} / ${formatBytes(download.totalBytes.takeIf { it > 0 } ?: model.approximateBytes)}", style = MaterialTheme.typography.labelSmall)
@@ -210,15 +212,15 @@ private fun WhisperModelCard(
         download.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onDownload, enabled = !installed && !download.running, modifier = Modifier.weight(1f)) {
-                Text(if (download.running) "DOWNLOADING…" else "DOWNLOAD")
+                Text(if (download.running) tr("DOWNLOADING…") else tr("DOWNLOAD"))
             }
-            if (installed) OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) { Text("DELETE") }
+            if (installed) OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) { Text(tr("DELETE")) }
         }
     }
 }
 
 private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024L -> "%.0f MB".format(bytes / (1024f * 1024f))
-    bytes >= 1024L -> "%.0f KB".format(bytes / 1024f)
+    bytes >= 1024L * 1024L -> trNow("%.0f MB").format(bytes / (1024f * 1024f))
+    bytes >= 1024L -> trNow("%.0f KB").format(bytes / 1024f)
     else -> "$bytes B"
 }

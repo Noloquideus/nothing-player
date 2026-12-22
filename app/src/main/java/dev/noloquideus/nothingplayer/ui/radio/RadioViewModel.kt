@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 enum class RadioTab { FOR_YOU, POPULAR, COUNTRIES, GENRES }
 enum class RadioQuality { AUTO, HIGH, LOW }
@@ -158,7 +160,7 @@ class RadioViewModel(
             _uiState.update { it.copy(resolvingStation = selected.stationUuid, error = null) }
             repository.resolveStream(selected)
                 .onSuccess { url -> playback.playRadio(selected, url) }
-                .onFailure { error -> _uiState.update { it.copy(error = error.message ?: "Unable to play this station") } }
+                .onFailure { error -> _uiState.update { it.copy(error = error.message ?: trNow("Unable to play this station")) } }
             _uiState.update { it.copy(resolvingStation = null) }
         }
     }
@@ -172,7 +174,7 @@ class RadioViewModel(
     fun addCustomStation(name: String, url: String, country: String?, frequency: String?) {
         val normalizedUrl = url.trim()
         if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
-            _uiState.update { it.copy(error = "Stream URL must start with http:// or https://") }
+            _uiState.update { it.copy(error = trNow("Stream URL must start with http:// or https://")) }
             return
         }
         val station = RadioStation.custom(name, normalizedUrl, country, frequency)
@@ -224,7 +226,7 @@ class RadioViewModel(
             }
             .onFailure { error ->
                 if (error is CancellationException) throw error
-                _uiState.update { it.copy(loading = false, error = error.message ?: "Radio Browser is unavailable") }
+                _uiState.update { it.copy(loading = false, error = error.message ?: trNow("Radio Browser is unavailable")) }
             }
     }
 

@@ -45,6 +45,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun ArtworkCropDialog(uri: Uri, onDismiss: () -> Unit, onApplied: (ByteArray) -> Unit) {
@@ -61,7 +63,7 @@ fun ArtworkCropDialog(uri: Uri, onDismiss: () -> Unit, onApplied: (ByteArray) ->
     LaunchedEffect(uri) {
         runCatching { ArtworkProcessor.loadPreview(context, uri) }
             .onSuccess { bitmap = it }
-            .onFailure { error = "Unable to open this image" }
+            .onFailure { error = trNow("Unable to open this image") }
     }
 
     fun clamp(candidate: Offset, candidateScale: Float): Offset {
@@ -76,7 +78,7 @@ fun ArtworkCropDialog(uri: Uri, onDismiss: () -> Unit, onApplied: (ByteArray) ->
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("EDIT ARTWORK") },
+        title = { Text(tr("EDIT ARTWORK")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
@@ -116,9 +118,9 @@ fun ArtworkCropDialog(uri: Uri, onDismiss: () -> Unit, onApplied: (ByteArray) ->
                     IconButton(onClick = {
                         quarterTurns = (quarterTurns + 1) % 4
                         offset = Offset.Zero
-                    }) { Icon(Icons.Default.RotateRight, "Rotate artwork") }
+                    }) { Icon(Icons.Default.RotateRight, tr("Rotate artwork")) }
                     IconButton(onClick = { scale = 1f; offset = Offset.Zero; quarterTurns = 0 }) {
-                        Icon(Icons.Default.Refresh, "Reset artwork")
+                        Icon(Icons.Default.Refresh, tr("Reset artwork"))
                     }
                 }
             }
@@ -135,12 +137,12 @@ fun ArtworkCropDialog(uri: Uri, onDismiss: () -> Unit, onApplied: (ByteArray) ->
                                 uri,
                                 ArtworkTransform(scale, offset.x, offset.y, quarterTurns, viewport),
                             )
-                        }.onSuccess(onApplied).onFailure { error = it.message ?: "Unable to save artwork" }
+                        }.onSuccess(onApplied).onFailure { error = it.message ?: trNow("Unable to save artwork") }
                         applying = false
                     }
                 },
-            ) { Text(if (applying) "SAVING…" else "APPLY") }
+            ) { Text(if (applying) tr("SAVING…") else tr("APPLY")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("CANCEL")) } },
     )
 }

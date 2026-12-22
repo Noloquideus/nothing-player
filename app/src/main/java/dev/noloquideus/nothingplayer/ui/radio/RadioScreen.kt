@@ -69,6 +69,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
@@ -79,7 +81,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) { viewModel.load() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("RADIO.", "INTERNET STATIONS", onBack) {
+        ScreenChrome(tr("RADIO."), tr("INTERNET STATIONS"), onBack) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 190.dp),
@@ -93,12 +95,12 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                                placeholder = { Text("Search stations") },
+                                placeholder = { Text(tr("Search stations")) },
                                 shape = RoundedCornerShape(14.dp),
                             )
                             Box {
                                 IconButton(onClick = { showFilters = !showFilters }) {
-                                    Icon(Icons.Default.Tune, "Filters", tint = if (showFilters) NothingRed else NothingWhite)
+                                    Icon(Icons.Default.Tune, tr("Filters"), tint = if (showFilters) NothingRed else NothingWhite)
                                 }
                                 DropdownMenu(
                                     expanded = showFilters,
@@ -114,7 +116,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                                 }
                             }
                             IconButton(onClick = { showAddStation = true }) {
-                                Icon(Icons.Default.Add, "Add station", tint = NothingRed)
+                                Icon(Icons.Default.Add, tr("Add station"), tint = NothingRed)
                             }
                         }
                     }
@@ -125,7 +127,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                                 Button(
                                     onClick = viewModel::clearError,
                                     colors = ButtonDefaults.buttonColors(containerColor = NothingSurfaceHigh),
-                                ) { Text("DISMISS") }
+                                ) { Text(tr("DISMISS")) }
                             }
                         }
                     }
@@ -138,12 +140,12 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                     }
                     if (state.radioReconnecting) {
                         item {
-                            Text("RECONNECTING STREAM…", color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("RECONNECTING STREAM…"), color = NothingRed, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     if (state.favorites.isNotEmpty()) {
                         item {
-                            NothingLabel("YOUR FAVORITES")
+                            NothingLabel(tr("YOUR FAVORITES"))
                         }
                         items(state.favorites.take(5), key = { "favorite-${it.stationUuid}" }) { station ->
                             StationRow(station, state, viewModel)
@@ -162,7 +164,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                                 when {
                                     state.tab == RadioTab.POPULAR -> "POPULAR STATIONS"
                                     state.tab == RadioTab.FOR_YOU && state.recommendations.isNotEmpty() -> "RECOMMENDED FOR YOU"
-                                    else -> "STATIONS"
+                                    else -> tr("STATIONS")
                                 },
                             )
                         }
@@ -174,7 +176,7 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                         }
                     } else if (!state.loading && state.error == null) {
                         item {
-                            Text("No stations found", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 32.dp))
+                            Text(tr("No stations found"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 32.dp))
                         }
                     }
             }
@@ -195,10 +197,10 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
 private fun TabRow(selected: RadioTab, onSelect: (RadioTab) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
-            RadioTab.FOR_YOU to "FOR YOU",
-            RadioTab.POPULAR to "POPULAR",
-            RadioTab.COUNTRIES to "COUNTRIES",
-            RadioTab.GENRES to "GENRES",
+            RadioTab.FOR_YOU to tr("FOR YOU"),
+            RadioTab.POPULAR to tr("POPULAR"),
+            RadioTab.COUNTRIES to tr("COUNTRIES"),
+            RadioTab.GENRES to tr("GENRES"),
         ).forEach { (tab, label) ->
             Surface(
                 onClick = { onSelect(tab) },
@@ -237,7 +239,7 @@ private fun FilterMenuItems(
         enabled = false,
     )
     DropdownMenuItem(
-        text = { Text("ALL") },
+        text = { Text(tr("ALL")) },
         onClick = { onSelect(null) },
     )
     values.forEach { value ->
@@ -257,7 +259,7 @@ private fun RadioFilterMenu(
     onGenre: (String?) -> Unit,
 ) {
     DropdownMenuItem(
-        text = { Text("RESOURCES", color = NothingRed, fontWeight = FontWeight.Bold) },
+        text = { Text(tr("RESOURCES"), color = NothingRed, fontWeight = FontWeight.Bold) },
         onClick = {},
         enabled = false,
     )
@@ -268,15 +270,15 @@ private fun RadioFilterMenu(
         )
     }
     DropdownMenuItem(
-        text = { Text("BROWSE", color = NothingRed, fontWeight = FontWeight.Bold) },
+        text = { Text(tr("BROWSE"), color = NothingRed, fontWeight = FontWeight.Bold) },
         onClick = {},
         enabled = false,
     )
     listOf(
-        RadioTab.FOR_YOU to "FOR YOU",
-        RadioTab.POPULAR to "POPULAR",
-        RadioTab.COUNTRIES to "COUNTRIES",
-        RadioTab.GENRES to "GENRES",
+        RadioTab.FOR_YOU to tr("FOR YOU"),
+        RadioTab.POPULAR to tr("POPULAR"),
+        RadioTab.COUNTRIES to tr("COUNTRIES"),
+        RadioTab.GENRES to tr("GENRES"),
     ).forEach { (tab, label) ->
         DropdownMenuItem(
             text = { Text(if (state.tab == tab) "✓ $label" else label) },
@@ -284,8 +286,8 @@ private fun RadioFilterMenu(
         )
     }
     when (state.tab) {
-        RadioTab.COUNTRIES -> FilterMenuItems("COUNTRY", COUNTRIES, state.country, onCountry)
-        RadioTab.GENRES -> FilterMenuItems("GENRE", GENRES, state.genre, onGenre)
+        RadioTab.COUNTRIES -> FilterMenuItems(tr("COUNTRY"), COUNTRIES, state.country, onCountry)
+        RadioTab.GENRES -> FilterMenuItems(tr("GENRE"), GENRES, state.genre, onGenre)
         else -> Unit
     }
 }
@@ -294,9 +296,9 @@ private fun RadioFilterMenu(
 private fun FeaturedStationCard(station: RadioStation, state: RadioUiState, viewModel: RadioViewModel) {
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            NothingLabel("ON AIR", color = NothingRed)
+            NothingLabel(tr("ON AIR"), color = NothingRed)
             Text(
-                listOfNotNull(station.bitrate?.takeIf { it > 0 }?.let { "$it KBPS" }, station.codec).joinToString(" · ").ifBlank { "STREAM" },
+                listOfNotNull(station.bitrate?.takeIf { it > 0 }?.let { "$it KBPS" }, station.codec).joinToString(" · ").ifBlank { tr("STREAM") },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -343,7 +345,7 @@ private fun PlayButton(station: RadioStation, state: RadioUiState, viewModel: Ra
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (resolving) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NothingWhite)
-            else Icon(if (active && state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = NothingWhite)
+            else Icon(if (active && state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Play"), tint = NothingWhite)
         }
     }
 }
@@ -371,7 +373,7 @@ private fun RadioArtwork(station: RadioStation, modifier: Modifier = Modifier) {
 private fun QualitySelector(station: RadioStation, viewModel: RadioViewModel) {
     var expanded by rememberSaveable(station.stationUuid) { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { expanded = true }) { Text("QUALITY", color = NothingWhite, fontSize = 10.sp) }
+        TextButton(onClick = { expanded = true }) { Text(tr("QUALITY"), color = NothingWhite, fontSize = 10.sp) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             RadioQuality.entries.forEach { quality ->
                 DropdownMenuItem(
@@ -389,19 +391,19 @@ private fun RadioStation.subtitle(includeSource: Boolean = false): String = list
     cleanTags.firstOrNull(),
     codec?.uppercase(),
     source.title.takeIf { includeSource },
-).joinToString(" · ").ifBlank { "Internet radio" }
+).joinToString(" · ").ifBlank { trNow("Internet radio") }
 
 private fun sourceCaption(source: RadioSource): String = when (source) {
-    RadioSource.ALL -> "Search across every catalog"
-    RadioSource.RADIO_BROWSER -> "Community catalog · radio-browser.info"
-    RadioSource.ONLINE_RADIOS -> "65,000+ stations · data by onlineradios.app"
-    RadioSource.SOMAFM -> "Commercial-free listener-supported streams · personal use"
-    RadioSource.RADIO_PARADISE -> "Eclectic commercial-free radio · official streams"
-    RadioSource.CUSTOM -> "User stream"
+    RadioSource.ALL -> trNow("Search across every catalog")
+    RadioSource.RADIO_BROWSER -> trNow("Community catalog · radio-browser.info")
+    RadioSource.ONLINE_RADIOS -> trNow("65,000+ stations · data by onlineradios.app")
+    RadioSource.SOMAFM -> trNow("Commercial-free listener-supported streams · personal use")
+    RadioSource.RADIO_PARADISE -> trNow("Eclectic commercial-free radio · official streams")
+    RadioSource.CUSTOM -> trNow("User stream")
 }
 
-private val COUNTRIES = listOf("Russia", "United Kingdom", "United States", "Germany", "France", "Japan")
-private val GENRES = listOf("Electronic", "Rock", "Pop", "Jazz", "Phonk", "Ambient", "Lo-Fi", "Classical")
+private val COUNTRIES = listOf(trNow("Russia"), trNow("United Kingdom"), trNow("United States"), trNow("Germany"), trNow("France"), trNow("Japan"))
+private val GENRES = listOf(trNow("Electronic"), trNow("Rock"), trNow("Pop"), trNow("Jazz"), "Phonk", trNow("Ambient"), trNow("Lo-Fi"), trNow("Classical"))
 
 @Composable
 private fun AddStationDialog(
@@ -414,18 +416,18 @@ private fun AddStationDialog(
     var frequency by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("ADD CUSTOM STATION") },
+        title = { Text(tr("ADD CUSTOM STATION")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Station name") }, singleLine = true)
-                OutlinedTextField(url, { url = it }, label = { Text("Stream URL") }, singleLine = true)
-                OutlinedTextField(country, { country = it }, label = { Text("Country (optional)") }, singleLine = true)
-                OutlinedTextField(frequency, { frequency = it }, label = { Text("Frequency MHz (optional)") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text(tr("Station name")) }, singleLine = true)
+                OutlinedTextField(url, { url = it }, label = { Text(tr("Stream URL")) }, singleLine = true)
+                OutlinedTextField(country, { country = it }, label = { Text(tr("Country (optional)")) }, singleLine = true)
+                OutlinedTextField(frequency, { frequency = it }, label = { Text(tr("Frequency MHz (optional)")) }, singleLine = true)
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, url, country, frequency) }) { Text("SAVE", color = NothingRed) }
+            TextButton(onClick = { onSave(name, url, country, frequency) }) { Text(tr("SAVE"), color = NothingRed) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("CANCEL")) } },
     )
 }

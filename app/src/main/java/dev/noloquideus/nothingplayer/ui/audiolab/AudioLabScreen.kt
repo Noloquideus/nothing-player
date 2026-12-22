@@ -38,6 +38,7 @@ import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
@@ -56,20 +57,20 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     }
 
     Surface(color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("AUDIO LAB", "SIGNAL MONITOR", onBack) {
+        ScreenChrome(tr("AUDIO LAB"), tr("SIGNAL MONITOR"), onBack) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                SignalMonitorCard("Input", inputMetrics, emptyList(), 0, showHistory = false) {}
-                SignalMonitorCard("Output", metrics, peakHistory, clippingCount) {
+                SignalMonitorCard(tr("Input"), inputMetrics, emptyList(), 0, showHistory = false) {}
+                SignalMonitorCard(tr("Output"), metrics, peakHistory, clippingCount) {
                     peakHistory.clear()
                     clippingCount = 0
                     clippingPreviously = false
                 }
                 if (metrics.excludesSystemPostEffect) {
                     Text(
-                        "Media3 PCM does not include the Android AudioFX system post-effect",
+                        tr("Media3 PCM does not include the Android AudioFX system post-effect"),
                         color = Color.LightGray,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -96,7 +97,7 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
             ) {
                 Text(title, color = Color.White, fontWeight = FontWeight.Bold)
                 Text(
-                    if (!active) "WAITING" else if (metrics.incomplete) "INCOMPLETE" else "LIVE",
+                    if (!active) tr("WAITING") else if (metrics.incomplete) tr("INCOMPLETE") else tr("LIVE"),
                     color = if (active && !metrics.incomplete) Color(0xFF3FC98A) else Color.Gray,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -109,26 +110,26 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
                 Text("0", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MonitorMetric("Momentary", metrics.momentaryLufs.formatLufs(active), "LUFS")
-                MonitorMetric("Short-term", metrics.shortTermLufs.formatLufs(active), "LUFS")
+                MonitorMetric(tr("Momentary"), metrics.momentaryLufs.formatLufs(active), "LUFS")
+                MonitorMetric(tr("Short-term"), metrics.shortTermLufs.formatLufs(active), "LUFS")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MonitorMetric("True peak", if (active && metrics.truePeakDbtp.isFinite()) metrics.truePeakDbtp.formatDb() else "--", "dBTP")
-                MonitorMetric("Gain reduction", if (active && metrics.gainReductionDb.isFinite()) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
+                MonitorMetric(tr("True peak"), if (active && metrics.truePeakDbtp.isFinite()) metrics.truePeakDbtp.formatDb() else "--", "dBTP")
+                MonitorMetric(tr("Gain reduction"), if (active && metrics.gainReductionDb.isFinite()) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MonitorMetric("Integrated", metrics.integratedLufs.formatLufs(active), "LUFS")
-                MonitorMetric("Clip count", if (active) clippingCount.toString() else "--", "events")
+                MonitorMetric(tr("Integrated"), metrics.integratedLufs.formatLufs(active), "LUFS")
+                MonitorMetric(tr("Clip count"), if (active) clippingCount.toString() else "--", "events")
             }
             if (showHistory) {
-                Text("Peak history · last 60 samples", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                Text(tr("Peak history · last 60 samples"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
                 PeakHistoryGraph(peakHistory, Modifier.fillMaxWidth().height(64.dp))
                 Surface(onClick = onReset, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp)) {
-                    Text("Reset statistics", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(tr("Reset statistics"), Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
             Text(
-                if (!active) "○ Waiting for an active audio stream" else if (metrics.clipping) "● Clipping detected" else "○ No clipping",
+                if (!active) tr("○ Waiting for an active audio stream") else if (metrics.clipping) tr("● Clipping detected") else tr("○ No clipping"),
                 color = if (metrics.clipping) NothingRed else Color(0xFF3FC98A),
                 style = MaterialTheme.typography.labelSmall,
             )

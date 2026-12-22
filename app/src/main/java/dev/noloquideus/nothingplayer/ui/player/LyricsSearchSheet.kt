@@ -34,6 +34,7 @@ import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.settings.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,15 +67,15 @@ fun LyricsSearchSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("FIND LYRICS", style = MaterialTheme.typography.headlineSmall)
+            Text(tr("FIND LYRICS"), style = MaterialTheme.typography.headlineSmall)
             Text("${track?.artist.orEmpty()} — ${track?.title.orEmpty()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(kind == LyricsKind.SYNCED, onClick = { kind = LyricsKind.SYNCED; if (source !in listOf(LyricsSource.AUTO, LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)) source = LyricsSource.AUTO }, label = { Text("LRC · SYNCED") })
                 FilterChip(kind == LyricsKind.PLAIN, onClick = { kind = LyricsKind.PLAIN }, label = { Text("PLAIN TEXT") })
             }
-            OutlinedTextField(titleQuery, { titleQuery = it }, label = { Text("Song title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(artistQuery, { artistQuery = it }, label = { Text("Artist (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("SOURCE", style = MaterialTheme.typography.labelLarge, color = NothingRed)
+            OutlinedTextField(titleQuery, { titleQuery = it }, label = { Text(tr("Song title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(artistQuery, { artistQuery = it }, label = { Text(tr("Artist (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text(tr("SOURCE"), style = MaterialTheme.typography.labelLarge, color = NothingRed)
             sources.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { option ->
@@ -84,10 +85,10 @@ fun LyricsSearchSheet(
             }
             if (kind == LyricsKind.PLAIN && source == LyricsSource.MUSIXMATCH) {
                 OutlinedTextField(musixmatchKey, onValueChange = { musixmatchKey = it },
-                    label = { Text("Musixmatch API key") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Text("Используется ваш ключ и доступный ему тариф API.", style = MaterialTheme.typography.bodySmall)
+                    label = { Text(tr("Musixmatch API key")) }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Text(tr("Uses your key and the API plan available to it."), style = MaterialTheme.typography.bodySmall)
             }
-            Text("Auto searches available LRC providers. Edit the title or artist to widen the results.",
+            Text(tr("Auto searches available LRC providers. Edit the title or artist to widen the results."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = { if (source == LyricsSource.MUSIXMATCH) apiKeys.set(ApiKeyStore.Provider.MUSIXMATCH, musixmatchKey); preview = null; submitted = true; onSearch(kind, source, titleQuery, artistQuery) }, enabled = track != null && titleQuery.isNotBlank() && !loading, modifier = Modifier.fillMaxWidth()) {
                 Text(if (loading) "SEARCHING…" else "SEARCH ${if (kind == LyricsKind.SYNCED) "LRC" else "PLAIN"}")
@@ -104,7 +105,7 @@ fun LyricsSearchSheet(
                         else match.plain.lineSequence().firstOrNull().orEmpty(),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     match.creditUrl?.let { url ->
-                        TextButton(onClick = { uriHandler.openUri(url) }) { Text("SOURCE ↗", color = NothingRed) }
+                        TextButton(onClick = { uriHandler.openUri(url) }) { Text(tr("SOURCE ↗"), color = NothingRed) }
                     }
                 }
             }
@@ -115,11 +116,11 @@ fun LyricsSearchSheet(
                     text = { Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
                         Text(if (kind == LyricsKind.SYNCED) match.lrc else match.plain)
                     } },
-                    confirmButton = { TextButton(onClick = { preview = null; onApply(kind, match) }) { Text("APPLY") } },
-                    dismissButton = { TextButton(onClick = { preview = null }) { Text("CANCEL") } },
+                    confirmButton = { TextButton(onClick = { preview = null; onApply(kind, match) }) { Text(tr("APPLY")) } },
+                    dismissButton = { TextButton(onClick = { preview = null }) { Text(tr("CANCEL")) } },
                 )
             }
-            Text("VK требует лицензированного доступа; Musixmatch использует ваш API key.",
+            Text(tr("VK requires licensed access; Musixmatch uses your API key."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

@@ -39,6 +39,7 @@ import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.components.SectionCard
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun CustomGlyphPresetEditor(
@@ -66,12 +67,12 @@ fun CustomGlyphPresetEditor(
     }
 
     Surface(color = Color.Black) {
-        ScreenChrome("CUSTOM GLYPH.", "GLYPH STUDIO / EDITOR", onBack) {
+        ScreenChrome(tr("CUSTOM GLYPH."), tr("GLYPH STUDIO / EDITOR"), onBack) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("DRAW YOUR PATTERN", color = Color.White)
+                Text(tr("DRAW YOUR PATTERN"), color = Color.White)
                 Canvas(
                     Modifier.fillMaxWidth()
                         .aspectRatio(1f)
@@ -99,16 +100,16 @@ fun CustomGlyphPresetEditor(
                     onClick = { mask = List(CustomGlyphPreset.MATRIX_CELLS) { 0f } },
                     colors = ButtonDefaults.buttonColors(containerColor = NothingSurface),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("CLEAR PATTERN") }
+                ) { Text(tr("CLEAR PATTERN")) }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(32) },
-                    label = { Text("Preset name") },
+                    label = { Text(tr("Preset name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SectionCard {
-                    Text("REACTION SOURCE", color = Color.White)
+                    Text(tr("REACTION SOURCE"), color = Color.White)
                     GlyphReaction.entries.chunked(3).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { option ->
@@ -124,12 +125,12 @@ fun CustomGlyphPresetEditor(
                 }
                 SectionCard {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SENSITIVITY", color = Color.White)
+                        Text(tr("SENSITIVITY"), color = Color.White)
                         Text("${(sensitivity * 100).toInt()}%", color = Color.White)
                     }
                     Slider(value = sensitivity, onValueChange = { sensitivity = it }, valueRange = 0.05f..1f)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("SMOOTHING", color = Color.White)
+                        Text(tr("SMOOTHING"), color = Color.White)
                         Text("${(smoothing * 100).toInt()}%", color = Color.White)
                     }
                     Slider(value = smoothing, onValueChange = { smoothing = it }, valueRange = 0f..0.95f)
@@ -140,13 +141,13 @@ fun CustomGlyphPresetEditor(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (isSaved) "SAVE CHANGES" else "SAVE PRESET") }
+                ) { Text(if (isSaved) tr("SAVE CHANGES") else tr("SAVE PRESET")) }
                 if (onDelete != null) {
                     Button(
                         onClick = onDelete,
                         colors = ButtonDefaults.buttonColors(containerColor = NothingSurface),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("DELETE PRESET") }
+                    ) { Text(tr("DELETE PRESET")) }
                 }
             }
         }

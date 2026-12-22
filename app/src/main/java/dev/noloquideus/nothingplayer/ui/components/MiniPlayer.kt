@@ -42,6 +42,7 @@ import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun MiniPlayer(
@@ -103,7 +104,7 @@ fun MiniPlayer(
                     IconButton(onClick = onTogglePlayPause) {
                         Icon(
                             if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (state.isPlaying) "Pause" else "Play",
+                            if (state.isPlaying) tr("Pause") else tr("Play"),
                             tint = NothingWhite,
                         )
                     }

@@ -53,12 +53,14 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private val SurfaceBlack = Color(0xFF090909)
 private val TileSurface = Color(0xFF171717)
 private val Muted = Color(0xFF969696)
 private val Grid = Color(0xFF454545)
-private val Labels = listOf("Energy", "Bass", "Brightness", "Atmosphere", "Dynamics", "Rhythm")
+private val Labels = listOf(trNow("Energy"), trNow("Bass"), trNow("Brightness"), trNow("Atmosphere"), trNow("Dynamics"), trNow("Rhythm"))
 
 @Composable
 fun CustomDnaQueueScreen(
@@ -78,9 +80,9 @@ fun CustomDnaQueueScreen(
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text("Custom DNA", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("Custom DNA"), color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
         }
         item {
@@ -98,7 +100,7 @@ fun CustomDnaQueueScreen(
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
             ) {
-                Text("BUILD DNA QUEUE", color = Color.White, fontSize = 12.sp, letterSpacing = 1.sp)
+                Text(tr("BUILD DNA QUEUE"), color = Color.White, fontSize = 12.sp, letterSpacing = 1.sp)
             }
         }
     }
@@ -109,8 +111,8 @@ private fun DnaEditorCard(values: MutableList<Int>) {
     Column(
         modifier = Modifier.fillMaxWidth().background(TileSurface, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(12.dp),
     ) {
-        Text("DRAG THE VERTICES", color = NothingRed, fontSize = 11.sp, letterSpacing = 1.2.sp)
-        Text("Move a vertex to change one characteristic", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+        Text(tr("DRAG THE VERTICES"), color = NothingRed, fontSize = 11.sp, letterSpacing = 1.2.sp)
+        Text(tr("Move a vertex to change one characteristic"), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
         Spacer(Modifier.height(6.dp))
         InteractiveDnaChart(values, Modifier.fillMaxWidth().height(330.dp))
     }
@@ -178,7 +180,7 @@ private fun ParameterSliders(values: MutableList<Int>, bpm: Float, onBpmChange: 
         modifier = Modifier.fillMaxWidth().background(TileSurface, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("PARAMETERS", color = Color.White, fontSize = 13.sp)
+        Text(tr("PARAMETERS"), color = Color.White, fontSize = 13.sp)
         Labels.forEachIndexed { index, label ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, color = Muted, fontSize = 10.sp, modifier = Modifier.width(82.dp))

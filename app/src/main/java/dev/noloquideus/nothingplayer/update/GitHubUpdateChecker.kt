@@ -86,13 +86,13 @@ object GitHubUpdateChecker {
     private fun notify(context: Context, tag: String, url: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL, dev.noloquideus.nothingplayer.settings.trNow("App updates"), NotificationManager.IMPORTANCE_DEFAULT),
         )
         val open = PendingIntent.getActivity(context, NOTIFICATION_ID, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         manager.notify(NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile_music)
-            .setContentTitle("Nothing Player update available")
-            .setContentText("Release $tag is available on GitHub")
+            .setContentTitle(dev.noloquideus.nothingplayer.settings.trNow("Nothing Player update available"))
+            .setContentText(dev.noloquideus.nothingplayer.settings.trNow("Release %s is available on GitHub").format(tag))
             .setContentIntent(open).setAutoCancel(true).build())
     }
 }

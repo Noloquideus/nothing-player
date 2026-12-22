@@ -51,6 +51,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.mixer.CrossfadeGraph
 import kotlinx.coroutines.flow.combine
 import kotlin.math.log2
+import dev.noloquideus.nothingplayer.settings.tr
 
 /**
  * The complete, screen-facing Studio snapshot.
@@ -127,7 +128,7 @@ fun StudioScreen(
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("STUDIO", "Make music feel different", onBack) {
+        ScreenChrome(tr("STUDIO"), tr("Make music feel different"), onBack) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioGlyphTile(
@@ -174,7 +175,7 @@ private fun StudioGlyphTile(frame: GlyphFrame, onClick: () -> Unit, modifier: Mo
 
 @Composable
 private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile("EQUALIZER", onClick, modifier) {
+    StudioNamedTile(tr("EQUALIZER"), onClick, modifier) {
         EqualizerMiniGraph(settings.gains, settings.preampDb, settings.enabled, Modifier.fillMaxSize())
     }
 }
@@ -182,7 +183,7 @@ private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, 
 
 @Composable
 private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile("SPEED / PITCH", onClick, modifier) {
+    StudioNamedTile(tr("SPEED / PITCH"), onClick, modifier) {
         SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
     }
 }
@@ -190,14 +191,14 @@ private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Un
 
 @Composable
 private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMetrics, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile("AUDIO LAB", onClick, modifier) {
+    StudioNamedTile(tr("AUDIO LAB"), onClick, modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("IN", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            Text(tr("IN"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
             AudioLabMiniMonitor(input, Modifier.fillMaxWidth().weight(1f))
-            Text("OUT", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            Text(tr("OUT"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
             AudioLabMiniMonitor(output, Modifier.fillMaxWidth().weight(1f))
             if (output.excludesSystemPostEffect) {
-                Text("AudioFX post-effect is outside Media3 PCM", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                Text(tr("AudioFX post-effect is outside Media3 PCM"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -206,7 +207,7 @@ private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMet
 
 @Composable
 private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: CrossfadePreset, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile("MIXER", onClick, modifier) {
+    StudioNamedTile(tr("MIXER"), onClick, modifier) {
         CrossfadeGraph(durationMs, enabled, preset, Modifier.fillMaxSize())
     }
 }
@@ -215,7 +216,7 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: Crossfad
 @Composable
 private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
     val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
-    StudioNamedTile("DSP PERFORMANCE", onClick, modifier) {
+    StudioNamedTile(tr("DSP PERFORMANCE"), onClick, modifier) {
         StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
     }
 }

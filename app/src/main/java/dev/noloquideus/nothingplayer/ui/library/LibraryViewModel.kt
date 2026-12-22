@@ -39,6 +39,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 data class MusicSourceSearchUiState(
     val open: Boolean = false,
@@ -52,18 +54,18 @@ data class MusicSourceSearchUiState(
 )
 
 enum class LibraryFilter(val title: String, val sortKey: String) {
-    DEFAULT("Added order", "default"),
-    TITLE("Title", "title"),
-    ARTIST("Artist", "artist"),
-    MOST_PLAYED("Most played", "most_played"),
-    LEAST_PLAYED("Least played", "least_played"),
-    RECENT("Recently added", "recent"),
+    DEFAULT(trNow("Added order"), "default"),
+    TITLE(trNow("Title"), "title"),
+    ARTIST(trNow("Artist"), "artist"),
+    MOST_PLAYED(trNow("Most played"), "most_played"),
+    LEAST_PLAYED(trNow("Least played"), "least_played"),
+    RECENT(trNow("Recently added"), "recent"),
 }
 
 enum class ArtistSortMode(val title: String) {
-    NAME("Name A–Z"),
-    MOST_TRACKS("Most tracks"),
-    FAVORITES("Favorites"),
+    NAME(trNow("Name A–Z")),
+    MOST_TRACKS(trNow("Most tracks")),
+    FAVORITES(trNow("Favorites")),
 }
 
 data class ArtistUiState(
@@ -211,13 +213,13 @@ class LibraryViewModel(
         scope.launch {
             repository.deleteArtist(id)
             if (_selectedArtistId.value == id) _selectedArtistId.value = null
-            _message.value = "Artist deleted; songs were kept"
+            _message.value = trNow("Artist deleted; songs were kept")
         }
     }
     fun attachTrackToArtist(track: Track, artistId: Long) {
         scope.launch {
             repository.attachTrackToArtist(track.uri, artistId)
-            _message.value = "Song attached to artist"
+            _message.value = trNow("Song attached to artist")
         }
     }
 
@@ -254,7 +256,7 @@ class LibraryViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _message.value = error.message ?: "Music search failed"
+                _message.value = error.message ?: trNow("Music search failed")
             } finally {
                 if (sourceSearchJob == coroutineContext[Job]) _sourceUiState.update { it.copy(searching = false) }
             }
@@ -270,7 +272,7 @@ class LibraryViewModel(
                 _createSongOpen.value = false
                 _downloadSheetOpen.value = true
             }
-            .onFailure { _message.value = it.message ?: "Could not import this track" }
+            .onFailure { _message.value = it.message ?: trNow("Could not import this track") }
     }
     fun closeMetadataSearch() { _metadataSearchOpen.value = false }
     fun searchMetadata(value: String) {
@@ -278,7 +280,7 @@ class LibraryViewModel(
         scope.launch {
             _metadataSearching.value = true
             _metadataResults.value = runCatching { repository.searchMetadata(value.trim()) }
-                .onFailure { _message.value = it.message ?: "Metadata search failed" }
+                .onFailure { _message.value = it.message ?: trNow("Metadata search failed") }
                 .getOrDefault(emptyList())
             _metadataSearching.value = false
         }
@@ -288,7 +290,7 @@ class LibraryViewModel(
             repository.saveMetadata(result)
             _metadataSearchOpen.value = false
             _createSongOpen.value = false
-            _message.value = "Saved cover and lyrics. Attach an MP3 from the library later."
+            _message.value = trNow("Saved cover and lyrics. Attach an MP3 from the library later.")
         }
     }
 
@@ -299,8 +301,8 @@ class LibraryViewModel(
                     it.title.equals(title, ignoreCase = true) && it.artist.contains(artist, ignoreCase = true)
                 } ?: MetadataResult(title, artist, "", null)
             runCatching { repository.saveMetadata(result) }
-                .onSuccess { _message.value = "Recognized track saved. You can attach its audio later." }
-                .onFailure { _message.value = it.message ?: "Could not save recognized track" }
+                .onSuccess { _message.value = trNow("Recognized track saved. You can attach its audio later.") }
+                .onFailure { _message.value = it.message ?: trNow("Could not save recognized track") }
         }
     }
 
@@ -313,7 +315,7 @@ class LibraryViewModel(
         scope.launch {
             try { _message.value = operation() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { _message.value = error.message ?: "Library operation failed" }
+            catch (error: Exception) { _message.value = error.message ?: trNow("Library operation failed") }
             finally { _libraryProtectionBusy.value = false }
         }
     }
@@ -333,7 +335,7 @@ class LibraryViewModel(
                 _folderImportProgress.value = completed to total
             }
             if (result.imported == 0 && result.skipped == 0 && result.errors.isEmpty()) {
-                "No MP3 files in the selected folder"
+                trNow("No MP3 files in the selected folder")
             } else {
                 "Added ${result.imported} MP3 · ${result.skipped} duplicates · ${result.errors.size} failed" +
                     (result.errors.firstOrNull()?.let { " · $it" } ?: "")
@@ -359,16 +361,16 @@ class LibraryViewModel(
         queue.firstOrNull()?.let { playback.playTrack(it, queue) }
     }
     fun toggleFavorite(track: Track) { scope.launch { repository.toggleFavorite(track.uri) } }
-    fun playNext(track: Track) { playback.playNext(track); _message.value = "Added to play next" }
-    fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = "Added to queue" }
+    fun playNext(track: Track) { playback.playNext(track); _message.value = trNow("Added to play next") }
+    fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = trNow("Added to queue") }
     fun remove(track: Track) {
         playback.removeMediaItem(track.uri)
-        scope.launch { repository.remove(track.uri); _message.value = "Track removed from library; files kept in Recently removed" }
+        scope.launch { repository.remove(track.uri); _message.value = trNow("Track removed from library; files kept in Recently removed") }
     }
     fun attachAudio(track: Track, uri: Uri) {
         scope.launch {
             val attached = runCatching { repository.attachAudio(track.uri, uri) }
-                .onFailure { _message.value = it.message ?: "Could not attach MP3" }
+                .onFailure { _message.value = it.message ?: trNow("Could not attach MP3") }
                 .getOrNull()
             if (attached != null) _message.value = "MP3 attached to ${attached.title}"
         }
@@ -379,10 +381,10 @@ class LibraryViewModel(
                 .onSuccess { updated ->
                     if (updated != null) {
                         if (_editingTrack.value?.uri == track.uri) _editingTrack.value = updated
-                        _message.value = "Audio file added; previous versions are still available"
-                    } else _message.value = "Song no longer exists"
+                        _message.value = trNow("Audio file added; previous versions are still available")
+                    } else _message.value = trNow("Song no longer exists")
                 }
-                .onFailure { _message.value = it.message ?: "Could not add audio file" }
+                .onFailure { _message.value = it.message ?: trNow("Could not add audio file") }
         }
     }
     fun moveUp(track: Track) = scope.launch {
@@ -412,16 +414,16 @@ class LibraryViewModel(
             if (selected == null) _message.value = "This audio file is no longer available"
             else {
                 _editingTrack.value = selected
-                _message.value = "Audio version selected"
+                _message.value = trNow("Audio version selected")
             }
         }
     }
     fun deleteAudioVariant(track: Track, variantId: Long) {
         scope.launch {
             val deleted = runCatching { repository.deleteAudioVariant(track.uri, variantId) }
-                .onFailure { _message.value = it.message ?: "Could not delete audio file" }
+                .onFailure { _message.value = it.message ?: trNow("Could not delete audio file") }
                 .getOrDefault(false)
-            if (deleted) _message.value = "Audio version removed; original file kept"
+            if (deleted) _message.value = trNow("Audio version removed; original file kept")
         }
     }
     fun chooseOnlineAudio(sources: Set<MusicSource>, query: String) {
@@ -432,20 +434,20 @@ class LibraryViewModel(
         val track = _editingTrack.value ?: return
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
-            _message.value = "Title cannot be empty"
+            _message.value = trNow("Title cannot be empty")
             return
         }
         scope.launch {
             applyEdits(track, cleanTitle, artist, lyrics, lyricsLrc, artwork, personalSettings)
             cancelEdit()
-            _message.value = "Track updated"
+            _message.value = trNow("Track updated")
         }
     }
     private suspend fun applyEdits(track: Track, title: String, artist: String, lyrics: String, lyricsLrc: String, artwork: ByteArray?, personalSettings: TrackPersonalSettings) {
         repository.updateMetadata(
             uri = track.uri,
             title = title.trim(),
-            artist = artist.trim().ifBlank { "Unknown artist" },
+            artist = artist.trim().ifBlank { trNow("Unknown artist") },
             lyrics = lyrics.trim(),
             lyricsLrc = lyricsLrc.trim(),
             artwork = artwork,
@@ -464,7 +466,7 @@ class LibraryViewModel(
                 dismissedDownload.value = null
                 _downloadSheetOpen.value = true
             }
-            .onFailure { _message.value = it.message ?: "Paste a supported music link" }
+            .onFailure { _message.value = it.message ?: trNow("Paste a supported music link") }
     }
     fun cancelDownload() { downloadState.value.id?.let(downloads::cancel) }
     fun retryDownload() {

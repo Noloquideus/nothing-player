@@ -70,6 +70,8 @@ import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
 import kotlinx.coroutines.launch
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,8 +123,8 @@ fun TrackEditorSheet(
     }
 
     FullScreenOverlay(
-        if (editingLyrics) "LYRICS" else "EDIT TRACK",
-        if (editingLyrics) "Lyrics & timing" else "Changes saved locally",
+        if (editingLyrics) tr("LYRICS") else tr("EDIT TRACK"),
+        if (editingLyrics) tr("Lyrics & timing") else tr("Changes saved locally"),
         { if (editingLyrics) editingLyrics = false else onDismiss() },
     ) {
         Column(
@@ -134,7 +136,7 @@ fun TrackEditorSheet(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ArtworkImage(
                     artwork,
-                    "Edit artwork",
+                    tr("Edit artwork"),
                     modifier = Modifier.clickable {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
@@ -142,19 +144,19 @@ fun TrackEditorSheet(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                        Text("CHANGE COVER")
+                        Text(tr("CHANGE COVER"))
                     }
                     TextButton(onClick = { audioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) }) {
-                        Text(if (track.isAvailable) "ADD LOCAL AUDIO" else "ATTACH AUDIO")
+                        Text(if (track.isAvailable) tr("ADD LOCAL AUDIO") else tr("ATTACH AUDIO"))
                     }
                 }
             }
-            Text("FIND AUDIO BY SOURCE", style = MaterialTheme.typography.titleMedium)
+            Text(tr("FIND AUDIO BY SOURCE"), style = MaterialTheme.typography.titleMedium)
             MusicSourcePicker(selectedSources, onChange = { selectedSources = it })
             OutlinedTextField(
                 value = audioQuery,
                 onValueChange = { audioQuery = it },
-                label = { Text("Song or artist") },
+                label = { Text(tr("Song or artist")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -162,52 +164,52 @@ fun TrackEditorSheet(
                 onClick = { onChooseOnlineAudio(selectedSources, audioQuery.trim()) },
                 enabled = title.isNotBlank() && selectedSources.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("CHOOSE ONLINE FILE") }
-            Text("SAVED AUDIO FILES", style = MaterialTheme.typography.titleMedium)
+            ) { Text(tr("CHOOSE ONLINE FILE")) }
+            Text(tr("SAVED AUDIO FILES"), style = MaterialTheme.typography.titleMedium)
             if (audioVariants.isEmpty()) {
-                Text(if (track.isAvailable) "Current file · ${track.sourceUrl ?: "On this device"}" else "No audio file attached",
+                Text(if (track.isAvailable) "Current file · ${track.sourceUrl ?: "On this device"}" else tr("No audio file attached"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else audioVariants.forEach { variant ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text(variant.label, style = MaterialTheme.typography.bodyMedium)
-                        Text(variant.sourceUrl?.takeUnless { it.startsWith("local:") } ?: "On this device", style = MaterialTheme.typography.bodySmall,
+                        Text(variant.sourceUrl?.takeUnless { it.startsWith("local:") } ?: tr("On this device"), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                     if (variant.id == track.activeAudioVariantId) {
-                        Text("PLAYING", color = MaterialTheme.colorScheme.primary)
+                        Text(tr("PLAYING"), color = MaterialTheme.colorScheme.primary)
                     } else {
-                        TextButton(onClick = { onSelectAudioVariant(variant.id) }) { Text("USE") }
+                        TextButton(onClick = { onSelectAudioVariant(variant.id) }) { Text(tr("USE")) }
                     }
                     TextButton(onClick = { pendingDeleteVariant = variant.id }) {
-                        Icon(Icons.Default.Delete, "Delete MP3")
+                        Icon(Icons.Default.Delete, tr("Delete MP3"))
                     }
                 }
             }
-            Text("METADATA", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text(tr("METADATA"), style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(title, { title = it }, label = { Text(tr("Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 artist,
                 { artist = it },
-                label = { Text("Artist / create or assign artist") },
-                supportingText = { Text("Saving creates the artist automatically and links this song to it.") },
+                label = { Text(tr("Artist / create or assign artist")) },
+                supportingText = { Text(tr("Saving creates the artist automatically and links this song to it.")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             TextButton(onClick = { editingLyrics = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("LYRICS & TIMING   ›")
+                Text(tr("LYRICS & TIMING   ›"))
             }
-            Text("GLYPH OVERRIDE", style = MaterialTheme.typography.titleMedium)
-            Text("System Glyph setting still controls whether the lights can run.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("GLYPH OVERRIDE"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("System Glyph setting still controls whether the lights can run."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FilterChip(selected = glyphMode == null && glyphCustomPresetId == null && glyphIntensity == null,
-                onClick = { glyphMode = null; glyphCustomPresetId = null; glyphIntensity = null }, label = { Text("USE GLOBAL GLYPH") })
+                onClick = { glyphMode = null; glyphCustomPresetId = null; glyphIntensity = null }, label = { Text(tr("USE GLOBAL GLYPH")) })
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlyphMode.entries.forEach { mode ->
                     FilterChip(selected = glyphMode == mode, onClick = { glyphMode = mode; glyphCustomPresetId = null; if (glyphIntensity == null) glyphIntensity = 0.75f }, label = { Text(mode.name) })
                 }
             }
             if (glyphPresets.isNotEmpty()) {
-                Text("MY GLYPH PRESETS", style = MaterialTheme.typography.labelMedium)
+                Text(tr("MY GLYPH PRESETS"), style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     glyphPresets.forEach { preset ->
                         FilterChip(selected = glyphCustomPresetId == preset.id, onClick = {
@@ -220,20 +222,20 @@ fun TrackEditorSheet(
                 Text("Intensity ${((glyphIntensity ?: 0.75f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
                 Slider(value = glyphIntensity ?: 0.75f, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             }
-            Text("TRACK EQUALIZER", style = MaterialTheme.typography.titleMedium)
+            Text(tr("TRACK EQUALIZER"), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = trackEqualizer == null, onClick = { trackEqualizer = null; eqExpanded = false }, label = { Text("USE GLOBAL") })
                 FilterChip(selected = trackEqualizer != null, onClick = { trackEqualizer = trackEqualizer ?: globalEqualizer; eqExpanded = true }, label = { Text("CUSTOM FOR TRACK") })
             }
             trackEqualizer?.let { eq ->
-                TextButton(onClick = { eqExpanded = !eqExpanded }) { Text(if (eqExpanded) "HIDE EQ CONTROLS" else "EDIT EQ · ${eq.preset.name}") }
+                TextButton(onClick = { eqExpanded = !eqExpanded }) { Text(if (eqExpanded) tr("HIDE EQ CONTROLS") else "EDIT EQ · ${eq.preset.name}") }
                 if (eqExpanded) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Enabled", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("Enabled"), style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = eq.enabled, onCheckedChange = { trackEqualizer = eq.copy(enabled = it) })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Parametric", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("Parametric"), style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = eq.parametric, onCheckedChange = { trackEqualizer = eq.copy(parametric = it) })
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -252,9 +254,9 @@ fun TrackEditorSheet(
                     }
                 }
             }
-            Text("TRACK CROSSFADE", style = MaterialTheme.typography.titleMedium)
+            Text(tr("TRACK CROSSFADE"), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(null to "GLOBAL", true to "ON", false to "OFF").forEach { (value, label) ->
+                listOf(null to tr("GLOBAL"), true to tr("ON"), false to tr("OFF")).forEach { (value, label) ->
                     FilterChip(selected = trackCrossfadeEnabled == value, onClick = { trackCrossfadeEnabled = value }, label = { Text(label) })
                 }
             }
@@ -262,8 +264,8 @@ fun TrackEditorSheet(
                 Text("Fade duration ${trackCrossfadeDuration.toInt()} sec", style = MaterialTheme.typography.labelMedium)
                 Slider(value = trackCrossfadeDuration, onValueChange = { trackCrossfadeDuration = it }, valueRange = 1f..12f, steps = 10)
             }
-            Text("TRACK PROGRESS BAR", style = MaterialTheme.typography.titleMedium)
-            Text("Each option is independent. GLOBAL uses the setting from Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("TRACK PROGRESS BAR"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("Each option is independent. GLOBAL uses the setting from Settings."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = progressSegmentStyle == null, onClick = { progressSegmentStyle = null }, label = { Text("GLOBAL SEGMENTS") })
                 ProgressSegmentStyle.entries.forEach { item ->
@@ -278,13 +280,13 @@ fun TrackEditorSheet(
             }
             } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!editingSynced, onClick = { editingSynced = false }, label = { Text("PLAIN TEXT") })
-                FilterChip(editingSynced, onClick = { editingSynced = true }, label = { Text("SYNCED LRC") })
+                FilterChip(!editingSynced, onClick = { editingSynced = false }, label = { Text(tr("PLAIN TEXT")) })
+                FilterChip(editingSynced, onClick = { editingSynced = true }, label = { Text(tr("SYNCED LRC")) })
             }
             OutlinedTextField(
                 if (editingSynced) lyricsLrc else lyrics,
                 { if (editingSynced) lyricsLrc = it else lyrics = it },
-                label = { Text(if (editingSynced) "LRC" else "Plain lyrics") },
+                label = { Text(if (editingSynced) "LRC" else tr("Plain lyrics")) },
                 minLines = 6,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
             )
@@ -303,17 +305,17 @@ fun TrackEditorSheet(
                 },
                 enabled = lyrics.lines().any { it.isNotBlank() } || lyricsLrc.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (LrcParser.isLrc(lyricsLrc)) "REBUILD LRC TIMING" else "CREATE TIMED LRC FROM LINES") }
+            ) { Text(if (LrcParser.isLrc(lyricsLrc)) tr("REBUILD LRC TIMING") else tr("CREATE TIMED LRC FROM LINES")) }
             Text("START DELAY: ${lrcStartDelay.toInt()}s", style = MaterialTheme.typography.labelSmall)
             Slider(value = lrcStartDelay, onValueChange = { lrcStartDelay = it }, valueRange = 0f..30f, steps = 29)
             if (LrcParser.isLrc(lyricsLrc)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { lyricsLrc = LrcParser.shift(lyricsLrc, -500L) }, modifier = Modifier.weight(1f)) { Text("-0.5 SEC") }
-                    TextButton(onClick = { lyricsLrc = LrcParser.shift(lyricsLrc, 500L) }, modifier = Modifier.weight(1f)) { Text("+0.5 SEC") }
+                    TextButton(onClick = { lyricsLrc = LrcParser.shift(lyricsLrc, -500L) }, modifier = Modifier.weight(1f)) { Text(tr("-0.5 SEC")) }
+                    TextButton(onClick = { lyricsLrc = LrcParser.shift(lyricsLrc, 500L) }, modifier = Modifier.weight(1f)) { Text(tr("+0.5 SEC")) }
                 }
             }
             Text(
-                "You can fine-tune each [mm:ss.xx] timestamp manually. LRC syncs by line; word-level sync requires word timestamps.",
+                tr("You can fine-tune each [mm:ss.xx] timestamp manually. LRC syncs by line; word-level sync requires word timestamps."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -321,9 +323,9 @@ fun TrackEditorSheet(
                 onClick = { showLyricsSearch = true },
                 enabled = !lyricsLoading && title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("FIND LRC / PLAIN ONLINE") }
+            ) { Text(tr("FIND LRC / PLAIN ONLINE")) }
             Text(
-                if (dev.noloquideus.nothingplayer.lyrics.LrcParser.isLrc(lyricsLrc)) "SYNCED LRC DETECTED" else "Plain lyrics — paste or find an LRC to sync",
+                if (dev.noloquideus.nothingplayer.lyrics.LrcParser.isLrc(lyricsLrc)) tr("SYNCED LRC DETECTED") else tr("Plain lyrics — paste or find an LRC to sync"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -345,19 +347,19 @@ fun TrackEditorSheet(
             },
             enabled = title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text(if (editingLyrics) "DONE" else "SAVE CHANGES") }
+        ) { Text(if (editingLyrics) tr("DONE") else tr("SAVE CHANGES")) }
     }
     pendingDeleteVariant?.let { variantId ->
         AlertDialog(
             onDismissRequest = { pendingDeleteVariant = null },
-            title = { Text("DELETE AUDIO FILE?") },
-            text = { Text("This removes the saved MP3 from Nothing Player. Other saved versions remain available.") },
+            title = { Text(tr("DELETE AUDIO FILE?")) },
+            text = { Text(tr("This removes the saved MP3 from Nothing Player. Other saved versions remain available.")) },
             confirmButton = {
                 TextButton(onClick = { pendingDeleteVariant = null; onDeleteAudioVariant(variantId) }) {
-                    Text("DELETE", color = MaterialTheme.colorScheme.error)
+                    Text(tr("DELETE"), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingDeleteVariant = null }) { Text("CANCEL") } },
+            dismissButton = { TextButton(onClick = { pendingDeleteVariant = null }) { Text(tr("CANCEL")) } },
         )
     }
     cropUri?.let { uri ->
@@ -367,9 +369,9 @@ fun TrackEditorSheet(
             onApplied = { bytes -> artwork = bytes; cropUri = null },
         )
     }
-    if (lyricsLoading && !showLyricsSearch) AlertDialog(onDismissRequest = {}, title = { Text("SEARCHING LYRICS") }, text = { CircularProgressIndicator() }, confirmButton = {})
+    if (lyricsLoading && !showLyricsSearch) AlertDialog(onDismissRequest = {}, title = { Text(tr("SEARCHING LYRICS")) }, text = { CircularProgressIndicator() }, confirmButton = {})
     if (!showLyricsSearch) lyricsError?.let { error ->
-        AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text("LYRICS") }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text("OK") } })
+        AlertDialog(onDismissRequest = { lyricsError = null }, title = { Text(tr("LYRICS")) }, text = { Text(error) }, confirmButton = { TextButton(onClick = { lyricsError = null }) { Text(tr("OK")) } })
     }
     if (showLyricsSearch) {
         LyricsSearchSheet(
@@ -392,7 +394,7 @@ fun TrackEditorSheet(
                                 else -> null
                             }
                         }
-                        .onFailure { lyricsError = it.message ?: "Поиск не удался" }
+                        .onFailure { lyricsError = it.message ?: trNow("Search failed") }
                     lyricsLoading = false
                 }
             },

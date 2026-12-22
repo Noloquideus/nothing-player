@@ -61,6 +61,7 @@ import dev.noloquideus.nothingplayer.ui.components.NothingLabel
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
@@ -72,16 +73,16 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
 
     val sourceName = state.accounts.firstOrNull { it.id == state.selectedAccount }?.name ?: "Audius"
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("REMOTE.", "STREAMING LIBRARY", onBack) {
+        ScreenChrome(tr("REMOTE."), tr("STREAMING LIBRARY"), onBack) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     NothingLabel("$sourceName · ONLINE ONLY", Modifier.weight(1f))
                     Box {
-                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.Add, "Connect a service", tint = NothingRed) }
+                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.Add, tr("Connect a service"), tint = NothingRed) }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(text = { Text("OpenSubsonic / Navidrome") }, onClick = { showMenu = false; addService = RemoteService.SUBSONIC })
                             DropdownMenuItem(text = { Text("Jellyfin") }, onClick = { showMenu = false; addService = RemoteService.JELLYFIN })
-                            DropdownMenuItem(text = { Text("Audius API key (optional)") }, onClick = { showMenu = false; audiusKeyDialog = true })
+                            DropdownMenuItem(text = { Text(tr("Audius API key (optional)")) }, onClick = { showMenu = false; audiusKeyDialog = true })
                             DropdownMenuItem(text = { Text("Jamendo") }, onClick = { showMenu = false; addService = RemoteService.JAMENDO })
                             DropdownMenuItem(text = { Text("Plex") }, onClick = { showMenu = false; addService = RemoteService.PLEX })
                             DropdownMenuItem(text = { Text("Nextcloud / WebDAV") }, onClick = { showMenu = false; addService = RemoteService.WEBDAV })
@@ -104,7 +105,7 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                         TextButton(onClick = { viewModel.removeAccount(account.id) }, modifier = Modifier.align(Alignment.End)) {
                             Icon(Icons.Default.Delete, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("DISCONNECT", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("DISCONNECT"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -124,10 +125,10 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                         RemoteTrackRow(track, state.nowPlayingId == "remote:${track.accountId}:${track.id}", viewModel::play)
                     }
                     if (state.tracks.isEmpty() && !state.loading && state.error == null) item {
-                        Text("No tracks found in this source", modifier = Modifier.padding(vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("No tracks found in this source"), modifier = Modifier.padding(vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (state.hasMore) item {
-                        TextButton(onClick = viewModel::loadMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.loading) "LOADING…" else "LOAD MORE") }
+                        TextButton(onClick = viewModel::loadMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.loading) tr("LOADING…") else tr("LOAD MORE")) }
                     }
                 }
                 val current = state.nowPlayingTrack?.takeIf { state.nowPlayingId == "remote:${it.accountId}:${it.id}" }
@@ -137,8 +138,8 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                             Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                             Text(current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = viewModel::togglePlayback) { Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause") }
-                        IconButton(onClick = viewModel::next) { Icon(Icons.Default.SkipNext, "Next") }
+                        IconButton(onClick = viewModel::togglePlayback) { Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Play or pause")) }
+                        IconButton(onClick = viewModel::next) { Icon(Icons.Default.SkipNext, tr("Next")) }
                     }
                 }
             }
@@ -161,10 +162,10 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
     }
     if (audiusKeyDialog) {
         var key by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { audiusKeyDialog = false }, title = { Text("AUDIUS API KEY") },
-            text = { Column { Text("Optional. Public music works without a key; add your own for higher API limits."); OutlinedTextField(key, { key = it }, label = { Text("API key") }, visualTransformation = PasswordVisualTransformation()) } },
-            confirmButton = { TextButton(onClick = { viewModel.setAudiusKey(key); audiusKeyDialog = false }) { Text("SAVE") } },
-            dismissButton = { TextButton(onClick = { audiusKeyDialog = false }) { Text("CANCEL") } })
+        AlertDialog(onDismissRequest = { audiusKeyDialog = false }, title = { Text(tr("AUDIUS API KEY")) },
+            text = { Column { Text(tr("Optional. Public music works without a key; add your own for higher API limits.")); OutlinedTextField(key, { key = it }, label = { Text(tr("API key")) }, visualTransformation = PasswordVisualTransformation()) } },
+            confirmButton = { TextButton(onClick = { viewModel.setAudiusKey(key); audiusKeyDialog = false }) { Text(tr("SAVE")) } },
+            dismissButton = { TextButton(onClick = { audiusKeyDialog = false }) { Text(tr("CANCEL")) } })
     }
 }
 
@@ -202,32 +203,32 @@ private fun ConnectDialog(service: RemoteService, connecting: Boolean, onDismiss
     val soundCloud = service == RemoteService.SOUNDCLOUD
     val needsServer = service == RemoteService.SUBSONIC || service == RemoteService.JELLYFIN || service == RemoteService.PLEX || service == RemoteService.WEBDAV
     val title = when (service) {
-        RemoteService.JAMENDO -> "CONNECT JAMENDO"
-        RemoteService.PLEX -> "CONNECT PLEX"
-        RemoteService.WEBDAV -> "CONNECT NEXTCLOUD / WEBDAV"
-        RemoteService.SOUNDCLOUD -> "CONNECT SOUNDCLOUD"
-        RemoteService.JELLYFIN -> "CONNECT JELLYFIN"
-        else -> "CONNECT OPEN SUBSONIC"
+        RemoteService.JAMENDO -> tr("CONNECT JAMENDO")
+        RemoteService.PLEX -> tr("CONNECT PLEX")
+        RemoteService.WEBDAV -> tr("CONNECT NEXTCLOUD / WEBDAV")
+        RemoteService.SOUNDCLOUD -> tr("CONNECT SOUNDCLOUD")
+        RemoteService.JELLYFIN -> tr("CONNECT JELLYFIN")
+        else -> tr("CONNECT OPEN SUBSONIC")
     }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (publicCatalog) "Use your Jamendo client ID. Public Creative Commons music stays online-only." else "Tracks remain in a separate online library.", style = MaterialTheme.typography.bodySmall)
+                Text(if (publicCatalog) tr("Use your Jamendo client ID. Public Creative Commons music stays online-only.") else tr("Tracks remain in a separate online library."), style = MaterialTheme.typography.bodySmall)
                 if (needsServer) OutlinedTextField(server, { server = it }, label = { Text("${if (service == RemoteService.WEBDAV) "WebDAV " else ""}Server URL") }, placeholder = { Text("https://music.example.com") }, singleLine = true)
                 if (service == RemoteService.SUBSONIC) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { apiKey = !apiKey }) { Text(if (apiKey) "● API KEY" else "○ API KEY") }
-                        Text("Navidrome: use username and password", style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = { apiKey = !apiKey }) { Text(if (apiKey) tr("● API KEY") else tr("○ API KEY")) }
+                        Text(tr("Navidrome: use username and password"), style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 if (service == RemoteService.SOUNDCLOUD) OutlinedTextField(username, { username = it }, label = { Text("Client ID") }, singleLine = true)
                 else if (service == RemoteService.JAMENDO) Unit
                 else if (!apiKey || service == RemoteService.JELLYFIN || service == RemoteService.WEBDAV) OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
-                OutlinedTextField(secret, { secret = it }, label = { Text(when (service) { RemoteService.JAMENDO -> "Client ID"; RemoteService.PLEX -> "X-Plex-Token"; RemoteService.SOUNDCLOUD -> "Client secret"; RemoteService.WEBDAV -> "App password"; else -> if (apiKey) "API key" else "Password" }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                if (server.startsWith("http://")) Text("HTTP is unencrypted. Use only a trusted local server.", color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(secret, { secret = it }, label = { Text(when (service) { RemoteService.JAMENDO -> tr("Client ID"); RemoteService.PLEX -> "X-Plex-Token"; RemoteService.SOUNDCLOUD -> tr("Client secret"); RemoteService.WEBDAV -> tr("App password"); else -> if (apiKey) tr("API key") else tr("Password") }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                if (server.startsWith("http://")) Text(tr("HTTP is unencrypted. Use only a trusted local server."), color = NothingRed, style = MaterialTheme.typography.labelSmall)
             }
         },
-        confirmButton = { Button(onClick = { onConnect(server, username, secret, apiKey) }, enabled = !connecting && (!needsServer || server.isNotBlank()) && secret.isNotBlank() && (!soundCloud || username.isNotBlank())) { Text("CONNECT") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } })
+        confirmButton = { Button(onClick = { onConnect(server, username, secret, apiKey) }, enabled = !connecting && (!needsServer || server.isNotBlank()) && secret.isNotBlank() && (!soundCloud || username.isNotBlank())) { Text(tr("CONNECT")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("CANCEL")) } })
 }

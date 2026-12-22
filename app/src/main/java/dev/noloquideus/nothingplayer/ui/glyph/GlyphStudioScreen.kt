@@ -60,6 +60,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.components.SectionCard
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
@@ -110,12 +112,12 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
                 ?: demoFrame(settings.mode)
         }
-        Text(if (hasLiveFrame) "LIVE PREVIEW" else "PATTERN PREVIEW", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (hasLiveFrame) tr("LIVE PREVIEW") else tr("PATTERN PREVIEW"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         MatrixPreview(if (hasLiveFrame) frame else staticFrame, Modifier.fillMaxWidth(), if (hasLiveFrame) settings.intensity else 1f)
-        Text("CUSTOM PRESETS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("CUSTOM PRESETS"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (presets.isEmpty()) {
             Text(
-                "Create a 13 × 13 pattern and choose how it reacts to music.",
+                tr("Create a 13 × 13 pattern and choose how it reacts to music."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
@@ -141,8 +143,8 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
-        ) { Text("CREATE PRESET") }
-        Text("VISUALIZATION MODE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) { Text(tr("CREATE PRESET")) }
+        Text(tr("VISUALIZATION MODE"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         GlyphMode.entries.chunked(3).forEach { rowModes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowModes.forEach { mode ->
@@ -152,7 +154,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
         }
         SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("INTENSITY", style = MaterialTheme.typography.labelLarge)
+            Text(tr("INTENSITY"), style = MaterialTheme.typography.labelLarge)
             Text("${(settings.intensity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
         }
         Slider(value = settings.intensity, onValueChange = viewModel::setIntensity, valueRange = 0f..1f)
@@ -160,15 +162,15 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
         SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Battery saver", style = MaterialTheme.typography.titleMedium)
-                Text("Reduce Glyph brightness in Android power-save mode", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Battery saver"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Reduce Glyph brightness in Android power-save mode"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = settings.batterySaver, onCheckedChange = viewModel::setBatterySaver)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Night brightness", style = MaterialTheme.typography.titleMedium)
-                Text("Automatically dim Glyph from 23:00 to 07:00", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Night brightness"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Automatically dim Glyph from 23:00 to 07:00"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = settings.nightMode, onCheckedChange = viewModel::setNightMode)
         }
@@ -178,7 +180,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
         )
         if (glyphStatus is GlyphStatus.SystemDisabled) {
-            Text("Turn on Glyph in your phone settings to resume the light effects.", color = NothingRed)
+            Text(tr("Turn on Glyph in your phone settings to resume the light effects."), color = NothingRed)
         }
         }
         if (glyphStatus is GlyphStatus.Error) {
@@ -190,7 +192,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             )
         }
         Text(
-            "System Glyph Toys have higher display priority and may temporarily override this app.",
+            tr("System Glyph Toys have higher display priority and may temporarily override this app."),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 8.dp),
@@ -200,7 +202,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
                 onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
-            ) { Text("ALLOW AUDIO REACTION") }
+            ) { Text(tr("ALLOW AUDIO REACTION")) }
         }
     }
     }
@@ -275,7 +277,7 @@ private fun CustomPresetTile(
             modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             colors = ButtonDefaults.buttonColors(containerColor = NothingSurface),
-        ) { Text("EDIT", fontSize = 10.sp) }
+        ) { Text(tr("EDIT"), fontSize = 10.sp) }
     }
 }
 
@@ -310,21 +312,21 @@ private fun patternBrightness(mode: GlyphMode, x: Int, y: Int, count: Int): Floa
 }
 
 private fun statusLabel(status: GlyphStatus): String = when (status) {
-    GlyphStatus.Disabled -> "STANDBY"
-    GlyphStatus.Connecting -> "CONNECTING"
-    GlyphStatus.Ready -> "READY"
-    GlyphStatus.Active -> "ACTIVE"
-    GlyphStatus.Background -> "FOREGROUND ONLY"
-    GlyphStatus.SystemDisabled -> "SYSTEM GLYPHS OFF"
-    GlyphStatus.UnsupportedDevice -> "PHONE 4A PRO REQUIRED"
-    GlyphStatus.UpdateRequired -> "SYSTEM UPDATE REQUIRED"
-    is GlyphStatus.Error -> "ERROR"
+    GlyphStatus.Disabled -> trNow("STANDBY")
+    GlyphStatus.Connecting -> trNow("CONNECTING")
+    GlyphStatus.Ready -> trNow("READY")
+    GlyphStatus.Active -> trNow("ACTIVE")
+    GlyphStatus.Background -> trNow("FOREGROUND ONLY")
+    GlyphStatus.SystemDisabled -> trNow("SYSTEM GLYPHS OFF")
+    GlyphStatus.UnsupportedDevice -> trNow("PHONE 4A PRO REQUIRED")
+    GlyphStatus.UpdateRequired -> trNow("SYSTEM UPDATE REQUIRED")
+    is GlyphStatus.Error -> trNow("ERROR")
 }
 
 private fun analysisLabel(status: AudioAnalysisStatus, hasPermission: Boolean): String = when {
-    !hasPermission -> "Audio permission is required for music reaction"
-    status is AudioAnalysisStatus.Active -> "Reacting to the current track"
+    !hasPermission -> trNow("Audio permission is required for music reaction")
+    status is AudioAnalysisStatus.Active -> trNow("Reacting to the current track")
     status is AudioAnalysisStatus.Error -> status.message
-    status is AudioAnalysisStatus.PermissionRequired -> "Audio permission is required"
-    else -> "Starts while music is playing and the app is visible"
+    status is AudioAnalysisStatus.PermissionRequired -> trNow("Audio permission is required")
+    else -> trNow("Starts while music is playing and the app is visible")
 }

@@ -40,6 +40,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun RecognitionListeningOverlay(
@@ -54,7 +55,7 @@ fun RecognitionListeningOverlay(
         label = "recognition-progress",
     )
     FullScreenOverlay(
-        title = if (isListening) "LISTENING" else "MATCHING",
+        title = if (isListening) tr("LISTENING") else tr("MATCHING"),
         subtitle = "SHAZAM / NOTHING PLAYER",
         onDismiss = onCancel,
     ) {
@@ -70,7 +71,7 @@ fun RecognitionListeningOverlay(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                if (isListening) "%02d SEC".format(ceil((1f - progress) * 12f).toInt().coerceIn(0, 12)) else "ONLINE",
+                if (isListening) tr("%02d SEC").format(ceil((1f - progress) * 12f).toInt().coerceIn(0, 12)) else tr("ONLINE"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = FontFamily.Monospace,
@@ -90,14 +91,14 @@ fun RecognitionListeningOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                if (isListening) "СЛУШАЮ МУЗЫКУ" else "ИЩУ СОВПАДЕНИЕ",
+                if (isListening) tr("LISTENING TO MUSIC") else tr("LOOKING FOR A MATCH"),
                 color = NothingWhite,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
             Text(
-                if (isListening) "Поднесите телефон ближе к источнику звука" else "Сравниваю отпечаток с выбранными источниками",
+                if (isListening) tr("Hold the phone closer to the sound source") else tr("Comparing the fingerprint with the selected sources"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -113,7 +114,7 @@ fun RecognitionListeningOverlay(
             } else {
                 CircularProgressIndicator(color = NothingRed, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
             }
-            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("ОТМЕНИТЬ") }
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(tr("CANCEL")) }
         }
     }
 }

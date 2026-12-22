@@ -72,6 +72,8 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private val SurfaceBlack = Color(0xFF090909)
 private val Card = Color(0xFF171717)
@@ -92,7 +94,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
     var message by remember { mutableStateOf<String?>(null) }
     var automatic by remember { mutableStateOf(preferences.getBoolean(KEY_AUTOMATIC, false)) }
     var showRestoreInfo by remember { mutableStateOf(false) }
-    var destination by remember { mutableStateOf(preferences.getString(KEY_DESTINATION, "Not selected") ?: "Not selected") }
+    var destination by remember { mutableStateOf(preferences.getString(KEY_DESTINATION, trNow("Not selected")) ?: trNow("Not selected")) }
     var history by remember { mutableStateOf(readHistory(preferences)) }
 
     fun recordHistory(kind: BackupMode, bytes: Long) {
@@ -112,7 +114,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
             }.onSuccess {
                 recordHistory(mode, musicDirectoryBytes(context))
                 message = "${mode.label} completed"
-            }.onFailure { message = it.message ?: "Backup failed" }
+            }.onFailure { message = it.message ?: trNow("Backup failed") }
             busy = false
         }
     }
@@ -126,7 +128,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                 trackRepository.importMp3Folder(uri)
             }
                 .onSuccess { result -> message = "Restored ${result.imported} tracks · skipped ${result.skipped} duplicates" }
-                .onFailure { message = it.message ?: "Restore failed" }
+                .onFailure { message = it.message ?: trNow("Restore failed") }
             busy = false
         }
     }
@@ -134,19 +136,19 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
     if (showRestoreInfo) {
         AlertDialog(
             onDismissRequest = { showRestoreInfo = false },
-            title = { Text("Restore backup") },
+            title = { Text(tr("Restore backup")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a backup folder. Audio files and sidecar metadata will be merged into the current library.")
-                    Text("Replace mode is reserved for a verified archive and is not destructive in this version.", color = Muted, fontSize = 11.sp)
+                    Text(tr("Choose a backup folder. Audio files and sidecar metadata will be merged into the current library."))
+                    Text(tr("Replace mode is reserved for a verified archive and is not destructive in this version."), color = Muted, fontSize = 11.sp)
                 }
             },
-            confirmButton = { Button(onClick = { showRestoreInfo = false; restoreLauncher.launch(null) }) { Text("SELECT FOLDER") } },
-            dismissButton = { TextButton(onClick = { showRestoreInfo = false }) { Text("CANCEL") } },
+            confirmButton = { Button(onClick = { showRestoreInfo = false; restoreLauncher.launch(null) }) { Text(tr("SELECT FOLDER")) } },
+            dismissButton = { TextButton(onClick = { showRestoreInfo = false }) { Text(tr("CANCEL")) } },
         )
     }
     message?.let { text ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("Backup & recovery") }, text = { Text(text) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
+        AlertDialog(onDismissRequest = { message = null }, title = { Text(tr("Backup & recovery")) }, text = { Text(text) }, confirmButton = { TextButton(onClick = { message = null }) { Text(tr("OK")) } })
     }
 
     LazyColumn(
@@ -156,10 +158,10 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text("Backup & recovery", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Icon(Icons.Default.Backup, "Backup", tint = Muted)
+                Text(tr("Backup & recovery"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Icon(Icons.Default.Backup, tr("Backup"), tint = Muted)
             }
         }
         item {
@@ -173,20 +175,20 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                 onRestore = { showRestoreInfo = true },
             )
         }
-        item { Text("BACKUP CONTENTS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        item { Text(tr("BACKUP CONTENTS"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         item { ContentRow("Audio files", formatBytes(audioBytes(tracks)), Icons.Default.LibraryMusic, mode == BackupMode.FULL) }
-        item { ContentRow("Artists & playlists", "${tracks.size} tracks", Icons.Default.LibraryMusic, true) }
-        item { ContentRow("Artwork & lyrics", formatBytes(tracks.sumOf { (it.artwork?.size ?: 0).toLong() }), Icons.Default.Image, true) }
-        item { ContentRow("Audio DNA", formatBytes(profiles.sumOf { (it.waveform.length + it.waveformMedium.length + it.waveformFine.length).toLong() }), Icons.Default.GraphicEq, true) }
-        item { ContentRow("Listening history", "Included", Icons.Default.History, true) }
-        item { ContentRow("Application settings", "Included", Icons.Default.Settings, true) }
+        item { ContentRow(tr("Artists & playlists"), "${tracks.size} tracks", Icons.Default.LibraryMusic, true) }
+        item { ContentRow(tr("Artwork & lyrics"), formatBytes(tracks.sumOf { (it.artwork?.size ?: 0).toLong() }), Icons.Default.Image, true) }
+        item { ContentRow(tr("Audio DNA"), formatBytes(profiles.sumOf { (it.waveform.length + it.waveformMedium.length + it.waveformFine.length).toLong() }), Icons.Default.GraphicEq, true) }
+        item { ContentRow(tr("Listening history"), tr("Included"), Icons.Default.History, true) }
+        item { ContentRow(tr("Application settings"), tr("Included"), Icons.Default.Settings, true) }
         item {
             Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Automatic backup", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("Every week", color = Muted, fontSize = 11.sp)
+                            Text(tr("Automatic backup"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("Every week"), color = Muted, fontSize = 11.sp)
                         }
                         Switch(checked = automatic, onCheckedChange = {
                             automatic = it
@@ -194,19 +196,19 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                         })
                     }
                     Row(Modifier.fillMaxWidth().clickable { backupLauncher.launch(null) }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Folder, "Destination", tint = Muted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Folder, tr("Destination"), tint = Muted, modifier = Modifier.size(18.dp))
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                            Text("Backup destination", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(if (destination == "Not selected") destination else "Selected folder", color = Muted, fontSize = 11.sp)
+                            Text(tr("Backup destination"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(if (destination == "Not selected") "Not selected" else "Selected folder", color = Muted, fontSize = 11.sp)
                         }
                         Text("›", color = Muted, fontSize = 22.sp)
                     }
                 }
             }
         }
-        item { Text("BACKUP HISTORY", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        item { Text(tr("BACKUP HISTORY"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         if (history.isEmpty()) {
-            item { Text("No backups created on this device", color = Muted, fontSize = 12.sp) }
+            item { Text(tr("No backups created on this device"), color = Muted, fontSize = 12.sp) }
         } else {
             items(history.size, contentType = { "backup_history" }) { index ->
                 val parts = history[index].split('|')
@@ -216,15 +218,15 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
         item {
             Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("Restore mode", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Restore mode"), color = Color.White, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = restoreMode == RestoreMode.MERGE, onClick = { restoreMode = RestoreMode.MERGE })
-                        Text("Merge library", color = Color.White, fontSize = 12.sp)
+                        Text(tr("Merge library"), color = Color.White, fontSize = 12.sp)
                         Text("  Add missing data", color = Muted, fontSize = 10.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = restoreMode == RestoreMode.REPLACE, onClick = { restoreMode = RestoreMode.REPLACE })
-                        Text("Replace library", color = Color.White, fontSize = 12.sp)
+                        Text(tr("Replace library"), color = Color.White, fontSize = 12.sp)
                         Text("  Safe preview only", color = Muted, fontSize = 10.sp)
                     }
                 }
@@ -233,7 +235,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
     }
 }
 
-private enum class BackupMode(val label: String) { QUICK("Quick backup"), FULL("Full backup") }
+private enum class BackupMode(val label: String) { QUICK(trNow("Quick backup")), FULL(trNow("Full backup")) }
 private enum class RestoreMode { MERGE, REPLACE }
 
 @Composable
@@ -241,19 +243,19 @@ private fun SummaryCard(trackCount: Int, storage: Long, busy: Boolean, mode: Bac
     Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.CheckCircle, "Protected", tint = Green, modifier = Modifier.size(26.dp))
+                Icon(Icons.Default.CheckCircle, tr("Protected"), tint = Green, modifier = Modifier.size(26.dp))
                 Column(Modifier.padding(start = 10.dp)) {
-                    Text("Library protected", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text(if (busy) "Backup in progress…" else "Last verified backup · ready", color = Muted, fontSize = 11.sp)
+                    Text(tr("Library protected"), color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(if (busy) tr("Backup in progress…") else tr("Last verified backup · ready"), color = Muted, fontSize = 11.sp)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column { Text("Library size", color = Muted, fontSize = 11.sp); Text(formatBytes(storage), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                Column { Text("Tracks backed up", color = Muted, fontSize = 11.sp); Text(trackCount.toString(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                Column { Text(tr("Library size"), color = Muted, fontSize = 11.sp); Text(formatBytes(storage), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                Column { Text(tr("Tracks backed up"), color = Muted, fontSize = 11.sp); Text(trackCount.toString(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onBackup, enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) { Icon(Icons.Default.Backup, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("Back up", fontSize = 11.sp) }
-                Button(onClick = onRestore, enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = CardSoft)) { Icon(Icons.Default.CloudDownload, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text("Restore", fontSize = 11.sp) }
+                Button(onClick = onBackup, enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) { Icon(Icons.Default.Backup, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(tr("Back up"), fontSize = 11.sp) }
+                Button(onClick = onRestore, enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = CardSoft)) { Icon(Icons.Default.CloudDownload, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(tr("Restore"), fontSize = 11.sp) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
                 BackupMode.entries.forEach { item ->
@@ -278,12 +280,12 @@ private fun HistoryRow(parts: List<String>) {
     val time = parts.firstOrNull()?.toLongOrNull() ?: 0L
     Surface(color = Card, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CheckCircle, "Verified", tint = Green, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.CheckCircle, tr("Verified"), tint = Green, modifier = Modifier.size(18.dp))
             Column(Modifier.padding(start = 9.dp).weight(1f)) {
                 Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time)), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text("${parts.getOrNull(1).orEmpty()} · ${parts.getOrNull(2).orEmpty()}", color = Muted, fontSize = 10.sp)
             }
-            Icon(Icons.Default.MoreVert, "More", tint = Muted, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.MoreVert, tr("More"), tint = Muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -305,7 +307,7 @@ private fun musicDirectoryBytes(context: Context): Long = File(context.filesDir,
 private fun formatBytes(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     var value = bytes.toDouble()
-    val units = arrayOf("B", "KB", "MB", "GB")
+    val units = arrayOf("B", trNow("KB"), trNow("MB"), trNow("GB"))
     var unitIndex = 0
     while (value >= 1024.0 && unitIndex < units.lastIndex) {
         value /= 1024.0

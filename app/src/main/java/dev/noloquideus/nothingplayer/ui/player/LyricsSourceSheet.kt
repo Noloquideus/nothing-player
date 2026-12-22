@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,15 +55,15 @@ fun LyricsSourceSheet(
                         Text(source.glyph, modifier = Modifier.padding(6.dp), color = if (selected == source) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(source.title, style = MaterialTheme.typography.titleMedium)
-                        Text(source.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(source.title), style = MaterialTheme.typography.titleMedium)
+                        Text(tr(source.subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (selected == source) Icon(Icons.Default.Check, "Selected", tint = NothingRed)
                     else if (source != LyricsSource.AUTO) Icon(Icons.Default.DragHandle, "Source order", tint = MaterialTheme.colorScheme.outline)
                 }
             }
             TextButton(onClick = { onOrderChanged(order); onDismiss() }, modifier = Modifier.padding(horizontal = 18.dp)) {
-                Text("ПОРЯДОК АВТОМАТИЧЕСКОГО ПОИСКА  ›", color = NothingRed)
+                Text(tr("AUTOMATIC SEARCH ORDER  ›"), color = NothingRed)
             }
         }
     }

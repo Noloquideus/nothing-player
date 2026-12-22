@@ -40,6 +40,8 @@ import dev.noloquideus.nothingplayer.download.DownloadUiState
 import dev.noloquideus.nothingplayer.download.PublicAudioPageProvider
 import dev.noloquideus.nothingplayer.download.YoutubeUrl
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,7 +55,7 @@ fun DownloadTrackSheet(
     onRetry: () -> Unit,
 ) {
     var selectedLyricsEnabled by remember { mutableStateOf(lyricsEnabled) }
-    FullScreenOverlay("IMPORT FROM LINK", "Step 1 of 2 · Audio source", onDismiss) {
+    FullScreenOverlay(tr("IMPORT FROM LINK"), tr("Step 1 of 2 · Audio source"), onDismiss) {
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -81,10 +83,10 @@ private fun DownloadForm(onStart: (String) -> Unit, lyricsEnabled: Boolean, onLy
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text("YouTube or supported music link") },
+        label = { Text(tr("YouTube or supported music link")) },
         placeholder = { Text("https://www.youtube.com/watch?v=…") },
         supportingText = {
-            if (url.isNotBlank() && !isValid) Text("Use YouTube, MP3Party, Muzofond or Hitmo track link")
+            if (url.isNotBlank() && !isValid) Text(tr("Use YouTube, MP3Party, Muzofond or Hitmo track link"))
         },
         isError = url.isNotBlank() && !isValid,
         singleLine = true,
@@ -93,21 +95,21 @@ private fun DownloadForm(onStart: (String) -> Unit, lyricsEnabled: Boolean, onLy
         modifier = Modifier.fillMaxWidth(),
     )
     Text(
-        "yt-dlp and FFmpeg run inside Nothing Player. Download only audio you have permission to use.",
+        tr("yt-dlp and FFmpeg run inside Nothing Player. Download only audio you have permission to use."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f)) {
-            Text("Download synced lyrics (.lrc)")
-            Text("Search is independent; MP3 is kept if no lyrics are found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Download synced lyrics (.lrc)"))
+            Text(tr("Search is independent; MP3 is kept if no lyrics are found."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = lyricsEnabled, onCheckedChange = onLyricsEnabledChange)
     }
     Button(onClick = { onStart(url) }, enabled = isValid, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Default.Download, null)
         Spacer(Modifier.padding(4.dp))
-        Text("DOWNLOAD MP3")
+        Text(tr("DOWNLOAD MP3"))
     }
 }
 
@@ -124,7 +126,7 @@ private fun ActiveDownload(state: DownloadUiState, onCancel: () -> Unit) {
     } else {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     }
-    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("CANCEL") }
+    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(tr("CANCEL")) }
 }
 
 @Composable
@@ -142,15 +144,15 @@ private fun ResultDownload(state: DownloadUiState, success: Boolean, onRetry: ((
     if (state.message.isNotBlank()) Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (!success && state.replacementTrackUri != null) Text("Open the song editor to choose this source again.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (onRetry != null && state.normalizedUrl.isNotBlank()) {
-        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("TRY AGAIN") }
+        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(tr("TRY AGAIN")) }
     }
 }
 
 private val DownloadStage.displayName: String
     get() = when (this) {
-        DownloadStage.PREPARING -> "Preparing public video"
-        DownloadStage.DOWNLOADING -> "Downloading best available audio"
-        DownloadStage.CONVERTING -> "Converting to MP3"
-        DownloadStage.IMPORTING -> "Adding to your library"
+        DownloadStage.PREPARING -> trNow("Preparing public video")
+        DownloadStage.DOWNLOADING -> trNow("Downloading best available audio")
+        DownloadStage.CONVERTING -> trNow("Converting to MP3")
+        DownloadStage.IMPORTING -> trNow("Adding to your library")
         else -> name.lowercase().replaceFirstChar(Char::uppercase)
     }

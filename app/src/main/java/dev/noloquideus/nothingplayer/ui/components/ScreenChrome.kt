@@ -36,12 +36,12 @@ fun ScreenChrome(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, dev.noloquideus.nothingplayer.settings.tr("Back"), tint = NothingRed)
                 }
             }
             Spacer(Modifier.weight(1f))
             androidx.compose.material3.Text(
-                title,
+                dev.noloquideus.nothingplayer.settings.tr(title),
                 color = MaterialTheme.colorScheme.onBackground,
                 style = MaterialTheme.typography.titleLarge,
             )

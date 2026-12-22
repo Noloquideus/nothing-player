@@ -22,6 +22,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 enum class RecognitionStage { IDLE, LISTENING, MATCHING }
 
@@ -86,19 +88,19 @@ class RecognitionViewModel(
                     } else repository.fromFile(file)
                     if (_state.value.sessionId != id) return@withTimeout
                     when (if (file == null) requireNotNull(sample).quality else SignalQuality.GOOD) {
-                        SignalQuality.NO_SIGNAL -> error("No usable audio signal. Move closer or select an audio file.")
-                        SignalQuality.TOO_SHORT -> error("At least 3 seconds of audio are required.")
-                        SignalQuality.LOW_LEVEL -> error("Audio is too quiet. Move closer or select an audio file.")
+                        SignalQuality.NO_SIGNAL -> error(trNow("No usable audio signal. Move closer or select an audio file."))
+                        SignalQuality.TOO_SHORT -> error(trNow("At least 3 seconds of audio are required."))
+                        SignalQuality.LOW_LEVEL -> error(trNow("Audio is too quiet. Move closer or select an audio file."))
                         else -> Unit
                     }
-                    _state.update { it.copy(stage = RecognitionStage.MATCHING, status = "Checking selected providers…") }
+                    _state.update { it.copy(stage = RecognitionStage.MATCHING, status = trNow("Checking selected providers…")) }
                     glyphCoordinator.setRecognitionState(RecognitionGlyphState.Preparing)
                     val found = repository.recognize(requireNotNull(sample), selected) { processing ->
                         if (_state.value.sessionId == id) {
                             val (message, glyph) = when (processing) {
-                                RecognitionProcessingStage.FINGERPRINTING -> "Analyzing audio fingerprint…" to RecognitionGlyphState.Fingerprinting
-                                RecognitionProcessingStage.MATCHING -> "Searching selected provider…" to RecognitionGlyphState.Matching
-                                RecognitionProcessingStage.AGGREGATING -> "Comparing matches…" to RecognitionGlyphState.Aggregating
+                                RecognitionProcessingStage.FINGERPRINTING -> trNow("Analyzing audio fingerprint…") to RecognitionGlyphState.Fingerprinting
+                                RecognitionProcessingStage.MATCHING -> trNow("Searching selected provider…") to RecognitionGlyphState.Matching
+                                RecognitionProcessingStage.AGGREGATING -> trNow("Comparing matches…") to RecognitionGlyphState.Aggregating
                             }
                             _state.update { it.copy(status = message) }
                             glyphCoordinator.setRecognitionState(glyph)
@@ -113,7 +115,7 @@ class RecognitionViewModel(
                             status = when {
                                 matches.isNotEmpty() -> "${matches.size} match(es) found"
                                 found.second.size == selected.size -> "Selected sources are unavailable"
-                                else -> "No match found by available sources"
+                                else -> trNow("No match found by available sources")
                             },
                         ) }
                         val distinctSongs = matches.map { "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}" }.distinct()
@@ -128,7 +130,7 @@ class RecognitionViewModel(
                 }
             } catch (_: TimeoutCancellationException) {
                 if (_state.value.sessionId == id) {
-                    showMessage("Recognition timed out")
+                    showMessage(trNow("Recognition timed out"))
                     glyphCoordinator.setRecognitionState(RecognitionGlyphState.Failed)
                     delay(800L)
                 }
@@ -136,7 +138,7 @@ class RecognitionViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 if (_state.value.sessionId == id) {
-                    showMessage(error.message ?: "Recognition failed")
+                    showMessage(error.message ?: trNow("Recognition failed"))
                     glyphCoordinator.setRecognitionState(RecognitionGlyphState.Failed)
                     delay(800L)
                 }

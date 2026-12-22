@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.data.MetadataResult
+import dev.noloquideus.nothingplayer.settings.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,19 +47,19 @@ fun MetadataSearchSheet(
         ) {
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
-                    Text("FIND SONG.", style = MaterialTheme.typography.headlineMedium)
-                    Text("Save cover and lyrics now; attach MP3 later.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("FIND SONG."), style = MaterialTheme.typography.headlineMedium)
+                    Text(tr("Save cover and lyrics now; attach MP3 later."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Close")) }
             }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Song or artist") },
+                label = { Text(tr("Song or artist")) },
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !searching) {
-                        Icon(Icons.Default.Search, "Search")
+                        Icon(Icons.Default.Search, tr("Search"))
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -71,12 +72,12 @@ fun MetadataSearchSheet(
                             Text(result.title, style = MaterialTheme.typography.titleMedium)
                             Text(result.artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                if (result.lyrics.isBlank()) "Lyrics unavailable" else "Lyrics found",
+                                if (result.lyrics.isBlank()) tr("Lyrics unavailable") else tr("Lyrics found"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Button(onClick = { onSave(result) }) { Text("SAVE") }
+                        Button(onClick = { onSave(result) }) { Text(tr("SAVE")) }
                     }
                 }
             }

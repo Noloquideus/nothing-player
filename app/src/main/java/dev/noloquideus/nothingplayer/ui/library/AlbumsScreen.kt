@@ -95,6 +95,8 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
@@ -122,12 +124,12 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
     var playlistQuery by remember { mutableStateOf("") }
     var playlistGrid by remember { mutableStateOf(true) }
     var playlistSortMenu by remember { mutableStateOf(false) }
-    var playlistSort by remember { mutableStateOf("Recently added") }
+    var playlistSort by remember { mutableStateOf(trNow("Recently added")) }
     val visibleAlbums = remember(albums, memberships, library, playlistQuery, playlistSort) {
         val filtered = albums.filter { playlistQuery.isBlank() || it.title.contains(playlistQuery, ignoreCase = true) }
         when (playlistSort) {
             "Most tracks" -> filtered.sortedByDescending { album -> memberships.count { it.albumId == album.id } }
-            "Name A–Z" -> filtered.sortedBy { it.title.lowercase() }
+            trNow("Name A–Z") -> filtered.sortedBy { it.title.lowercase() }
             else -> filtered.sortedByDescending { it.createdAt }
         }
     }
@@ -139,7 +141,7 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (selectedId == null) onBack() else viewModel.selectAlbum(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             if (selected != null) {
-                ArtworkImage(selected.artwork ?: albumTracks.firstOrNull()?.second?.artwork, "Edit playlist cover",
+                ArtworkImage(selected.artwork ?: albumTracks.firstOrNull()?.second?.artwork, tr("Edit playlist cover"),
                     Modifier.clickable { renameOpen = true }, 48.dp)
                 Spacer(Modifier.width(10.dp))
             }
@@ -147,25 +149,25 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
             Text(if (selected == null) "PLAYLISTS" else selected.title,
                 style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (selected == null) {
-                IconButton(onClick = { createOpen = true }) { Icon(Icons.Default.Add, "Create playlist", tint = NothingRed) }
+                IconButton(onClick = { createOpen = true }) { Icon(Icons.Default.Add, tr("Create playlist"), tint = NothingRed) }
             } else {
-                IconButton(onClick = { renameOpen = true }) { Icon(Icons.Default.Edit, "Rename playlist") }
-                IconButton(onClick = { queueMenuOpen = true }) { Icon(Icons.Default.MoreVert, "Queue") }
-                IconButton(onClick = { deleteOpen = true }) { Icon(Icons.Default.Delete, "Delete playlist") }
+                IconButton(onClick = { renameOpen = true }) { Icon(Icons.Default.Edit, tr("Rename playlist")) }
+                IconButton(onClick = { queueMenuOpen = true }) { Icon(Icons.Default.MoreVert, tr("Queue")) }
+                IconButton(onClick = { deleteOpen = true }) { Icon(Icons.Default.Delete, tr("Delete playlist")) }
             }
         }
         Spacer(Modifier.height(12.dp))
         if (selected == null) {
             if (albums.isEmpty()) {
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Your playlists start with songs in Library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { createOpen = true }) { Text("CREATE PLAYLIST") }
+                    Text(tr("Your playlists start with songs in Library."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { createOpen = true }) { Text(tr("CREATE PLAYLIST")) }
                 }
             } else {
                 OutlinedTextField(
                     value = playlistQuery,
                     onValueChange = { playlistQuery = it },
-                    placeholder = { Text("Search playlists") },
+                    placeholder = { Text(tr("Search playlists")) },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -179,14 +181,14 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                             }
                         }
                         androidx.compose.material3.DropdownMenu(expanded = playlistSortMenu, onDismissRequest = { playlistSortMenu = false }) {
-                            listOf("Recently added", "Name A–Z", "Most tracks").forEach { option ->
+                            listOf(tr("Recently added"), tr("Name A–Z"), tr("Most tracks")).forEach { option ->
                                 androidx.compose.material3.DropdownMenuItem(text = { Text(option) }, onClick = { playlistSort = option; playlistSortMenu = false })
                             }
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { playlistGrid = true }) { Icon(Icons.Default.GridView, "Grid", tint = if (playlistGrid) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant) }
-                    IconButton(onClick = { playlistGrid = false }) { Icon(Icons.Default.ViewList, "List", tint = if (!playlistGrid) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { playlistGrid = true }) { Icon(Icons.Default.GridView, tr("Grid"), tint = if (playlistGrid) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { playlistGrid = false }) { Icon(Icons.Default.ViewList, tr("List"), tint = if (!playlistGrid) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 if (playlistGrid) {
                     LazyVerticalGrid(
@@ -202,7 +204,7 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NothingSurfaceHigh)
                                     .clickable { viewModel.selectAlbum(album.id) },
                             ) {
-                                ArtworkImage(cover, "Playlist cover", Modifier.fillMaxWidth().aspectRatio(1f))
+                                ArtworkImage(cover, tr("Playlist cover"), Modifier.fillMaxWidth().aspectRatio(1f))
                                 Column(Modifier.padding(10.dp)) {
                                     Text(album.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                                     Text("${members.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -218,10 +220,10 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Box(Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).background(NothingSurfaceHigh), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Add, "New playlist", tint = NothingRed)
+                                        Icon(Icons.Default.Add, tr("New playlist"), tint = NothingRed)
                                     }
                                     Spacer(Modifier.height(8.dp))
-                                    Text("New playlist", style = MaterialTheme.typography.labelLarge)
+                                    Text(tr("New playlist"), style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
@@ -232,7 +234,7 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                             val members = memberships.filter { it.albumId == album.id }
                             val cover = album.artwork ?: members.firstNotNullOfOrNull { libraryByUri[it.trackUri]?.artwork }
                             Row(Modifier.fillMaxWidth().background(NothingSurfaceHigh, RoundedCornerShape(14.dp)).clickable { viewModel.selectAlbum(album.id) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ArtworkImage(cover, "Playlist cover", Modifier.size(64.dp), 64.dp)
+                                ArtworkImage(cover, tr("Playlist cover"), Modifier.size(64.dp), 64.dp)
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                     Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${members.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -245,11 +247,11 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
             }
         } else {
             Button(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) {
-                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("ADD SONGS FROM LIBRARY")
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("ADD SONGS FROM LIBRARY"))
             }
             Spacer(Modifier.height(10.dp))
             if (albumTracks.isEmpty()) {
-                Text("No songs yet. Add them from your local library.", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("No songs yet. Add them from your local library."), modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(albumTracks, key = { it.first.trackUri }) { (member, track) ->
                     val playingHere = playback.currentMediaId == track.uri && activeAlbumId == selected.id
@@ -257,13 +259,13 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
                         .clickable(enabled = track.isAvailable) {
                             if (playingHere) onOpenPlayer() else viewModel.play(selected.id, track.uri)
                         }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkImage(track.artwork, "Artwork", Modifier.size(46.dp), 46.dp)
+                        ArtworkImage(track.artwork, tr("Artwork"), Modifier.size(46.dp), 46.dp)
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(track.title, style = MaterialTheme.typography.bodyLarge, color = if (playingHere) NothingRed else MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (track.isAvailable) track.artist else "File unavailable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (track.isAvailable) track.artist else tr("File unavailable"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { viewModel.requestEdit(track.uri) }) { Icon(Icons.Default.Tune, "Playlist track effects", tint = NothingRed) }
-                        IconButton(onClick = { viewModel.removeTrack(selected.id, track.uri) }) { Icon(Icons.Default.Delete, "Remove from playlist") }
+                        IconButton(onClick = { viewModel.requestEdit(track.uri) }) { Icon(Icons.Default.Tune, tr("Playlist track effects"), tint = NothingRed) }
+                        IconButton(onClick = { viewModel.removeTrack(selected.id, track.uri) }) { Icon(Icons.Default.Delete, tr("Remove from playlist")) }
                     }
                 }
             }
@@ -278,27 +280,27 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
         viewModel.updateAlbum(selected.id, name, artwork); renameOpen = false
     }
     if (deleteOpen && selected != null) AlertDialog(onDismissRequest = { deleteOpen = false }, title = { Text("Delete ${selected.title}?") },
-        text = { Text("Songs remain in Library. Only this playlist and its settings are removed.") },
-        confirmButton = { TextButton(onClick = { viewModel.deleteAlbum(selected.id); deleteOpen = false }) { Text("DELETE", color = NothingRed) } },
-        dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text("CANCEL") } })
+        text = { Text(tr("Songs remain in Library. Only this playlist and its settings are removed.")) },
+        confirmButton = { TextButton(onClick = { viewModel.deleteAlbum(selected.id); deleteOpen = false }) { Text(tr("DELETE"), color = NothingRed) } },
+        dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text(tr("CANCEL")) } })
     if (addOpen && selected != null) {
         var query by remember(selected.id) { mutableStateOf("") }
         val existing = memberships.filter { it.albumId == selected.id }.map { it.trackUri }.toSet()
-        FullScreenOverlay("ADD SONGS", selected.title, { addOpen = false }) {
-            OutlinedTextField(query, { query = it }, label = { Text("Search Library") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        FullScreenOverlay(tr("ADD SONGS"), selected.title, { addOpen = false }) {
+            OutlinedTextField(query, { query = it }, label = { Text(tr("Search Library")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(library.filter { it.uri !in existing && (query.isBlank() || it.title.contains(query, true) || it.artist.contains(query, true)) }, key = Track::uri) { track ->
                     Row(Modifier.fillMaxWidth().clickable { viewModel.addTrack(selected.id, track) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkImage(track.artwork, "Artwork", Modifier.size(44.dp), 44.dp)
+                        ArtworkImage(track.artwork, tr("Artwork"), Modifier.size(44.dp), 44.dp)
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
-                        Icon(Icons.Default.Add, "Add", tint = NothingRed)
+                        Icon(Icons.Default.Add, tr("Add"), tint = NothingRed)
                     }
                 }
             }
-            Button(onClick = { addOpen = false }, modifier = Modifier.fillMaxWidth()) { Text("DONE") }
+            Button(onClick = { addOpen = false }, modifier = Modifier.fillMaxWidth()) { Text(tr("DONE")) }
         }
     }
     if (queueMenuOpen && selected != null) {
@@ -330,11 +332,11 @@ private fun PlaylistQueueSheet(title: String, onDismiss: () -> Unit, onOriginal:
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("QUEUE · $title", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            PlaylistQueueAction(Icons.Default.Reorder, "Original", "Original playlist order", onOriginal)
-            PlaylistQueueAction(Icons.Default.Shuffle, "Random", "Случайный порядок треков плейлиста", onRandom)
-            PlaylistQueueAction(Icons.Default.Explore, "Discovery", "Сначала треки с наименьшим playCount", onDiscovery)
-            PlaylistQueueAction(Icons.Default.Tune, "DNA queue", "Очередь по акустическому сходству треков", onDna)
-            PlaylistQueueAction(Icons.Default.MusicNote, "Harmony", "Популярные треки в совместимых тональностях", onHarmony)
+            PlaylistQueueAction(Icons.Default.Reorder, tr("Original"), tr("Original playlist order"), onOriginal)
+            PlaylistQueueAction(Icons.Default.Shuffle, tr("Random"), tr("Shuffle playlist tracks"), onRandom)
+            PlaylistQueueAction(Icons.Default.Explore, tr("Discovery"), tr("Least played tracks first"), onDiscovery)
+            PlaylistQueueAction(Icons.Default.Tune, tr("DNA queue"), tr("Queue by acoustic similarity"), onDna)
+            PlaylistQueueAction(Icons.Default.MusicNote, tr("Harmony"), tr("Popular tracks in compatible keys"), onHarmony)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .7f))
             Spacer(Modifier.height(8.dp))
         }
@@ -345,11 +347,11 @@ private fun PlaylistQueueSheet(title: String, onDismiss: () -> Unit, onOriginal:
 private fun PlaylistQueueAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(NothingSurface), contentAlignment = Alignment.Center) {
-            Icon(icon, title, tint = NothingWhite, modifier = Modifier.size(25.dp))
+            Icon(icon, tr(title), tint = NothingWhite, modifier = Modifier.size(25.dp))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(title), style = MaterialTheme.typography.titleMedium)
+            Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -366,16 +368,16 @@ private fun AlbumEditorDialog(album: AlbumEntity?, fallbackArtwork: ByteArray?, 
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (album == null) "CREATE PLAYLIST" else "EDIT PLAYLIST") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ArtworkImage(artwork ?: fallbackArtwork, "Playlist cover", Modifier.clickable { chooseArtwork() }, 88.dp)
+                ArtworkImage(artwork ?: fallbackArtwork, tr("Playlist cover"), Modifier.clickable { chooseArtwork() }, 88.dp)
                 Column {
                     TextButton(onClick = chooseArtwork) { Text(if (artwork == null) "CHOOSE COVER" else "CHANGE COVER") }
                     if (artwork != null) TextButton(onClick = { artwork = null }) { Text("REMOVE COVER", color = NothingRed) }
                 }
             }
-            OutlinedTextField(name, { name = it }, label = { Text("Playlist name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, label = { Text(tr("Playlist name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(onClick = { onSave(name.trim(), artwork) }, enabled = name.isNotBlank()) { Text("SAVE", color = NothingRed) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } })
+    }, confirmButton = { TextButton(onClick = { onSave(name.trim(), artwork) }, enabled = name.isNotBlank()) { Text(tr("SAVE"), color = NothingRed) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("CANCEL")) } })
     cropUri?.let { uri ->
         ArtworkCropDialog(uri, onDismiss = { cropUri = null }, onApplied = { bytes -> artwork = bytes; cropUri = null })
     }
@@ -385,12 +387,12 @@ private fun AlbumEditorDialog(album: AlbumEntity?, fallbackArtwork: ByteArray?, 
 private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, globalEq: EqualizerSettings, presets: List<CustomGlyphPreset>, onDismiss: () -> Unit, onSave: (TrackPersonalSettings) -> Unit) {
     var settings by remember(member.albumId, member.trackUri) { mutableStateOf(member.applyTo(track).personalSettings()) }
     val eq = settings.equalizer
-    FullScreenOverlay("PLAYLIST EFFECTS", track.title, onDismiss) {
+    FullScreenOverlay(tr("PLAYLIST EFFECTS"), track.title, onDismiss) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("These settings apply only when this song plays from this playlist.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(tr("These settings apply only when this song plays from this playlist."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Text("GLYPH", style = MaterialTheme.typography.titleMedium)
             FilterChip(selected = settings.glyphMode == null && settings.glyphCustomPresetId == null && settings.glyphIntensity == null,
-                onClick = { settings = settings.copy(glyphMode = null, glyphCustomPresetId = null, glyphIntensity = null) }, label = { Text("GLOBAL") })
+                onClick = { settings = settings.copy(glyphMode = null, glyphCustomPresetId = null, glyphIntensity = null) }, label = { Text(tr("GLOBAL")) })
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlyphMode.entries.forEach { mode -> FilterChip(selected = settings.glyphMode == mode.name, onClick = {
                     settings = settings.copy(glyphMode = mode.name, glyphCustomPresetId = null, glyphIntensity = settings.glyphIntensity ?: 0.75f)
@@ -407,14 +409,14 @@ private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, glob
                 Text("Intensity ${((settings.glyphIntensity ?: 0.75f) * 100).toInt()}%")
                 Slider(settings.glyphIntensity ?: 0.75f, { settings = settings.copy(glyphIntensity = it) })
             }
-            Text("EQUALIZER", style = MaterialTheme.typography.titleMedium)
+            Text(tr("EQUALIZER"), style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(eq == null, { settings = settings.copy(equalizer = null) }, label = { Text("GLOBAL") })
                 FilterChip(eq != null, { settings = settings.copy(equalizer = eq ?: globalEq) }, label = { Text("CUSTOM") })
             }
             if (eq != null) {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("Enabled"); Switch(eq.enabled, { settings = settings.copy(equalizer = eq.copy(enabled = it)) }) }
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("Parametric"); Switch(eq.parametric, { settings = settings.copy(equalizer = eq.copy(parametric = it)) }) }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(tr("Enabled")); Switch(eq.enabled, { settings = settings.copy(equalizer = eq.copy(enabled = it)) }) }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(tr("Parametric")); Switch(eq.parametric, { settings = settings.copy(equalizer = eq.copy(parametric = it)) }) }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     EqualizerPreset.entries.forEach { preset -> FilterChip(eq.preset == preset, {
                         settings = settings.copy(equalizer = eq.copy(preset = preset, gains = if (preset == EqualizerPreset.CUSTOM) eq.gains else preset.defaultGains()))
@@ -425,9 +427,9 @@ private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, glob
                     Slider(gain, { value -> settings = settings.copy(equalizer = eq.copy(preset = EqualizerPreset.CUSTOM, gains = eq.gains.toMutableList().also { it[index] = value })) }, valueRange = -1f..1f)
                 }
             }
-            Text("CROSSFADE AFTER THIS SONG", style = MaterialTheme.typography.titleMedium)
+            Text(tr("CROSSFADE AFTER THIS SONG"), style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(null to "GLOBAL", true to "ON", false to "OFF").forEach { (value, label) ->
+                listOf(null to tr("GLOBAL"), true to tr("ON"), false to tr("OFF")).forEach { (value, label) ->
                     FilterChip(settings.crossfadeEnabled == value, { settings = settings.copy(crossfadeEnabled = value, crossfadeDurationMs = if (value == null) null else settings.crossfadeDurationMs ?: 4_000L) }, label = { Text(label) })
                 }
             }
@@ -436,6 +438,6 @@ private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, glob
                 Slider((settings.crossfadeDurationMs ?: 4_000L) / 1_000f, { settings = settings.copy(crossfadeDurationMs = it.toInt() * 1_000L) }, valueRange = 1f..12f, steps = 10)
             }
         }
-        Button(onClick = { onSave(settings) }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) { Text("SAVE FOR THIS PLAYLIST") }
+        Button(onClick = { onSave(settings) }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) { Text(tr("SAVE FOR THIS PLAYLIST")) }
     }
 }

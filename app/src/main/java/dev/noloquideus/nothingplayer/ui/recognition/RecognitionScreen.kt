@@ -84,6 +84,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
 fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatch: (String, String) -> Unit) {
@@ -106,13 +108,13 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
     }
     BackHandler { vm.cancel(); onBack() }
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.start(null) else vm.showMessage("Microphone permission is required")
+        if (granted) vm.start(null) else vm.showMessage(trNow("Microphone permission is required"))
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.start(uri)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("RECOGNIZE", "Recognize nearby music or an audio file", { vm.cancel(); onBack() }) {
+        ScreenChrome(tr("RECOGNIZE"), tr("Recognize nearby music or an audio file"), { vm.cancel(); onBack() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth().height(410.dp), contentAlignment = Alignment.Center) {
                     IdentifyButton(
@@ -136,10 +138,10 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
-                            Text("SHAZAM SETTINGS")
+                            Text(tr("SHAZAM SETTINGS"))
                         }
                         OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f)) {
-                            Text("FROM FILE")
+                            Text(tr("FROM FILE"))
                         }
                     }
                 }
@@ -156,13 +158,13 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                                 Text(match.artist, style = MaterialTheme.typography.bodyMedium)
                                 Text(listOfNotNull(match.source.label, match.album, match.score?.let { score ->
                                     when (match.source) {
-                                        RecognitionSource.ACRCLOUD -> "Provider score %.0f/100".format(score)
-                                        RecognitionSource.ACOUSTID -> "Provider score %.2f/1".format(score)
+                                        RecognitionSource.ACRCLOUD -> tr("Provider score %.0f/100").format(score)
+                                        RecognitionSource.ACOUSTID -> tr("Provider score %.2f/1").format(score)
                                         else -> null
                                     }
                                 }).joinToString(" · "),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { onSaveMatch(match.title, match.artist) }) { Text("ADD TO LIBRARY", color = NothingRed) }
+                                TextButton(onClick = { onSaveMatch(match.title, match.artist) }) { Text(tr("ADD TO LIBRARY"), color = NothingRed) }
                             }
                         }
                     }
@@ -259,7 +261,7 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(230.dp).offset(y = 50.dp)) {
             Text(
-                "IDENTIFY",
+                tr("IDENTIFY"),
                 modifier = Modifier.fillMaxWidth(),
                 color = NothingWhite,
                 fontSize = 18.sp,
@@ -268,7 +270,7 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "TAP TO START",
+                tr("TAP TO START"),
                 modifier = Modifier.fillMaxWidth(),
                 color = Color(0xFF3B3B3B),
                 fontSize = 12.sp,

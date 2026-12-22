@@ -49,6 +49,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import dev.noloquideus.nothingplayer.settings.tr
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -71,32 +72,32 @@ fun HubScreen(
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text("HUB", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("HUB"), color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HubTile("QUEUE BUILDER", "Create and edit playback queues", Icons.Default.QueueMusic, Modifier.weight(1f), onOpenQueueBuilder)
-                HubTile("LISTENING STATS", "History, sessions and tracks", Icons.Default.GraphicEq, Modifier.weight(1f), onOpenWrapped)
+                HubTile(tr("QUEUE BUILDER"), tr("Create and edit playback queues"), Icons.Default.QueueMusic, Modifier.weight(1f), onOpenQueueBuilder)
+                HubTile(tr("LISTENING STATS"), tr("History, sessions and tracks"), Icons.Default.GraphicEq, Modifier.weight(1f), onOpenWrapped)
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HubTile("BACKUP & RECOVERY", "Protect the local library", Icons.Default.Backup, Modifier.weight(1f), onOpenBackup)
-                HubTile("ONLINE LISTENING", "Remote sources", Icons.Default.Language, Modifier.weight(1f), onOpenRemote)
+                HubTile(tr("BACKUP & RECOVERY"), tr("Protect the local library"), Icons.Default.Backup, Modifier.weight(1f), onOpenBackup)
+                HubTile(tr("ONLINE LISTENING"), tr("Remote sources"), Icons.Default.Language, Modifier.weight(1f), onOpenRemote)
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HubTile("LIBRARY DOCTOR", "Check library health", Icons.Default.Build, Modifier.weight(1f), onOpenDoctor)
-                HubTile("SMART SEARCH", "Search the whole library", Icons.Default.Search, Modifier.weight(1f), onOpenSmartSearch)
+                HubTile(tr("LIBRARY DOCTOR"), tr("Check library health"), Icons.Default.Build, Modifier.weight(1f), onOpenDoctor)
+                HubTile(tr("SMART SEARCH"), tr("Search the whole library"), Icons.Default.Search, Modifier.weight(1f), onOpenSmartSearch)
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HubTile("ACOUSTIC LAB", "Device profiles and correction", Icons.Default.Tune, Modifier.weight(1f), onOpenAcousticLab)
+                HubTile(tr("ACOUSTIC LAB"), tr("Device profiles and correction"), Icons.Default.Tune, Modifier.weight(1f), onOpenAcousticLab)
                 Spacer(Modifier.weight(1f))
             }
         }

@@ -26,8 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.R
+import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private data class BottomNavItem(
     val route: String,
@@ -47,11 +49,11 @@ fun NothingBottomNavigation(
     modifier: Modifier = Modifier,
 ) {
     val items = listOf(
-        BottomNavItem("library", Icons.Default.MusicNote, "Library", onLibrary),
-        BottomNavItem("hub", Icons.Default.Hub, "Hub", onHub),
+        BottomNavItem("library", Icons.Default.MusicNote, tr("Library"), onLibrary),
+        BottomNavItem("hub", Icons.Default.Hub, tr("Hub"), onHub),
         BottomNavItem("identify", null, "Shazam", onShazam),
-        BottomNavItem("studio", Icons.Default.Tune, "Studio", onStudio),
-        BottomNavItem("settings", Icons.Default.Settings, "Settings", onSettings),
+        BottomNavItem("studio", Icons.Default.Tune, tr("Studio"), onStudio),
+        BottomNavItem("settings", Icons.Default.Settings, tr("Settings"), onSettings),
     )
     Row(
         modifier = modifier
@@ -78,8 +80,8 @@ fun NothingBottomNavigation(
                     contentAlignment = Alignment.Center,
                 ) {
                     when (item.route) {
-                        "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), item.description, tint = iconColor, modifier = Modifier.size(28.dp))
-                        else -> Icon(item.icon!!, item.description, tint = iconColor, modifier = Modifier.size(28.dp))
+                        "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), dev.noloquideus.nothingplayer.settings.tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
+                        else -> Icon(item.icon!!, dev.noloquideus.nothingplayer.settings.tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
                     }
                 }
             }

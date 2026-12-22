@@ -93,6 +93,10 @@ import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
+import dev.noloquideus.nothingplayer.settings.AppLanguage
+import dev.noloquideus.nothingplayer.settings.AppLanguageStore
+import dev.noloquideus.nothingplayer.settings.LocalAppLanguage
+import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
@@ -102,6 +106,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import java.util.Locale
 import kotlinx.coroutines.launch
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
@@ -126,7 +131,8 @@ fun SettingsScreen(
     val protectionBusy by libraryViewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
     val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     val storageUsed = remember { deviceStorageUsed() }
-    val languageName = remember { currentLanguageName() }
+    val language = LocalAppLanguage.current
+    val languageName = if (language == AppLanguage.RUSSIAN) "Русский" else "English"
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
@@ -155,7 +161,7 @@ fun SettingsScreen(
                     page == SettingsPage.STORAGE -> "STORAGE"
                     page == SettingsPage.PERFORMANCE -> "PERFORMANCE"
                     page == SettingsPage.PRIVACY -> "PRIVACY"
-                    else -> "SETTINGS"
+                    else -> tr("SETTINGS")
                 },
                 alignStart = page == SettingsPage.ABOUT,
                 showDots = page == SettingsPage.ABOUT && aboutSection == AboutSection.MAIN,
@@ -194,19 +200,19 @@ fun SettingsScreen(
     if (protectionOpen) {
         AlertDialog(
             onDismissRequest = { protectionOpen = false },
-            title = { Text("LIBRARY PROTECTION") },
+            title = { Text(tr("LIBRARY PROTECTION")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Downloaded MP3 and lyrics are stored in Download/Nothing Player. Imported audio stays in its original folder. Export creates a separate copy.")
+                    Text(tr("Downloaded MP3 and lyrics are stored in Download/Nothing Player. Imported audio stays in its original folder. Export creates a separate copy."))
                     libraryViewModel.musicBackupWarning()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
                 Button(onClick = { protectionOpen = false; exportFolder.launch(null) }, enabled = !protectionBusy) {
-                    Text("EXPORT LIBRARY")
+                    Text(tr("EXPORT LIBRARY"))
                 }
             },
-            dismissButton = { Button(onClick = { protectionOpen = false }) { Text("CLOSE") } },
+            dismissButton = { Button(onClick = { protectionOpen = false }) { Text(tr("CLOSE")) } },
         )
     }
 }
@@ -216,17 +222,17 @@ fun SettingsScreen(
 private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolean = false, showDots: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = if (alignStart) NothingWhite else NothingRed)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = if (alignStart) NothingWhite else NothingRed)
         }
         if (alignStart) {
-            Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = if (showDots) 34.sp else 22.sp, letterSpacing = 0.4.sp)
+            Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = if (showDots) 34.sp else 22.sp, letterSpacing = 0.4.sp)
             if (showDots) {
                 Spacer(Modifier.width(12.dp))
                 Canvas(Modifier.weight(1f).height(8.dp)) { drawDotRow() }
             }
         } else {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+                Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
             }
             Spacer(Modifier.size(48.dp))
         }
@@ -252,8 +258,8 @@ private fun ColumnScope.SettingsHub(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         SettingsPair(
-            "APPEARANCE" to { onOpen(SettingsPage.APPEARANCE) },
-            "LANGUAGE" to { onOpen(SettingsPage.LANGUAGE) },
+            tr("APPEARANCE") to { onOpen(SettingsPage.APPEARANCE) },
+            tr("LANGUAGE") to { onOpen(SettingsPage.LANGUAGE) },
             SettingsGlyph.APPEARANCE,
             SettingsGlyph.LANGUAGE,
             barStyle.panelName(),
@@ -263,8 +269,8 @@ private fun ColumnScope.SettingsHub(
             tile,
         )
         SettingsPair(
-            "INTEGRATIONS" to onOpenIntegrations,
-            "PLAYBACK" to { onOpen(SettingsPage.PLAYBACK) },
+            tr("INTEGRATIONS") to onOpenIntegrations,
+            tr("PLAYBACK") to { onOpen(SettingsPage.PLAYBACK) },
             SettingsGlyph.INTEGRATIONS,
             SettingsGlyph.PLAYBACK,
             serviceCountLabel(connectedServices),
@@ -274,19 +280,19 @@ private fun ColumnScope.SettingsHub(
             tile,
         )
         SettingsPair(
-            "STORAGE" to { onOpen(SettingsPage.STORAGE) },
-            "PERFORMANCE" to { onOpen(SettingsPage.PERFORMANCE) },
+            tr("STORAGE") to { onOpen(SettingsPage.STORAGE) },
+            tr("PERFORMANCE") to { onOpen(SettingsPage.PERFORMANCE) },
             SettingsGlyph.STORAGE,
             SettingsGlyph.PERFORMANCE,
             storageUsed,
-            "Balanced",
+            tr("Balanced"),
             barStyle,
             connectedServices,
             tile,
         )
         SettingsPair(
-            "PRIVACY" to { onOpen(SettingsPage.PRIVACY) },
-            "ABOUT" to { onOpen(SettingsPage.ABOUT) },
+            tr("PRIVACY") to { onOpen(SettingsPage.PRIVACY) },
+            tr("ABOUT") to { onOpen(SettingsPage.ABOUT) },
             SettingsGlyph.PRIVACY,
             SettingsGlyph.ABOUT,
             null,
@@ -332,9 +338,9 @@ private fun SettingsTile(
     Column(
         modifier.clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(14.dp),
     ) {
-        Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.2.sp, maxLines = 1)
+        Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.2.sp, maxLines = 1)
         if (subtitle != null) {
-            Text(subtitle, color = NothingRed, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(tr(subtitle), color = NothingRed, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
         SettingsGlyphArt(glyph, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), barStyle, links)
     }
@@ -416,7 +422,7 @@ private fun DrawScope.drawAppearancePreview(style: ProgressBarStyle) {
 
 
 private fun DrawScope.drawLanguageMark() {
-    val russian = Locale.getDefault().language == "ru"
+    val russian = dev.noloquideus.nothingplayer.settings.AppLanguageStore.current == AppLanguage.RUSSIAN
     val paint = android.graphics.Paint().apply {
         isAntiAlias = true
         textSize = size.height.coerceAtMost(42.dp.toPx()) * 0.72f
@@ -676,9 +682,24 @@ private fun DrawScope.drawShield() {
 
 @Composable
 private fun LanguagePage() {
+    val context = LocalContext.current
+    val language = LocalAppLanguage.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote("Additional localizations are added as they are implemented.")
-        SettingsLines(listOf("System language", "English", "Russian"))
+        SettingsNote(tr("The whole interface switches to the selected language."))
+        LanguageChoice("English", language == AppLanguage.ENGLISH) { AppLanguageStore.set(context, AppLanguage.ENGLISH) }
+        LanguageChoice("Русский", language == AppLanguage.RUSSIAN) { AppLanguageStore.set(context, AppLanguage.RUSSIAN) }
+    }
+}
+
+
+@Composable
+private fun LanguageChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(if (selected) "●" else "○", color = if (selected) NothingRed else NothingGray, fontSize = 18.sp)
     }
 }
 
@@ -687,38 +708,38 @@ private fun LanguagePage() {
 private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text("PROGRESS BAR", color = NothingWhite, fontWeight = FontWeight.Bold)
+    Text(tr("PROGRESS BAR"), color = NothingWhite, fontWeight = FontWeight.Bold)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Use global style", color = NothingWhite)
+        Text(tr("Use global style"), color = NothingWhite)
         Switch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
     }
-    Text("SEGMENTS", color = NothingGray, fontSize = 12.sp)
+    Text(tr("SEGMENTS"), color = NothingGray, fontSize = 12.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ProgressSegmentStyle.entries.forEach { item ->
-            FilterChip(progress.segmentStyle == item, { scope.launch { progressBarSettings.setSegmentStyle(item) } }, label = { Text(item.name) })
+            FilterChip(progress.segmentStyle == item, { scope.launch { progressBarSettings.setSegmentStyle(item) } }, label = { Text(tr(item.name)) })
         }
     }
-    Text("STYLE", color = NothingGray, fontSize = 12.sp)
+    Text(tr("STYLE"), color = NothingGray, fontSize = 12.sp)
     ProgressBarStyle.entries.chunked(3).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { item ->
-                FilterChip(progress.barStyle == item, { scope.launch { progressBarSettings.setBarStyle(item) } }, label = { Text(item.name) }, modifier = Modifier.weight(1f))
+                FilterChip(progress.barStyle == item, { scope.launch { progressBarSettings.setBarStyle(item) } }, label = { Text(tr(item.name)) }, modifier = Modifier.weight(1f))
             }
         }
     }
-    SettingsNote("The global style is used unless a track or playlist overrides it.")
+    SettingsNote(tr("The global style is used unless a track or playlist overrides it."))
     SettingsLines(
         listOf(
-            "Color theme: Black, AMOLED, System",
-            "Accent color",
-            "Mini player style",
-            "Now playing style",
-            "Library card size",
-            "Cover display",
-            "Bottom navigation",
-            "Animation intensity",
-            "Haptic feedback",
-            "Text size",
+            tr("Color theme: Black, AMOLED, System"),
+            tr("Accent color"),
+            tr("Mini player style"),
+            tr("Now playing style"),
+            tr("Library card size"),
+            tr("Cover display"),
+            tr("Bottom navigation"),
+            tr("Animation intensity"),
+            tr("Haptic feedback"),
+            tr("Text size"),
         ),
     )
     }
@@ -728,17 +749,17 @@ private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, p
 @Composable
 private fun PlaybackPage() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsNote("Equalizer, crossfade, speed, pitch and DSP stay in Studio. These choices do not change the sound.")
+    SettingsNote(tr("Equalizer, crossfade, speed, pitch and DSP stay in Studio. These choices do not change the sound."))
     SettingsLines(
         listOf(
-            "Resume playback after restart",
-            "Remember track position",
-            "Play when headphones connect",
-            "Pause when headphones disconnect",
-            "Incoming call behavior",
-            "Headset button actions",
-            "Queue after playback ends",
-            "Player notification",
+            tr("Resume playback after restart"),
+            tr("Remember track position"),
+            tr("Play when headphones connect"),
+            tr("Pause when headphones disconnect"),
+            tr("Incoming call behavior"),
+            tr("Headset button actions"),
+            tr("Queue after playback ends"),
+            tr("Player notification"),
         ),
     )
     }
@@ -749,17 +770,17 @@ private fun PlaybackPage() {
 private fun StoragePage(storageUsed: String, busy: Boolean, onExport: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     SettingsNote("Used on this device: $storageUsed")
-    SettingsAction(if (busy) "Library busy" else "Export library", "Create a separate copy of the local library", enabled = !busy, onClick = onExport)
+    SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
     SettingsLines(
         listOf(
-            "Library folders",
-            "Downloads folder",
-            "Directories excluded from scanning",
-            "Cache size",
-            "Cache size limit",
-            "Clear temporary files",
-            "Disk space used",
-            "Automatic library scan",
+            tr("Library folders"),
+            tr("Downloads folder"),
+            tr("Directories excluded from scanning"),
+            tr("Cache size"),
+            tr("Cache size limit"),
+            tr("Clear temporary files"),
+            tr("Disk space used"),
+            tr("Automatic library scan"),
         ),
     )
     }
@@ -769,17 +790,17 @@ private fun StoragePage(storageUsed: String, busy: Boolean, onExport: () -> Unit
 @Composable
 private fun PerformancePage() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsNote("Performance modes change background work and visuals. They do not reduce audio quality.")
+    SettingsNote(tr("Performance modes change background work and visuals. They do not reduce audio quality."))
     SettingsLines(
         listOf(
-            "Mode: Balanced, Performance, Battery saver",
-            "Limit background DNA analysis",
-            "Limit background scanning",
-            "Visual refresh rate",
-            "Cover cache",
-            "Safe mode",
-            "Diagnostic logs",
-            "Export system diagnostics",
+            tr("Mode: Balanced, Performance, Battery saver"),
+            tr("Limit background DNA analysis"),
+            tr("Limit background scanning"),
+            tr("Visual refresh rate"),
+            tr("Cover cache"),
+            tr("Safe mode"),
+            tr("Diagnostic logs"),
+            tr("Export system diagnostics"),
         ),
     )
     }
@@ -789,15 +810,15 @@ private fun PerformancePage() {
 @Composable
 private fun PrivacyPage(onOpenHistory: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsAction("Listening history", "Open saved history, sessions and tracks", onClick = onOpenHistory)
+    SettingsAction(tr("Listening history"), tr("Open saved history, sessions and tracks"), onClick = onOpenHistory)
     SettingsLines(
         listOf(
-            "Android permissions",
-            "Save listening statistics",
-            "External API use",
-            "Automatic metadata search",
-            "Clear saved credentials",
-            "Diagnostic data",
+            tr("Android permissions"),
+            tr("Save listening statistics"),
+            tr("External API use"),
+            tr("Automatic metadata search"),
+            tr("Clear saved credentials"),
+            tr("Diagnostic data"),
         ),
     )
     }
@@ -839,13 +860,13 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             UpdateScanTile(Modifier.weight(1f))
-            AboutAction("CHANGELOG", "Version history", Modifier.weight(1f), { onOpen(AboutSection.CHANGELOG) }) { drawSheet() }
+            AboutAction(tr("CHANGELOG"), tr("Version history"), Modifier.weight(1f), { onOpen(AboutSection.CHANGELOG) }) { drawSheet() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AboutAction("GITHUB", "Source code", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
-            AboutAction("ROADMAP", "Planned services", Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawRoadmap() }
+            AboutAction("GITHUB", tr("Source code"), Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
+            AboutAction(tr("ROADMAP"), tr("Planned services"), Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawRoadmap() }
         }
-        AboutAction("BUILD INFORMATION", "Version, engines and libraries", Modifier.fillMaxWidth(), { onOpen(AboutSection.BUILD) }) { drawPerformanceChip() }
+        AboutAction(tr("BUILD INFORMATION"), tr("Version, engines and libraries"), Modifier.fillMaxWidth(), { onOpen(AboutSection.BUILD) }) { drawPerformanceChip() }
     }
 }
 
@@ -863,8 +884,8 @@ private fun UpdateScanTile(modifier: Modifier) {
             Spacer(Modifier.weight(1f))
             Canvas(Modifier.width(28.dp).height(8.dp)) { drawDotRow() }
         }
-        Text(updateTitle(phase), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-        Text(updateDetail(phase), color = NothingGray, fontSize = 12.sp, maxLines = 1)
+        Text(tr(updateTitle(phase)), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text(updateDetailText(phase), color = NothingGray, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -903,28 +924,36 @@ private fun MatrixArt(kind: UpdateMatrixKind, scan: Float, color: Color) {
 
 
 private fun updateTitle(phase: UpdateTilePhase): String = when (phase) {
-    UpdateTilePhase.Idle -> "UPDATES"
-    UpdateTilePhase.Checking -> "CHECKING"
-    is UpdateTilePhase.Available -> "AVAILABLE"
-    is UpdateTilePhase.Downloading -> "DOWNLOADING"
-    is UpdateTilePhase.Verifying -> "VERIFYING"
-    is UpdateTilePhase.Ready -> "READY"
-    UpdateTilePhase.UpToDate -> "UP TO DATE"
-    UpdateTilePhase.Offline -> "OFFLINE"
-    is UpdateTilePhase.Failed -> "FAILED"
+    UpdateTilePhase.Idle -> trNow("UPDATES")
+    UpdateTilePhase.Checking -> trNow("CHECKING")
+    is UpdateTilePhase.Available -> trNow("AVAILABLE")
+    is UpdateTilePhase.Downloading -> trNow("DOWNLOADING")
+    is UpdateTilePhase.Verifying -> trNow("VERIFYING")
+    is UpdateTilePhase.Ready -> trNow("READY")
+    UpdateTilePhase.UpToDate -> trNow("UP TO DATE")
+    UpdateTilePhase.Offline -> trNow("OFFLINE")
+    is UpdateTilePhase.Failed -> trNow("FAILED")
+}
+
+
+@Composable
+private fun updateDetailText(phase: UpdateTilePhase): String = when (phase) {
+    is UpdateTilePhase.Available -> "${phase.version} · ${tr("Install")}"
+    is UpdateTilePhase.Downloading -> "${phase.percent}% · ${phase.version}"
+    else -> tr(updateDetail(phase))
 }
 
 
 private fun updateDetail(phase: UpdateTilePhase): String = when (phase) {
-    UpdateTilePhase.Idle -> "Check for updates"
-    UpdateTilePhase.Checking -> "Searching releases"
+    UpdateTilePhase.Idle -> trNow("Check for updates")
+    UpdateTilePhase.Checking -> trNow("Searching releases")
     is UpdateTilePhase.Available -> "${phase.version} · Install"
     is UpdateTilePhase.Downloading -> "${phase.percent}% · ${phase.version}"
-    is UpdateTilePhase.Verifying -> "Checking package"
-    is UpdateTilePhase.Ready -> "Confirm install"
-    UpdateTilePhase.UpToDate -> "Latest release"
-    UpdateTilePhase.Offline -> "Tap to retry"
-    is UpdateTilePhase.Failed -> "Tap to retry"
+    is UpdateTilePhase.Verifying -> trNow("Checking package")
+    is UpdateTilePhase.Ready -> trNow("Confirm install")
+    UpdateTilePhase.UpToDate -> trNow("Latest release")
+    UpdateTilePhase.Offline -> trNow("Tap to retry")
+    is UpdateTilePhase.Failed -> trNow("Tap to retry")
 }
 
 
@@ -939,8 +968,8 @@ private fun AboutAction(title: String, detail: String, modifier: Modifier, onCli
             Spacer(Modifier.weight(1f))
             Canvas(Modifier.width(28.dp).height(8.dp)) { drawDotRow() }
         }
-        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-        Text(detail, color = NothingGray, fontSize = 12.sp, maxLines = 1)
+        Text(tr(title), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text(tr(detail), color = NothingGray, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -955,21 +984,21 @@ private fun ProjectPage() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Canvas(Modifier.size(148.dp)) { drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.46f) }
-            Text("NOTHING PLAYER", color = NothingWhite, fontWeight = FontWeight.Black, fontSize = 22.sp)
+            Text(tr("NOTHING PLAYER"), color = NothingWhite, fontWeight = FontWeight.Black, fontSize = 22.sp)
             Text(version, color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("Your music. Your sound. Your control.", color = NothingGray, fontSize = 13.sp)
+            Text(tr("Your music. Your sound. Your control."), color = NothingGray, fontSize = 13.sp)
         }
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("THE PROJECT", color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            Text("An independent music player built around local music, advanced audio processing and complete control over your listening experience.", color = NothingWhite, fontSize = 15.sp)
+            Text(tr("THE PROJECT"), color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(tr("An independent music player built around local music, advanced audio processing and complete control over your listening experience."), color = NothingWhite, fontSize = 15.sp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrincipleTile("AUDIO FIRST", Modifier.weight(1f)) { drawPlaybackMark() }
-            PrincipleTile("LOCAL FIRST", Modifier.weight(1f)) { drawLocalDevice() }
+            PrincipleTile(tr("AUDIO FIRST"), Modifier.weight(1f)) { drawPlaybackMark() }
+            PrincipleTile(tr("LOCAL FIRST"), Modifier.weight(1f)) { drawLocalDevice() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrincipleTile("OPEN SOURCE", Modifier.weight(1f)) { drawCodeMark() }
-            PrincipleTile("USER CONTROL", Modifier.weight(1f)) { drawShield() }
+            PrincipleTile(tr("OPEN SOURCE"), Modifier.weight(1f)) { drawCodeMark() }
+            PrincipleTile(tr("USER CONTROL"), Modifier.weight(1f)) { drawShield() }
         }
     }
 }
@@ -1018,22 +1047,22 @@ private fun BuildPage() {
     val version = BuildConfig.VERSION_NAME.substringBefore('-')
     val application = context.applicationInfo
     val facts = listOf(
-        "Version" to version,
-        "Build" to BuildConfig.VERSION_CODE.toString(),
-        "Platform" to "Android",
-        "Architecture" to packagedArchitecture(),
-        "Min SDK" to application.minSdkVersion.toString(),
-        "Target SDK" to application.targetSdkVersion.toString(),
+        tr("Version") to version,
+        tr("Build") to BuildConfig.VERSION_CODE.toString(),
+        tr("Platform") to "Android",
+        tr("Architecture") to packagedArchitecture(),
+        tr("Min SDK") to application.minSdkVersion.toString(),
+        tr("Target SDK") to application.targetSdkVersion.toString(),
     )
     val audio = listOf("Media3", "Nothing DSP", "FFmpeg Audio Engine", "Faust DSP", "SotF DSP", "FIR Convolution", "Android AudioFX")
     val libraries = listOf(
         "Jetpack Compose",
         "Kotlin Serialization",
-        "Room",
+        tr("Room"),
         "DataStore",
         "OkHttp",
         "Jsoup",
-        "Navigation",
+        tr("Navigation"),
         "Paging",
         "WorkManager",
         "WebKit",
@@ -1065,22 +1094,22 @@ private fun BuildPage() {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(NothingSurface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("BUILD INFORMATION", color = NothingWhite, fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-        BuildFactCard("APPLICATION", facts)
-        BuildNameCard("AUDIO COMPONENTS", audio)
-        BuildNameCard("LIBRARIES", libraries)
-        BuildNameCard("INTEGRATIONS", integrations)
+        Text(tr("BUILD INFORMATION"), color = NothingWhite, fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        BuildFactCard(tr("APPLICATION"), facts)
+        BuildNameCard(tr("AUDIO COMPONENTS"), audio)
+        BuildNameCard(tr("LIBRARIES"), libraries)
+        BuildNameCard(tr("INTEGRATIONS"), integrations)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).border(1.dp, NothingWhite.copy(alpha = 0.28f), RoundedCornerShape(28.dp)).clickable {
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard.setPrimaryClip(ClipData.newPlainText("Build information", buildInfoText(version, facts, audio, libraries, integrations)))
+                clipboard.setPrimaryClip(ClipData.newPlainText(trNow("Build information"), buildInfoText(version, facts, audio, libraries, integrations)))
                 copied = true
             }.padding(vertical = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Canvas(Modifier.size(16.dp)) { drawCopyMark() }
-            Text(if (copied) "COPIED" else "COPY BUILD INFO", color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+            Text(if (copied) tr("COPIED") else tr("COPY BUILD INFO"), color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -1121,13 +1150,13 @@ private fun buildInfoText(version: String, facts: List<Pair<String, String>>, au
         appendLine("Nothing Player $version")
         facts.forEach { (label, value) -> appendLine("$label: $value") }
         appendLine()
-        appendLine("Audio components")
+        appendLine(trNow("Audio components"))
         audio.forEach { appendLine(it) }
         appendLine()
-        appendLine("Libraries")
+        appendLine(trNow("Libraries"))
         libraries.forEach { appendLine(it) }
         appendLine()
-        appendLine("Integrations")
+        appendLine(trNow("Integrations"))
         integrations.forEach { appendLine(it) }
     }.trim()
 }
@@ -1147,13 +1176,13 @@ private fun packagedArchitecture(): String {
 @Composable
 private fun RoadmapPage() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote("Planned metadata, scrobbling and artwork services. No connections are active yet.")
+        SettingsNote(tr("Planned metadata, scrobbling and artwork services. No connections are active yet."))
         listOf(
-            "ListenBrainz" to "Listening history, recommendations and playlists",
-            "Last.fm" to "Scrobbling, charts and music statistics",
-            "MusicBrainz" to "Artist, release, ISRC and recording identification",
-            "Cover Art Archive" to "Album artwork linked to MusicBrainz releases",
-            "Wikidata" to "Artist, genre and related metadata",
+            "ListenBrainz" to tr("Listening history, recommendations and playlists"),
+            "Last.fm" to tr("Scrobbling, charts and music statistics"),
+            "MusicBrainz" to tr("Artist, release, ISRC and recording identification"),
+            "Cover Art Archive" to tr("Album artwork linked to MusicBrainz releases"),
+            "Wikidata" to tr("Artist, genre and related metadata"),
         ).forEach { (name, description) ->
             Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp)) {
                 Text(name, color = NothingWhite, fontWeight = FontWeight.Bold)
@@ -1168,7 +1197,7 @@ private fun RoadmapPage() {
 private fun SettingsLines(lines: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         lines.forEach { line ->
-            Text(line, color = NothingGray, style = MaterialTheme.typography.bodyLarge)
+            Text(tr(line), color = NothingGray, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -1176,7 +1205,7 @@ private fun SettingsLines(lines: List<String>) {
 
 @Composable
 private fun SettingsNote(text: String) {
-    Text(text, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+    Text(tr(text), color = NothingGray, style = MaterialTheme.typography.bodySmall)
 }
 
 
@@ -1186,8 +1215,8 @@ private fun SettingsAction(title: String, detail: String? = null, enabled: Boole
         Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(enabled = enabled, onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(title, color = if (enabled) NothingWhite else NothingGray, fontWeight = FontWeight.Bold)
-        if (!detail.isNullOrBlank()) Text(detail, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+        Text(tr(title), color = if (enabled) NothingWhite else NothingGray, fontWeight = FontWeight.Bold)
+        if (!detail.isNullOrBlank()) Text(tr(detail), color = NothingGray, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -1198,15 +1227,15 @@ private fun android.content.Context.openLink(url: String) {
 
 
 private fun ProgressBarStyle.panelName(): String = when (this) {
-    ProgressBarStyle.EQUALIZER -> "Equalizer"
-    ProgressBarStyle.WAVEFORM -> "Waveform"
-    ProgressBarStyle.RADIAL -> "Radial"
-    ProgressBarStyle.LINE -> "Line"
-    ProgressBarStyle.RECTANGLE -> "Rectangle"
+    ProgressBarStyle.EQUALIZER -> trNow("Equalizer")
+    ProgressBarStyle.WAVEFORM -> trNow("Waveform")
+    ProgressBarStyle.RADIAL -> trNow("Radial")
+    ProgressBarStyle.LINE -> trNow("Line")
+    ProgressBarStyle.RECTANGLE -> trNow("Rectangle")
 }
 
 
-private fun serviceCountLabel(count: Int): String = if (count == 1) "1 service" else "$count services"
+private fun serviceCountLabel(count: Int): String = if (count == 1) dev.noloquideus.nothingplayer.settings.trNow("1 service") else dev.noloquideus.nothingplayer.settings.trNow("%d services").format(count)
 
 
 private fun currentLanguageName(): String {
@@ -1218,14 +1247,15 @@ private fun currentLanguageName(): String {
 private fun deviceStorageUsed(): String {
     val stat = StatFs(Environment.getDataDirectory().absolutePath)
     val gigabytes = (stat.totalBytes - stat.availableBytes) / 1_073_741_824.0
-    return if (gigabytes >= 10) "${gigabytes.toInt()} GB" else String.format(Locale.US, "%.1f GB", gigabytes)
+    val unit = dev.noloquideus.nothingplayer.settings.trNow("GB")
+    return if (gigabytes >= 10) "${gigabytes.toInt()} $unit" else String.format(Locale.US, "%.1f $unit", gigabytes)
 }
 
 
 @Composable
 fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("SHAZAM", "Recognition providers", onBack) {
+        ScreenChrome("SHAZAM", tr("Recognition providers"), onBack) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShazamSettingsContent(repository)
             }
@@ -1238,16 +1268,16 @@ fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) 
 private fun ShazamSettingsContent(repository: RecognitionRepository) {
     var selected by remember { mutableStateOf(repository.selectedSources()) }
     val fields = listOf(
-        ApiKeyStore.Provider.AUDD to "AudD API token",
-        ApiKeyStore.Provider.ACOUST_ID to "AcoustID application key",
-        ApiKeyStore.Provider.ACOUST_ID_USER to "AcoustID user key",
-        ApiKeyStore.Provider.ACRCLOUD_HOST to "ACRCloud host",
-        ApiKeyStore.Provider.ACRCLOUD_KEY to "ACRCloud access key",
-        ApiKeyStore.Provider.ACRCLOUD_SECRET to "ACRCloud access secret",
+        ApiKeyStore.Provider.AUDD to tr("AudD API token"),
+        ApiKeyStore.Provider.ACOUST_ID to tr("AcoustID application key"),
+        ApiKeyStore.Provider.ACOUST_ID_USER to tr("AcoustID user key"),
+        ApiKeyStore.Provider.ACRCLOUD_HOST to tr("ACRCloud host"),
+        ApiKeyStore.Provider.ACRCLOUD_KEY to tr("ACRCloud access key"),
+        ApiKeyStore.Provider.ACRCLOUD_SECRET to tr("ACRCloud access secret"),
     )
     var drafts by remember { mutableStateOf(fields.associate { it.first to "" }) }
-    Text("SOURCES", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text("Only selected sources are queried during recognition.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr("SOURCES"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text(tr("Only selected sources are queried during recognition."), color = MaterialTheme.colorScheme.onSurfaceVariant)
     RecognitionSource.entries.forEach { source ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             FilterChip(
@@ -1260,15 +1290,15 @@ private fun ShazamSettingsContent(repository: RecognitionRepository) {
                 label = { Text(source.label) },
             )
             Text(
-                if (repository.configured(source)) "READY" else "KEY NEEDED",
+                if (repository.configured(source)) tr("READY") else tr("KEY NEEDED"),
                 modifier = Modifier.padding(top = 16.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (repository.configured(source)) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
-    Text("SOURCE KEYS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text("Keys are stored locally on this device. Leave a field blank to keep its current value.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    Text(tr("SOURCE KEYS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text(tr("Keys are stored locally on this device. Leave a field blank to keep its current value."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     fields.forEach { (provider, label) ->
         OutlinedTextField(
             value = drafts[provider].orEmpty(),
@@ -1281,5 +1311,5 @@ private fun ShazamSettingsContent(repository: RecognitionRepository) {
     Button(onClick = {
         drafts.forEach { (provider, value) -> if (value.isNotBlank()) repository.setKey(provider, value) }
         drafts = fields.associate { it.first to "" }
-    }, modifier = Modifier.fillMaxWidth()) { Text("SAVE KEYS") }
+    }, modifier = Modifier.fillMaxWidth()) { Text(tr("SAVE KEYS")) }
 }

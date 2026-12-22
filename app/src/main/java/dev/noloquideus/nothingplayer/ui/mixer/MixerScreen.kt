@@ -38,6 +38,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlin.math.cos
 import kotlin.math.sin
+import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
 fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
@@ -45,7 +46,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
     val durationSeconds = (playback.crossfadeDurationMs / 1_000f).coerceIn(1f, 12f)
 
     Surface(color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("MIXER", "CROSSFADE", onBack) {
+        ScreenChrome(tr("MIXER"), tr("CROSSFADE"), onBack) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -53,12 +54,12 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Crossfade", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("Crossfade"), color = Color.White, fontWeight = FontWeight.Bold)
                             Text("${durationSeconds.toInt()} sec", color = NothingRed, fontWeight = FontWeight.SemiBold)
                         }
                         CrossfadeGraph(playback.crossfadeDurationMs, playback.crossfadeEnabled, playback.crossfadePreset, Modifier.fillMaxWidth().height(170.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("0 sec", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("0 sec"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                             Text("${durationSeconds.toInt()} sec", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         }
                         Slider(
@@ -69,8 +70,8 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                             enabled = !playback.crossfadeOverridden,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("1 s", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                            Text("12 s", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("1 s"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("12 s"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -83,7 +84,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (playback.crossfadeEnabled) "Crossfade ON" else "Crossfade OFF", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White)
+                            Text(if (playback.crossfadeEnabled) tr("Crossfade ON") else tr("Crossfade OFF"), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White)
                         }
                         var presetMenu by remember { mutableStateOf(false) }
                         Box {
@@ -103,7 +104,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                 }
                 if (playback.crossfadeOverridden) {
                     Text(
-                        "The current track uses its own crossfade setting.",
+                        tr("The current track uses its own crossfade setting."),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )

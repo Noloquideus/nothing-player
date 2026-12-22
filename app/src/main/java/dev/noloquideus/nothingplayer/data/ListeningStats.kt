@@ -34,9 +34,9 @@ object ListeningStats {
     fun formatTime(ms: Long): String {
         val minutes = ms / 60_000L
         return when {
-            minutes >= 60 -> "${minutes / 60} ч ${minutes % 60} мин"
-            minutes > 0 -> "$minutes мин"
-            else -> "${ms / 1_000L} сек"
+            minutes >= 60 -> if (dev.noloquideus.nothingplayer.settings.AppLanguageStore.current == dev.noloquideus.nothingplayer.settings.AppLanguage.RUSSIAN) "${minutes / 60} ч ${minutes % 60} мин" else "${minutes / 60} h ${minutes % 60} min"
+            minutes > 0 -> if (dev.noloquideus.nothingplayer.settings.AppLanguageStore.current == dev.noloquideus.nothingplayer.settings.AppLanguage.RUSSIAN) "$minutes мин" else "$minutes min"
+            else -> if (dev.noloquideus.nothingplayer.settings.AppLanguageStore.current == dev.noloquideus.nothingplayer.settings.AppLanguage.RUSSIAN) "${ms / 1_000L} сек" else "${ms / 1_000L} sec"
         }
     }
 }

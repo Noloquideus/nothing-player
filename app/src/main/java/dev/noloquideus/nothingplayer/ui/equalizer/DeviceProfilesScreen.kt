@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlin.math.pow
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class AcousticLabTab { DEVICES, DISCOVER, PRESETS, GENERATOR, TARGET_CURVES, MEASUREMENTS, COMPARE, CONVOLUTION }
 
@@ -57,9 +59,9 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scope.launch {
         runCatching {
             val raw = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }
-                ?: error("Could not read the selected preset")
-            repository.importProfile(uri.lastPathSegment?.substringAfterLast('/') ?: "Imported profile", raw)
-        }.onFailure { error = it.message ?: "Preset import failed" }
+                ?: error(trNow("Could not read the selected preset"))
+            repository.importProfile(uri.lastPathSegment?.substringAfterLast('/') ?: trNow("Imported profile"), raw)
+        }.onFailure { error = it.message ?: trNow("Preset import failed") }
     } }
     val generatorLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -69,11 +71,11 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
             runCatching {
                 withContext(Dispatchers.IO) {
                     val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: error("Could not read the selected measurement")
-                    DeviceProfileImporter.parseMeasurementData(uri.lastPathSegment?.substringAfterLast('/') ?: "Generated profile", raw, options)
+                        ?: error(trNow("Could not read the selected measurement"))
+                    DeviceProfileImporter.parseMeasurementData(uri.lastPathSegment?.substringAfterLast('/') ?: trNow("Generated profile"), raw, options)
                 }
             }.onSuccess { pendingMeasurement = it; pendingOptions = options }
-                .onFailure { generatorError = it.message ?: "AutoEQ could not generate a safe correction" }
+                .onFailure { generatorError = it.message ?: trNow("AutoEQ could not generate a safe correction") }
             generatorBusy = false
         }
     }
@@ -91,11 +93,11 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                 error?.let { message -> Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
-                        TextButton(onClick = { error = null }) { Text("CLOSE") }
+                        TextButton(onClick = { error = null }) { Text(tr("CLOSE")) }
                     }
                 } }
                 if (tab == AcousticLabTab.DEVICES) {
-                    DetectedOutput(output?.name ?: "Phone speaker", output?.kind ?: "speaker", active?.name ?: "Phone speaker")
+                    DetectedOutput(output?.name ?: tr("Phone speaker"), output?.kind ?: "speaker", active?.name ?: tr("Phone speaker"))
                     AcousticLabTiles(tab, { tab = it })
                 } else {
                     Text(tab.name.replace('_', ' '), style = MaterialTheme.typography.titleMedium, color = NothingRed)
@@ -127,28 +129,28 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     pendingMeasurement?.let { measurement ->
         AlertDialog(
             onDismissRequest = { pendingMeasurement = null },
-            title = { Text("AUTOEQ PREVIEW") },
+            title = { Text(tr("AUTOEQ PREVIEW")) },
             text = { Column {
                 Text(measurement.name)
                 Text("${measurement.profile.settings.gains.size} filters · Preamp ${"%.1f".format(measurement.profile.settings.preampDb)} dB")
                 Text("${measurement.pairs.size} measurement points · ${pendingOptions.sampleRate / 1000} kHz")
                 ProfileCurve(measurement.profile.settings)
-                Text("Save this correction to the preset library?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Save this correction to the preset library?"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } },
             confirmButton = { Button(onClick = { scope.launch {
                 runCatching { repository.saveGeneratedMeasurement(measurement, autoEqOptions = pendingOptions) }
                     .onSuccess { pendingMeasurement = null; tab = AcousticLabTab.PRESETS }
                     .onFailure { generatorError = it.message; pendingMeasurement = null }
-            } }) { Text("SAVE PRESET") } },
-            dismissButton = { TextButton(onClick = { pendingMeasurement = null }) { Text("CANCEL") } },
+            } }) { Text(tr("SAVE PRESET")) } },
+            dismissButton = { TextButton(onClick = { pendingMeasurement = null }) { Text(tr("CANCEL")) } },
         )
     }
     saveTarget?.let { result ->
-        AlertDialog(onDismissRequest = { saveTarget = null }, title = { Text("SAVE DEVICE") }, text = { OutlinedTextField(saveName, { saveName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Device name") }) }, confirmButton = { Button(enabled = saveName.isNotBlank(), onClick = { scope.launch { importing = result.url; runCatching { repository.importProfile(saveName.trim(), catalog.download(result), result.kind) }.onFailure { error = it.message }; importing = null; saveTarget = null } }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = { saveTarget = null }) { Text("CANCEL") } })
+        AlertDialog(onDismissRequest = { saveTarget = null }, title = { Text(tr("SAVE DEVICE")) }, text = { OutlinedTextField(saveName, { saveName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Device name")) }) }, confirmButton = { Button(enabled = saveName.isNotBlank(), onClick = { scope.launch { importing = result.url; runCatching { repository.importProfile(saveName.trim(), catalog.download(result), result.kind) }.onFailure { error = it.message }; importing = null; saveTarget = null } }) { Text(tr("SAVE")) } }, dismissButton = { TextButton(onClick = { saveTarget = null }) { Text(tr("CANCEL")) } })
     }
 }
 
-@Composable private fun DetectedOutput(name: String, kind: String, active: String) { CardColumn { Text("DETECTED OUTPUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(name, style = MaterialTheme.typography.titleLarge); Text("${kind.uppercase()} · LIVE", color = Color(0xFF61D69B)); HorizontalDivider(); Text("Active profile     $active", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Auto apply         Enabled", color = Color(0xFF61D69B)) } }
+@Composable private fun DetectedOutput(name: String, kind: String, active: String) { CardColumn { Text(tr("DETECTED OUTPUT"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(name, style = MaterialTheme.typography.titleLarge); Text("${kind.uppercase()} · LIVE", color = Color(0xFF61D69B)); HorizontalDivider(); Text("Active profile     $active", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(tr("Auto apply         Enabled"), color = Color(0xFF61D69B)) } }
 
 @Composable private fun AcousticLabTiles(selected: AcousticLabTab, onSelect: (AcousticLabTab) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,14 +161,14 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(tab.name.replace('_', ' '), style = MaterialTheme.typography.titleSmall)
                             Text(when (tab) {
-                                AcousticLabTab.DEVICES -> "Devices and auto profiles"
-                                AcousticLabTab.DISCOVER -> "AutoEQ, OPRA, Spinorama"
-                                AcousticLabTab.PRESETS -> "Correction library"
-                                AcousticLabTab.GENERATOR -> "Create EQ from measurement"
-                                AcousticLabTab.TARGET_CURVES -> "Choose optimizer target"
-                                AcousticLabTab.MEASUREMENTS -> "Original measurements"
-                                AcousticLabTab.COMPARE -> "A/B profile comparison"
-                                AcousticLabTab.CONVOLUTION -> "Impulse responses"
+                                AcousticLabTab.DEVICES -> tr("Devices and auto profiles")
+                                AcousticLabTab.DISCOVER -> tr("AutoEQ, OPRA, Spinorama")
+                                AcousticLabTab.PRESETS -> tr("Correction library")
+                                AcousticLabTab.GENERATOR -> tr("Create EQ from measurement")
+                                AcousticLabTab.TARGET_CURVES -> tr("Choose optimizer target")
+                                AcousticLabTab.MEASUREMENTS -> tr("Original measurements")
+                                AcousticLabTab.COMPARE -> tr("A/B profile comparison")
+                                AcousticLabTab.CONVOLUTION -> tr("Impulse responses")
                             }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -179,13 +181,13 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 
 @Composable private fun TargetCurves(options: AutoEqRustNative.Options, onOptions: (AutoEqRustNative.Options) -> Unit) {
     val targets = listOf(
-        "Headphone target" to AutoEqRustNative.Target.HEADPHONES,
-        "Speaker target" to AutoEqRustNative.Target.SPEAKER,
-        "Room target" to AutoEqRustNative.Target.ROOM,
+        tr("Headphone target") to AutoEqRustNative.Target.HEADPHONES,
+        tr("Speaker target") to AutoEqRustNative.Target.SPEAKER,
+        tr("Room target") to AutoEqRustNative.Target.ROOM,
     )
     CardColumn {
-        Text("TARGET CURVES", style = MaterialTheme.typography.headlineSmall)
-        Text("Select the actual AutoEQ loss profile used by the generator", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(tr("TARGET CURVES"), style = MaterialTheme.typography.headlineSmall)
+        Text(tr("Select the actual AutoEQ loss profile used by the generator"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         targets.forEach { (target, nativeTarget) ->
             FilterChip(options.target == nativeTarget, { onOptions(options.copy(target = nativeTarget)) }, label = { Text(target) }, modifier = Modifier.fillMaxWidth())
         }
@@ -200,22 +202,22 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     onRegenerate: (String) -> Unit,
 ) {
     CardColumn {
-        Text("MEASUREMENTS", style = MaterialTheme.typography.headlineSmall)
-        Text("Original responses are stored separately and can be used to regenerate a profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        if (measurements.isEmpty()) Text("No imported measurements yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("MEASUREMENTS"), style = MaterialTheme.typography.headlineSmall)
+        Text(tr("Original responses are stored separately and can be used to regenerate a profile"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (measurements.isEmpty()) Text(tr("No imported measurements yet"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         measurements.forEach { measurement ->
             var editName by remember(measurement.id, measurement.name) { mutableStateOf(measurement.name) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(editName, { editName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Measurement name") })
+                OutlinedTextField(editName, { editName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Measurement name")) })
                 Text("${measurement.sourceFormat} · ${measurement.frequenciesHz.size} points", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 MeasurementCurve(measurement.frequenciesHz.zip(measurement.responseDb))
                 measurement.generatedProfileId?.let { id ->
                     profiles.firstOrNull { it.id == id }?.let { Text("Generated correction: ${it.settings.gains.size} filters", style = MaterialTheme.typography.bodySmall) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onRename(measurement.id, editName) }, modifier = Modifier.weight(1f)) { Text("RENAME") }
-                    OutlinedButton(onClick = { onRegenerate(measurement.id) }, modifier = Modifier.weight(1f)) { Text("REGENERATE") }
-                    TextButton(onClick = { onDelete(measurement.id) }) { Text("DELETE") }
+                    OutlinedButton(onClick = { onRename(measurement.id, editName) }, modifier = Modifier.weight(1f)) { Text(tr("RENAME")) }
+                    OutlinedButton(onClick = { onRegenerate(measurement.id) }, modifier = Modifier.weight(1f)) { Text(tr("REGENERATE")) }
+                    TextButton(onClick = { onDelete(measurement.id) }) { Text(tr("DELETE")) }
                 }
             }
         }
@@ -231,7 +233,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 
 @Composable private fun MeasurementCurve(points: List<Pair<Float, Float>>) {
     val valid = points.filter { it.first.isFinite() && it.second.isFinite() && it.first in 20f..20_000f }.distinctBy { it.first }.sortedBy { it.first }
-    if (valid.size < 2) { Text("Measurement has no valid frequency response", color = MaterialTheme.colorScheme.error); return }
+    if (valid.size < 2) { Text(tr("Measurement has no valid frequency response"), color = MaterialTheme.colorScheme.error); return }
     val minDb = valid.minOf { it.second }.let { kotlin.math.floor(it - 2f) }
     val maxDb = valid.maxOf { it.second }.let { kotlin.math.ceil(it + 2f) }.coerceAtLeast(minDb + 1f)
     Canvas(Modifier.fillMaxWidth().height(130.dp).padding(vertical = 8.dp)) {
@@ -249,9 +251,9 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
         drawPath(path, NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("20 Hz", style = MaterialTheme.typography.labelSmall)
+        Text(tr("20 Hz"), style = MaterialTheme.typography.labelSmall)
         Text("Measured SPL: ${"%.1f".format(minDb + 2f)} … ${"%.1f".format(maxDb - 2f)} dB", style = MaterialTheme.typography.labelSmall)
-        Text("20 kHz", style = MaterialTheme.typography.labelSmall)
+        Text(tr("20 kHz"), style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -260,8 +262,8 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     var first by remember(available) { mutableStateOf(available.getOrNull(0)?.id) }
     var second by remember(available) { mutableStateOf(available.getOrNull(1)?.id ?: available.getOrNull(0)?.id) }
     CardColumn {
-        Text("PROFILE COMPARE", style = MaterialTheme.typography.headlineSmall)
-        Text("Compare calculated correction curves before applying a profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(tr("PROFILE COMPARE"), style = MaterialTheme.typography.headlineSmall)
+        Text(tr("Compare calculated correction curves before applying a profile"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         listOf("A" to first, "B" to second).forEach { (label, selectedId) ->
             var expanded by remember { mutableStateOf(false) }
             Box {
@@ -278,7 +280,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 @Composable private fun ProfileComparisonChart(a: EqualizerSettings?, b: EqualizerSettings?) {
     var mode by remember { mutableStateOf("A+B") }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("A", "A+B", "B", "Difference").forEach { value ->
+        listOf("A", "A+B", "B", tr("Difference")).forEach { value ->
             FilterChip(mode == value, { mode = value }, label = { Text(value) })
         }
     }
@@ -305,20 +307,20 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Preamp", style = MaterialTheme.typography.bodySmall)
+        Text(tr("Preamp"), style = MaterialTheme.typography.bodySmall)
         Text("A ${a?.preampDb?.let { "%.1f dB".format(it) } ?: "—"}   B ${b?.preampDb?.let { "%.1f dB".format(it) } ?: "—"}", style = MaterialTheme.typography.bodySmall)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Filters", style = MaterialTheme.typography.bodySmall)
+        Text(tr("Filters"), style = MaterialTheme.typography.bodySmall)
         Text("A ${a?.gains?.size ?: 0}   B ${b?.gains?.size ?: 0}", style = MaterialTheme.typography.bodySmall)
     }
 }
 
-@Composable private fun ConvolutionInfo() { CardColumn { Text("CONVOLUTION", style = MaterialTheme.typography.headlineSmall); Text("FIR impulse-response processing", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("The realtime engine supports adaptive FIR lengths and preserves the selected correction chain."); Text("External WAV impulse import is ready for the next storage layer.", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+@Composable private fun ConvolutionInfo() { CardColumn { Text(tr("CONVOLUTION"), style = MaterialTheme.typography.headlineSmall); Text(tr("FIR impulse-response processing"), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(tr("The realtime engine supports adaptive FIR lengths and preserves the selected correction chain.")); Text(tr("External WAV impulse import is ready for the next storage layer."), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
 @Composable private fun DeviceList(profiles: List<AudioDeviceProfile>, selected: String?, onAdd: () -> Unit, onImport: () -> Unit, onOpen: (AudioDeviceProfile) -> Unit, onSelect: (AudioDeviceProfile) -> Unit, onDelete: (String) -> Unit) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("MY DEVICES", style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = onAdd) { Text("+ ADD") } }; profiles.forEach { p -> Surface(onClick = { onOpen(p) }, modifier = Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)) { Text(p.name, style = MaterialTheme.typography.titleSmall); Text("${p.deviceKind} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }; FilterChip(selected == p.id, { onSelect(p) }, label = { Text(if (selected == p.id) "ACTIVE" else "USE") }) } } }; OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("IMPORT PROFILE") } }
 
-@Composable private fun PresetLibrary(profiles: List<AudioDeviceProfile>, onOpen: (AudioDeviceProfile) -> Unit) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("SAVED PRESETS", style = MaterialTheme.typography.titleMedium); profiles.forEach { profile -> Surface(onClick = { onOpen(profile) }, modifier = Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Column(Modifier.padding(14.dp)) { Text(profile.name, style = MaterialTheme.typography.titleSmall); Text("${profile.source.name} · ${profile.settings.engine.displayName}", style = MaterialTheme.typography.bodySmall); ProfileCurve(profile.settings) } } } } }
+@Composable private fun PresetLibrary(profiles: List<AudioDeviceProfile>, onOpen: (AudioDeviceProfile) -> Unit) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("SAVED PRESETS"), style = MaterialTheme.typography.titleMedium); profiles.forEach { profile -> Surface(onClick = { onOpen(profile) }, modifier = Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Column(Modifier.padding(14.dp)) { Text(profile.name, style = MaterialTheme.typography.titleSmall); Text("${profile.source.name} · ${profile.settings.engine.displayName}", style = MaterialTheme.typography.bodySmall); ProfileCurve(profile.settings) } } } } }
 
 @Composable private fun Discover(query: String, onQuery: (String) -> Unit, results: List<RemoteDeviceProfile>, loading: Boolean, error: String?, importing: String?, onSave: (RemoteDeviceProfile) -> Unit) { CardColumn { Text("DISCOVER", style = MaterialTheme.typography.headlineSmall); Text("Searches AutoEQ, OPRA and Spinorama", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall); OutlinedTextField(query, onQuery, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search device") }); if (loading) CircularProgressIndicator(color = NothingRed); error?.let { Text(it, color = MaterialTheme.colorScheme.error) } }; results.forEach { r -> Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Column(Modifier.padding(14.dp)) { Text(r.name, style = MaterialTheme.typography.titleMedium); Text(r.source.label, color = MaterialTheme.colorScheme.onSurfaceVariant); Button(onClick = { onSave(r) }, enabled = importing == null) { Text(if (importing == r.url) "…" else "SAVE DEVICE") } } } } }
 
@@ -328,29 +330,29 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     onChooseMeasurement: () -> Unit,
 ) {
     CardColumn {
-        Text("EQ GENERATOR", style = MaterialTheme.typography.headlineSmall)
-        Text("AutoEQ Rust · safe preamp is calculated from the fitted response", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(tr("EQ GENERATOR"), style = MaterialTheme.typography.headlineSmall)
+        Text(tr("AutoEQ Rust · safe preamp is calculated from the fitted response"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AutoEqRustNative.Target.entries.forEach { target ->
                 val label = when (target) {
-                    AutoEqRustNative.Target.HEADPHONES -> "Headphones"
-                    AutoEqRustNative.Target.SPEAKER -> "Speaker"
-                    AutoEqRustNative.Target.ROOM -> "Asymmetric"
+                    AutoEqRustNative.Target.HEADPHONES -> tr("Headphones")
+                    AutoEqRustNative.Target.SPEAKER -> tr("Speaker")
+                    AutoEqRustNative.Target.ROOM -> tr("Asymmetric")
                 }
                 FilterChip(options.target == target, { onOptions(options.copy(target = target)) }, label = { Text(label) })
             }
         }
         Text("Filter count: ${options.filterCount}")
         Slider(options.filterCount.toFloat(), { onOptions(options.copy(filterCount = it.toInt().coerceIn(1, 16))) }, valueRange = 1f..16f, steps = 14)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Maximum boost"); Text("+${options.maxBoostDb.toInt()} dB", color = NothingRed) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(tr("Maximum boost")); Text("+${options.maxBoostDb.toInt()} dB", color = NothingRed) }
         Slider(options.maxBoostDb.coerceIn(1f, 12f), { onOptions(options.copy(maxBoostDb = it)) }, valueRange = 1f..12f)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Sample rate"); Text("${options.sampleRate / 1000} kHz") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(tr("Sample rate")); Text("${options.sampleRate / 1000} kHz") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(44_100, 48_000, 96_000).forEach { rate -> FilterChip(options.sampleRate == rate, { onOptions(options.copy(sampleRate = rate)) }, label = { Text("${rate / 1000}k") }) }
         }
         Text("Maximum evaluations: ${options.maxEvaluations}")
         Slider(options.maxEvaluations.toFloat(), { onOptions(options.copy(maxEvaluations = it.toInt().coerceIn(100, 10_000))) }, valueRange = 100f..10_000f)
-        Button(onClick = onChooseMeasurement, modifier = Modifier.fillMaxWidth()) { Text("IMPORT MEASUREMENT AND GENERATE") }
+        Button(onClick = onChooseMeasurement, modifier = Modifier.fillMaxWidth()) { Text(tr("IMPORT MEASUREMENT AND GENERATE")) }
     }
 }
 
@@ -360,18 +362,18 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     var strength by remember(p.id) { mutableFloatStateOf(p.correctionStrength) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         CardColumn {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Device name") })
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Device name")) })
             Text("${kind.uppercase()} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (active) "● ACTIVE" else "○ AVAILABLE", color = if (active) Color(0xFF61D69B) else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (active) tr("● ACTIVE") else tr("○ AVAILABLE"), color = if (active) Color(0xFF61D69B) else MaterialTheme.colorScheme.onSurfaceVariant)
             ProfileCurve(p.settings, strength)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Correction strength")
+                Text(tr("Correction strength"))
                 Text("${(strength * 100).toInt()}%", color = NothingRed)
             }
             Slider(strength, { strength = it }, valueRange = 0f..1f)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onUse) { Text("USE PROFILE") }; FilterChip(p.correctionEnabled, { onCorrection(!p.correctionEnabled) }, label = { Text("DEVICE CORRECTION") }) }
-            if (!p.isVirtual) FilterChip(p.autoApply, { onAuto(!p.autoApply) }, label = { Text("AUTO APPLY") })
-            Button(onClick = { onUpdate(name, kind, strength) }, modifier = Modifier.fillMaxWidth()) { Text("SAVE DEVICE") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onUse) { Text(tr("USE PROFILE")) }; FilterChip(p.correctionEnabled, { onCorrection(!p.correctionEnabled) }, label = { Text(tr("DEVICE CORRECTION")) }) }
+            if (!p.isVirtual) FilterChip(p.autoApply, { onAuto(!p.autoApply) }, label = { Text(tr("AUTO APPLY")) })
+            Button(onClick = { onUpdate(name, kind, strength) }, modifier = Modifier.fillMaxWidth()) { Text(tr("SAVE DEVICE")) }
         }
         if (p.source != DeviceProfileSource.BUILTIN) OutlinedButton(onClick = onDelete, Modifier.fillMaxWidth()) { Text("REMOVE PROFILE") }
     }

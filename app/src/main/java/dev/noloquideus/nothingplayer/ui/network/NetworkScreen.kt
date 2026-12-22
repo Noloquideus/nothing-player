@@ -42,8 +42,10 @@ import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class NetworkMode(val title: String) { DNA("Audio DNA"), ARTIST("Artist"), BPM("BPM"), KEY("Key") }
+private enum class NetworkMode(val title: String) { DNA(trNow("Audio DNA")), ARTIST(trNow("Artist")), BPM("BPM"), KEY(trNow("Key")) }
 private data class NetworkNode(val track: Track, val profile: AudioDnaEntity?, val position: Offset, val group: String)
 private data class NetworkEdge(val from: String, val to: String, val weight: Float)
 private data class NetworkGraph(val nodes: List<NetworkNode>, val edges: List<NetworkEdge>)
@@ -75,9 +77,9 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 18.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text("NETWORK", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("NETWORK"), color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF050505)).padding(8.dp)) {
@@ -123,14 +125,14 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
                         Text(node.track.title, maxLines = 1)
                         Text("${node.track.artist} · ${node.group} · ${node.profile?.musicalKey ?: "DNA unavailable"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    IconButton(onClick = { playback.playTrack(node.track, listOf(node.track)) }) { Icon(Icons.Default.PlayArrow, "Play") }
+                    IconButton(onClick = { playback.playTrack(node.track, listOf(node.track)) }) { Icon(Icons.Default.PlayArrow, tr("Play")) }
                     TextButton(enabled = cluster.size > 1, onClick = {
                         scope.launch {
                             val id = albumRepository.create("Network · ${node.group}", null)
                             cluster.forEach { albumRepository.addTrack(id, it) }
                             Toast.makeText(context, "Playlist created: ${cluster.size} tracks", Toast.LENGTH_SHORT).show()
                         }
-                    }) { Icon(Icons.Default.QueueMusic, null); Spacer(Modifier.width(4.dp)); Text("CREATE") }
+                    }) { Icon(Icons.Default.QueueMusic, null); Spacer(Modifier.width(4.dp)); Text(tr("CREATE")) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,7 +146,7 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
     if (showFilters) {
         ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("GROUP NETWORK BY", style = MaterialTheme.typography.titleMedium)
+                Text(tr("GROUP NETWORK BY"), style = MaterialTheme.typography.titleMedium)
                 NetworkMode.values().forEach { item ->
                     FilterChip(selected = mode == item, onClick = { mode = item; showFilters = false }, label = { Text(item.title) }, modifier = Modifier.fillMaxWidth())
                 }
@@ -155,7 +157,7 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
     if (showNodeLimit) {
         ModalBottomSheet(onDismissRequest = { showNodeLimit = false }, containerColor = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("NUMBER OF TRACKS", style = MaterialTheme.typography.titleMedium)
+                Text(tr("NUMBER OF TRACKS"), style = MaterialTheme.typography.titleMedium)
                 Text("${effectiveNodeLimit} tracks will participate in the network", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Slider(
                     value = effectiveNodeLimit.toFloat(),
@@ -181,10 +183,10 @@ private fun buildGraph(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode
     val groups = available.associateWith { track ->
         val profile = byUri[track.uri]
         when (mode) {
-            NetworkMode.DNA -> profile?.mood ?: "Unanalyzed"
-            NetworkMode.ARTIST -> track.artist.ifBlank { "Unknown" }
-            NetworkMode.BPM -> profile?.bpm?.let { "${it / 20 * 20}" } ?: "Unknown"
-            NetworkMode.KEY -> profile?.musicalKey ?: "Unknown"
+            NetworkMode.DNA -> profile?.mood ?: trNow("Unanalyzed")
+            NetworkMode.ARTIST -> track.artist.ifBlank { trNow("Unknown") }
+            NetworkMode.BPM -> profile?.bpm?.let { "${it / 20 * 20}" } ?: trNow("Unknown")
+            NetworkMode.KEY -> profile?.musicalKey ?: trNow("Unknown")
         }
     }
     val positions = available.mapIndexed { index, _ ->
@@ -230,7 +232,7 @@ private fun buildGraph(tracks: List<Track>, profiles: List<AudioDnaEntity>, mode
             positions[index] = positions[index] + Offset(force.x.coerceIn(-7f, 7f), force.y.coerceIn(-7f, 7f))
         }
     }
-    return NetworkGraph(available.mapIndexed { index, track -> NetworkNode(track, byUri[track.uri], positions[index], groups[track] ?: "Unknown") }, visibleEdges)
+    return NetworkGraph(available.mapIndexed { index, track -> NetworkNode(track, byUri[track.uri], positions[index], groups[track] ?: trNow("Unknown")) }, visibleEdges)
 }
 
 private fun connectedCluster(uri: String, graph: NetworkGraph): List<Track> {

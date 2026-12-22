@@ -147,6 +147,8 @@ fun NothingPlayerApp(
     audioDnaRepository: AudioDnaRepository,
     audioDeviceProfiles: AudioDeviceProfileRepository,
 ) {
+    val language by dev.noloquideus.nothingplayer.settings.AppLanguageStore.language.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(dev.noloquideus.nothingplayer.settings.LocalAppLanguage provides language) {
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
@@ -470,6 +472,7 @@ fun NothingPlayerApp(
             onSettings = { openSection(Routes.Settings) },
         )
         }
+    }
     }
     }
     }

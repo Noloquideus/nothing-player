@@ -58,6 +58,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import dev.noloquideus.nothingplayer.settings.tr
 
 internal enum class AudioDnaView { OVERVIEW, COMPARE, SPECTROGRAM, STRUCTURE }
 
@@ -66,9 +67,9 @@ internal fun AudioDnaModeTabs(active: AudioDnaView, onSelect: (AudioDnaView) -> 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             AudioDnaView.OVERVIEW to "DNA",
-            AudioDnaView.COMPARE to "COMPARE",
-            AudioDnaView.SPECTROGRAM to "SPECTRUM",
-            AudioDnaView.STRUCTURE to "STRUCTURE",
+            AudioDnaView.COMPARE to tr("COMPARE"),
+            AudioDnaView.SPECTROGRAM to tr("SPECTRUM"),
+            AudioDnaView.STRUCTURE to tr("STRUCTURE"),
         ).forEach { (mode, label) ->
             TextButton(
                 onClick = { onSelect(mode) },
@@ -102,15 +103,15 @@ internal fun AudioDnaCompareView(
     val comparison = second?.let { compareAudioDna(first, it) }
 
     NothingOutlineCard {
-        DnaSectionTitleForViews("DNA COMPARE")
-        Text("Compare two analyzed tracks offline", fontSize = 12.sp, color = Color.Gray)
+        DnaSectionTitleForViews(tr("DNA COMPARE"))
+        Text(tr("Compare two analyzed tracks offline"), fontSize = 12.sp, color = Color.Gray)
         Spacer(Modifier.height(8.dp))
         CompareTrackRow(firstTrack, "A", onOpenTrack)
         TextButton(onClick = { chooserOpen = true }, enabled = candidates.isNotEmpty()) {
             Text(if (secondTrack == null) "SELECT TRACK B" else "CHANGE TRACK B", color = NothingRed, letterSpacing = 1.sp)
         }
         if (secondTrack != null) CompareTrackRow(secondTrack, "B", onOpenTrack)
-        else EmptyDnaState("Analyze another available track to compare it here")
+        else EmptyDnaState(tr("Analyze another available track to compare it here"))
     }
     if (comparison != null && secondTrack != null) {
         DnaComparisonCard(comparison)
@@ -120,7 +121,7 @@ internal fun AudioDnaCompareView(
     if (chooserOpen) {
         AlertDialog(
             onDismissRequest = { chooserOpen = false },
-            title = { Text("SELECT TRACK B") },
+            title = { Text(tr("SELECT TRACK B")) },
             text = {
                 LazyColumn(Modifier.height(300.dp)) {
                     items(candidates, key = { it.uri }, contentType = { "track" }) { candidate ->
@@ -128,7 +129,7 @@ internal fun AudioDnaCompareView(
                             Modifier.fillMaxWidth().clickable { selectedUri = candidate.uri; chooserOpen = false }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ArtworkImage(candidate.artwork, "Cover", Modifier.size(42.dp), 42.dp)
+                            ArtworkImage(candidate.artwork, tr("Cover"), Modifier.size(42.dp), 42.dp)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(candidate.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -138,7 +139,7 @@ internal fun AudioDnaCompareView(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { chooserOpen = false }) { Text("CLOSE") } },
+            confirmButton = { TextButton(onClick = { chooserOpen = false }) { Text(tr("CLOSE")) } },
         )
     }
 }
@@ -150,10 +151,10 @@ private fun CompareTrackRow(track: Track?, label: String, onOpenTrack: (String) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = NothingRed, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
-        ArtworkImage(track?.artwork, "Cover", Modifier.size(44.dp), 44.dp)
+        ArtworkImage(track?.artwork, tr("Cover"), Modifier.size(44.dp), 44.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(track?.title ?: "Current track", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track?.title ?: tr("Current track"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track?.artist.orEmpty(), color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -162,11 +163,11 @@ private fun CompareTrackRow(track: Track?, label: String, onOpenTrack: (String) 
 @Composable
 private fun DnaComparisonCard(comparison: DnaComparison) {
     NothingOutlineCard {
-        DnaSectionTitleForViews("COMPARISON")
-        DnaViewMetric("SIMILARITY", "${comparison.similarity.toInt()}%")
-        DnaViewMetric("HARMONIC COMPATIBILITY", if (comparison.harmonicKnown) "${(comparison.harmonicCompatibility * 100).toInt()}% · conf ${(comparison.harmonicConfidence * 100).toInt()}%" else "Unknown")
-        DnaViewMetric("TEMPO DIFFERENCE", if (comparison.tempoKnown) "${comparison.tempoDifference} BPM · conf ${(comparison.tempoConfidence * 100).toInt()}%" else "Unknown")
-        DnaViewMetric("COVERAGE", "${(comparison.coverage * 100).toInt()}%")
+        DnaSectionTitleForViews(tr("COMPARISON"))
+        DnaViewMetric(tr("SIMILARITY"), "${comparison.similarity.toInt()}%")
+        DnaViewMetric(tr("HARMONIC COMPATIBILITY"), if (comparison.harmonicKnown) "${(comparison.harmonicCompatibility * 100).toInt()}% · conf ${(comparison.harmonicConfidence * 100).toInt()}%" else tr("Unknown"))
+        DnaViewMetric(tr("TEMPO DIFFERENCE"), if (comparison.tempoKnown) "${comparison.tempoDifference} BPM · conf ${(comparison.tempoConfidence * 100).toInt()}%" else tr("Unknown"))
+        DnaViewMetric(tr("COVERAGE"), "${(comparison.coverage * 100).toInt()}%")
         DnaViewMetric("LOUDNESS DIFFERENCE", if (comparison.loudnessDifference == 0f) "Unknown" else String.format(java.util.Locale.US, "%.1f LUFS", comparison.loudnessDifference))
     }
 }
@@ -174,23 +175,23 @@ private fun DnaComparisonCard(comparison: DnaComparison) {
 @Composable
 private fun DnaComparisonRadar(first: AudioDnaEntity, second: AudioDnaEntity) {
     NothingOutlineCard {
-        DnaSectionTitleForViews("DNA PROFILE")
+        DnaSectionTitleForViews(tr("DNA PROFILE"))
         DnaRadarChart(
             listOf(
-                "Energy" to first.energy,
-                "Bass" to first.bass,
-                "Brightness" to first.brightness,
-                "Atmosphere" to first.atmospheric,
-                "Dynamics" to first.dynamic,
-                "Rhythm" to first.rhythmic,
+                tr("Energy") to first.energy,
+                tr("Bass") to first.bass,
+                tr("Brightness") to first.brightness,
+                tr("Atmosphere") to first.atmospheric,
+                tr("Dynamics") to first.dynamic,
+                tr("Rhythm") to first.rhythmic,
             ),
             listOf(
-                "Energy" to second.energy,
-                "Bass" to second.bass,
-                "Brightness" to second.brightness,
-                "Atmosphere" to second.atmospheric,
-                "Dynamics" to second.dynamic,
-                "Rhythm" to second.rhythmic,
+                tr("Energy") to second.energy,
+                tr("Bass") to second.bass,
+                tr("Brightness") to second.brightness,
+                tr("Atmosphere") to second.atmospheric,
+                tr("Dynamics") to second.dynamic,
+                tr("Rhythm") to second.rhythmic,
             ),
             Modifier.fillMaxWidth().height(230.dp),
         )
@@ -200,7 +201,7 @@ private fun DnaComparisonRadar(first: AudioDnaEntity, second: AudioDnaEntity) {
 @Composable
 private fun DnaMetricTable(comparison: DnaComparison) {
     NothingOutlineCard {
-        DnaSectionTitleForViews("METRICS")
+        DnaSectionTitleForViews(tr("METRICS"))
         comparison.metricDifferences.forEach { metric ->
             DnaViewMetric(metric.metric, "A ${metric.firstValue.toInt()} · B ${metric.secondValue.toInt()} · Δ ${metric.difference.times(100).toInt()}%")
         }
@@ -211,9 +212,9 @@ private fun DnaMetricTable(comparison: DnaComparison) {
 internal fun AudioDnaSpectrogramView(profile: AudioDnaEntity) {
     val bands = remember(profile.spectralBandsJson) { parseSpectralBands(profile.spectralBandsJson) }
     NothingOutlineCard {
-        DnaSectionTitleForViews("SPECTROGRAM")
-        Text("Offline spectral power profile", fontSize = 12.sp, color = Color.Gray)
-        if (bands.isEmpty()) EmptyDnaState("Spectrogram data is not available. Re-run Audio DNA analysis.")
+        DnaSectionTitleForViews(tr("SPECTROGRAM"))
+        Text(tr("Offline spectral power profile"), fontSize = 12.sp, color = Color.Gray)
+        if (bands.isEmpty()) EmptyDnaState(tr("Spectrogram data is not available. Re-run Audio DNA analysis."))
         else {
             Canvas(Modifier.fillMaxWidth().height(190.dp).padding(top = 12.dp)) {
                 val columns = bands.size
@@ -231,10 +232,10 @@ internal fun AudioDnaSpectrogramView(profile: AudioDnaEntity) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("20 Hz", fontSize = 10.sp, color = Color.Gray)
-                Text("20 kHz", fontSize = 10.sp, color = Color.Gray)
+                Text(tr("20 Hz"), fontSize = 10.sp, color = Color.Gray)
+                Text(tr("20 kHz"), fontSize = 10.sp, color = Color.Gray)
             }
-            Text("Stored analyzer output contains a spectral profile, not time-sliced STFT frames yet.", fontSize = 11.sp, color = Color.Gray)
+            Text(tr("Stored analyzer output contains a spectral profile, not time-sliced STFT frames yet."), fontSize = 11.sp, color = Color.Gray)
         }
     }
 }
@@ -243,9 +244,9 @@ internal fun AudioDnaSpectrogramView(profile: AudioDnaEntity) {
 internal fun AudioDnaStructureView(profile: AudioDnaEntity) {
     val sections = remember(profile.structureJson) { parseStructure(profile.structureJson) }
     NothingOutlineCard {
-        DnaSectionTitleForViews("TRACK STRUCTURE")
-        Text("Detected sections from Audio DNA", fontSize = 12.sp, color = Color.Gray)
-        if (sections.isEmpty()) EmptyDnaState("Track structure is not available for this analysis.")
+        DnaSectionTitleForViews(tr("TRACK STRUCTURE"))
+        Text(tr("Detected sections from Audio DNA"), fontSize = 12.sp, color = Color.Gray)
+        if (sections.isEmpty()) EmptyDnaState(tr("Track structure is not available for this analysis."))
         else {
             sections.forEachIndexed { index, section ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

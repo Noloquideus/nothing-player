@@ -82,6 +82,8 @@ import kotlin.math.sin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 @Composable
@@ -209,23 +211,23 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             title = { Text("Groq BYOK") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your key stays encrypted on this phone and is sent only to Groq for transcription.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(groqKeyDraft, { groqKeyDraft = it }, singleLine = true, label = { Text("Groq API key") })
+                    Text(tr("Your key stays encrypted on this phone and is sent only to Groq for transcription."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(groqKeyDraft, { groqKeyDraft = it }, singleLine = true, label = { Text(tr("Groq API key")) })
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.saveGroqApiKey(groqKeyDraft); showGroqKeyDialog = false; viewModel.generateLyrics(track, LrcGenerationMethod.GROQ) }) { Text("SAVE & GENERATE", color = NothingRed) }
+                TextButton(onClick = { viewModel.saveGroqApiKey(groqKeyDraft); showGroqKeyDialog = false; viewModel.generateLyrics(track, LrcGenerationMethod.GROQ) }) { Text(tr("SAVE & GENERATE"), color = NothingRed) }
             },
-            dismissButton = { TextButton(onClick = { showGroqKeyDialog = false }) { Text("CANCEL") } },
+            dismissButton = { TextButton(onClick = { showGroqKeyDialog = false }) { Text(tr("CANCEL")) } },
         )
     }
     if (showHiResInfo) {
         AlertDialog(
             onDismissRequest = { showHiResInfo = false },
-            title = { Text("HI-RES AUDIO") },
+            title = { Text(tr("HI-RES AUDIO")) },
             text = { HiResAudioCard(track, track?.eqEnabled ?: eqSettings.enabled) },
             confirmButton = {
-                TextButton(onClick = { showHiResInfo = false }) { Text("CLOSE", color = NothingRed) }
+                TextButton(onClick = { showHiResInfo = false }) { Text(tr("CLOSE"), color = NothingRed) }
             },
         )
     }
@@ -244,13 +246,13 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
 
 @Composable private fun PlayerHeader(title: String, onBack: () -> Unit, showInfo: Boolean = false, onInfo: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-        if (showInfo) IconButton(onClick = onInfo) { Icon(Icons.Default.Info, "Audio information") }
+        if (showInfo) IconButton(onClick = onInfo) { Icon(Icons.Default.Info, tr("Audio information")) }
         Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
     }
 }
-private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> "LYRICS"; PlayerPanel.AUDIO -> "SPEED / PITCH"; PlayerPanel.EQUALIZER -> "EQUALIZER"; PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> "NOW PLAYING" }
+private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> trNow("LYRICS"); PlayerPanel.AUDIO -> trNow("SPEED / PITCH"); PlayerPanel.EQUALIZER -> trNow("EQUALIZER"); PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> trNow("NOW PLAYING") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -271,13 +273,13 @@ private fun QueueAndSettingsSheet(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("QUEUE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            QueueMenuAction(Icons.Default.Shuffle, if (randomEnabled) "Random · ON" else "Random", "Случайный порядок", onRandom, randomEnabled)
-            QueueMenuAction(Icons.Default.Explore, "Discovery", "Треки с наименьшим числом прослушиваний", onDiscovery, false)
-            QueueMenuAction(Icons.Default.GraphicEq, "DNA queue", "Очередь по акустическому сходству", onDna, false)
-            QueueMenuAction(Icons.Default.MusicNote, "Harmony", "Популярные треки в совместимых тональностях", onHarmony, false)
+            Text(tr("QUEUE"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            QueueMenuAction(Icons.Default.Shuffle, if (randomEnabled) tr("Random · ON") else tr("Random"), tr("Shuffle order"), onRandom, randomEnabled)
+            QueueMenuAction(Icons.Default.Explore, tr("Discovery"), tr("Tracks with the fewest plays"), onDiscovery, false)
+            QueueMenuAction(Icons.Default.GraphicEq, tr("DNA queue"), tr("Queue by acoustic similarity"), onDna, false)
+            QueueMenuAction(Icons.Default.MusicNote, tr("Harmony"), tr("Popular tracks in compatible keys"), onHarmony, false)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .7f))
-            QueueMenuAction(Icons.Default.Edit, "Edit track", "Настройки текущего трека", onEditTrack, false)
+            QueueMenuAction(Icons.Default.Edit, tr("Edit track"), tr("Current track settings"), onEditTrack, false)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -290,13 +292,13 @@ private fun QueueMenuAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) NothingRed else NothingSurface), contentAlignment = Alignment.Center) {
-            Icon(icon, title, tint = if (selected) Color.Black else NothingWhite, modifier = Modifier.size(25.dp))
+            Icon(icon, tr(title), tint = if (selected) Color.Black else NothingWhite, modifier = Modifier.size(25.dp))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(title), style = MaterialTheme.typography.titleMedium)
+            Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (selected) Icon(Icons.Default.Check, "Selected", tint = NothingRed)
+        if (selected) Icon(Icons.Default.Check, tr("Selected"), tint = NothingRed)
     }
 }
 
@@ -305,21 +307,21 @@ private fun QueueMenuAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
         if (radialProgress) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(.62f).aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                    ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize())
+                    ArtworkImage(track?.artwork, track?.title ?: tr("Artwork"), Modifier.fillMaxSize())
                 }
                 Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(track?.artist ?: "Import a track from Library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(track?.title ?: tr("Nothing playing"), style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(track?.artist ?: tr("Import a track from Library"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         } else {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                ArtworkImage(track?.artwork, track?.title ?: "Artwork", Modifier.fillMaxSize())
+                ArtworkImage(track?.artwork, track?.title ?: tr("Artwork"), Modifier.fillMaxSize())
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleLarge.copy(fontSize = 29.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track?.artist ?: "Import a track from Library", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track?.title ?: tr("Nothing playing"), style = MaterialTheme.typography.titleLarge.copy(fontSize = 29.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track?.artist ?: tr("Import a track from Library"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -338,7 +340,7 @@ private data class AudioTechnicalInfo(
 private fun HiResAudioCard(track: Track?, dspEnabled: Boolean) {
     val context = LocalContext.current
     var info by remember(track?.uri) { mutableStateOf(AudioTechnicalInfo()) }
-    var output by remember { mutableStateOf("System output") }
+    var output by remember { mutableStateOf(trNow("System output")) }
 
     LaunchedEffect(track?.uri, track?.localFilePath) {
         info = if (track == null) AudioTechnicalInfo() else withContext(Dispatchers.IO) {
@@ -351,7 +353,7 @@ private fun HiResAudioCard(track: Track?, dspEnabled: Boolean) {
             audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 ?.firstOrNull { it.isSink }
                 ?.let(::audioOutputName)
-                ?: "System output"
+                ?: trNow("System output")
         }
     }
 
@@ -364,18 +366,18 @@ private fun HiResAudioCard(track: Track?, dspEnabled: Boolean) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("HI-RES AUDIO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Original format preserved", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("HI-RES AUDIO"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("Original format preserved"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (dspEnabled) "DSP ACTIVE" else "DSP BYPASS", style = MaterialTheme.typography.labelSmall, color = if (dspEnabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (dspEnabled) tr("DSP ACTIVE") else tr("DSP BYPASS"), style = MaterialTheme.typography.labelSmall, color = if (dspEnabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AudioInfoCell("FORMAT", info.format, Modifier.weight(1f))
-                AudioInfoCell("BITRATE", info.bitrate, Modifier.weight(1f))
+                AudioInfoCell(tr("FORMAT"), info.format, Modifier.weight(1f))
+                AudioInfoCell(tr("BITRATE"), info.bitrate, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AudioInfoCell("SAMPLE RATE", info.sampleRate, Modifier.weight(1f))
-                AudioInfoCell("BIT DEPTH", info.bitDepth, Modifier.weight(1f))
+                AudioInfoCell(tr("SAMPLE RATE"), info.sampleRate, Modifier.weight(1f))
+                AudioInfoCell(tr("BIT DEPTH"), info.bitDepth, Modifier.weight(1f))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.VolumeUp, null, modifier = Modifier.size(18.dp), tint = NothingWhite)
@@ -435,15 +437,15 @@ private fun audioFormatName(mime: String, track: Track): String = when {
     mime.contains("aac", true) -> "AAC"
     else -> fileExtension(track)
 }
-private fun fileExtension(track: Track): String = (track.localFilePath ?: track.uri).substringAfterLast('.', "AUDIO").uppercase()
+private fun fileExtension(track: Track): String = (track.localFilePath ?: track.uri).substringAfterLast('.', trNow("AUDIO")).uppercase()
 private fun Float.removeTrailingZero(): String = if (this % 1f == 0f) toInt().toString() else "%.1f".format(this)
 private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type) {
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
-    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
-    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
-    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth"
-    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB audio"
-    else -> device.productName?.toString()?.takeIf(String::isNotBlank) ?: "System output"
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> trNow("Phone speaker")
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> trNow("Earpiece")
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> trNow("Wired headphones")
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> trNow("Bluetooth")
+    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> trNow("USB audio")
+    else -> device.productName?.toString()?.takeIf(String::isNotBlank) ?: trNow("System output")
 }
 
 @Composable private fun AudioContent(speed: Float, pitch: Float, onSpeed: (Float) -> Unit, onPitch: (Float) -> Unit, modifier: Modifier) {
@@ -453,9 +455,9 @@ private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type
         PitchControlCard(pitch, onPitch)
         Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Playback presets", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(tr("Playback presets"), color = Color.White, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Original" to (1f to 0f), "Slowed" to (.85f to -2f), "Nightcore" to (1.25f to 4f), "Practice" to (.75f to 0f)).forEach { (name, values) ->
+                    listOf(tr("Original") to (1f to 0f), tr("Slowed") to (.85f to -2f), tr("Nightcore") to (1.25f to 4f), tr("Practice") to (.75f to 0f)).forEach { (name, values) ->
                         Surface(
                             onClick = { onSpeed(values.first); onPitch(values.second) },
                             modifier = Modifier.weight(1f),
@@ -468,8 +470,8 @@ private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
-                        Text("Pitch lock", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Keep the musical key while changing speed", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        Text(tr("Pitch lock"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Keep the musical key while changing speed"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
                     Switch(checked = pitchLock, onCheckedChange = { pitchLock = it })
                 }
@@ -489,8 +491,8 @@ private fun SpeedControlCard(speed: Float, onSpeed: (Float) -> Unit) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Column {
-                    Text("Speed", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("Playback rate", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    Text(tr("Speed"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Playback rate"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("${"%.2f".format(speed)}x", color = NothingRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
@@ -524,16 +526,16 @@ private fun PitchControlCard(pitch: Float, onPitch: (Float) -> Unit) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Column {
-                    Text("Pitch", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("Semitones", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    Text(tr("Pitch"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Semitones"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("${if (pitch > 0) "+" else ""}${"%.1f".format(pitch)} st", color = NothingRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
             Slider(value = pitch, onValueChange = onPitch, valueRange = -6f..6f, steps = 11)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("−6 st", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                Text("Original", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                Text("+6 st", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(tr("−6 st"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(tr("Original"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(tr("+6 st"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -587,18 +589,18 @@ private fun SpeedGauge(speed: Float, modifier: Modifier) {
     val overridden = track?.eqEnabled != null
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (overridden) {
-            Text("This song uses its own equalizer.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            track?.let { TextButton(onClick = { onEditTrack(it) }) { Text("EDIT TRACK SETTINGS") } }
+            Text(tr("This song uses its own equalizer."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            track?.let { TextButton(onClick = { onEditTrack(it) }) { Text(tr("EDIT TRACK SETTINGS")) } }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PLAYER EQ", style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled, enabled = !overridden) }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text("PARAMETRIC", style = MaterialTheme.typography.labelLarge); Switch(settings.parametric, viewModel::setParametric, enabled = !overridden) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(tr("PLAYER EQ"), style = MaterialTheme.typography.titleMedium); Switch(settings.enabled, viewModel::setEnabled, enabled = !overridden) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(tr("PARAMETRIC"), style = MaterialTheme.typography.labelLarge); Switch(settings.parametric, viewModel::setParametric, enabled = !overridden) }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("PREAMP ${settings.preampDb.toInt()} dB", style = MaterialTheme.typography.labelLarge)
                 Slider(settings.preampDb, viewModel::setPreamp, valueRange = -12f..0f, enabled = !overridden)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("LIMITER", style = MaterialTheme.typography.labelSmall)
+                Text(tr("LIMITER"), style = MaterialTheme.typography.labelSmall)
                 Switch(settings.limiterEnabled, viewModel::setLimiterEnabled, enabled = !overridden)
             }
         }
@@ -626,8 +628,8 @@ private fun gainToDb(value: Float): Int = (value * 12f).toInt()
         MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 320.dp), intensity)
         Text("${track?.glyphCustomPresetId?.let { "CUSTOM" } ?: mode.name} / ${glyphStatusText(status)}", color = NothingRed)
         if (overridden) {
-            Text("This song uses its own Glyph preset.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            track?.let { TextButton(onClick = { onEditTrack(it) }) { Text("EDIT TRACK SETTINGS") } }
+            Text(tr("This song uses its own Glyph preset."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            track?.let { TextButton(onClick = { onEditTrack(it) }) { Text(tr("EDIT TRACK SETTINGS")) } }
         }
         GlyphMode.entries.chunked(2).forEach { row -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { row.forEach { item -> FilterChip(!overridden && settings.mode == item, { viewModel.setMode(item) }, label = { Text(item.name) }, modifier = Modifier.weight(1f), enabled = !overridden) } } }
         Text("INTENSITY ${(intensity * 100).toInt()}%")
@@ -682,8 +684,8 @@ private fun PlayerDock(track: Track?, state: PlaybackState, reactiveFrame: Glyph
             FeatureButton(Icons.Default.MenuBook, "Lyrics", selected == PlayerPanel.LYRICS, lyrics)
             FeatureButton(Icons.Default.AutoAwesome, "Glyph", selected == PlayerPanel.GLYPH, glyph)
             FeatureButton(Icons.Default.Speed, "Audio", selected == PlayerPanel.AUDIO, audio)
-            FeatureButton(Icons.Default.GraphicEq, "Audio DNA", false, audioDna)
-            FeatureButton(Icons.Default.MoreVert, "More settings", false, more)
+            FeatureButton(Icons.Default.GraphicEq, tr("Audio DNA"), false, audioDna)
+            FeatureButton(Icons.Default.MoreVert, tr("More settings"), false, more)
         }
     }
 }
@@ -692,8 +694,8 @@ private fun PlayerDock(track: Track?, state: PlaybackState, reactiveFrame: Glyph
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = NothingSurface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkImage(track?.artwork, "Artwork", Modifier.size(30.dp), 30.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) { Text(track?.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold); Text(track?.artist ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                ArtworkImage(track?.artwork, tr("Artwork"), Modifier.size(30.dp), 30.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) { Text(track?.title ?: tr("Nothing playing"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold); Text(track?.artist ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(onClick = previous, enabled = track != null) { Icon(Icons.Default.SkipPrevious, "Previous track") }
                 IconButton(onClick = toggle, enabled = track != null) { Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (state.isPlaying) "Pause" else "Play") }
                 IconButton(onClick = next, enabled = track != null) { Icon(Icons.Default.SkipNext, "Next track") }
@@ -729,4 +731,4 @@ private fun FeatureButton(icon: androidx.compose.ui.graphics.vector.ImageVector,
         onSeekFinished = onSeekFinished,
     )
 }
-private fun glyphStatusText(status: GlyphStatus): String = when (status) { GlyphStatus.Disabled -> "STANDBY"; GlyphStatus.Connecting -> "CONNECTING"; GlyphStatus.Ready -> "READY"; GlyphStatus.Active -> "ACTIVE"; GlyphStatus.Background -> "FOREGROUND ONLY"; GlyphStatus.SystemDisabled -> "SYSTEM GLYPHS OFF"; GlyphStatus.UnsupportedDevice -> "UNSUPPORTED DEVICE"; GlyphStatus.UpdateRequired -> "UPDATE REQUIRED"; is GlyphStatus.Error -> status.message.uppercase() }
+private fun glyphStatusText(status: GlyphStatus): String = when (status) { GlyphStatus.Disabled -> trNow("STANDBY"); GlyphStatus.Connecting -> trNow("CONNECTING"); GlyphStatus.Ready -> trNow("READY"); GlyphStatus.Active -> trNow("ACTIVE"); GlyphStatus.Background -> trNow("FOREGROUND ONLY"); GlyphStatus.SystemDisabled -> trNow("SYSTEM GLYPHS OFF"); GlyphStatus.UnsupportedDevice -> trNow("UNSUPPORTED DEVICE"); GlyphStatus.UpdateRequired -> trNow("UPDATE REQUIRED"); is GlyphStatus.Error -> status.message.uppercase() }

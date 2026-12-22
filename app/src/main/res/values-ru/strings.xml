@@ -1,4 +1,17 @@
 <resources>
+    <string name="app_name">Nothing Player</string>
+    <string name="widget_control_description">Изменяемые элементы управления Nothing Player</string>
+    <string name="widget_vinyl_description">Управление плеером в виде пластинки</string>
+    <string name="widget_glyph">Визуализация Glyph</string>
+    <string name="widget_empty_artist">Откройте приложение, чтобы включить музыку</string>
+    <string name="widget_artwork">Обложка песни</string>
+    <string name="widget_previous">Предыдущая песня</string>
+    <string name="widget_play_pause">Играть или пауза</string>
+    <string name="widget_next">Следующая песня</string>
+    <string name="widget_seek">Перемотка песни</string>
+    <string name="widget_audio_dna_title">AUDIO DNA</string>
+    <string name="widget_audio_dna_name">Nothing Player · Audio DNA</string>
+    <string name="widget_audio_dna_description">BPM, тональность, громкость и анализ Glyph для текущего трека</string>
     <string name="playback_source_unavailable">Аудиофайл недоступен. Повторяем попытку один раз.</string>
     <string name="playback_unsupported_audio">Этот аудиоформат не воспроизводится. Повторяем попытку один раз.</string>
     <string name="playback_track_skipped">Трек пропущен после неудачной повторной попытки.</string>
