@@ -1526,5 +1526,11 @@
   "Requires audio visualization permission. Glyph uses its own selected pattern; both react to the same playback. Vocal-range and percussion activity are frequency estimates, not isolated stems.": "Нужно разрешение визуализации аудио. Glyph сохраняет свой рисунок; обе визуализации реагируют на один сигнал. Вокальный диапазон и ударные оцениваются по частотам, а не выделяются из записи.",
   "Live Cover is paused by your Motion settings.": "Live Cover отключён настройками анимаций.",
   "Reset Live Cover": "Сбросить Live Cover",
-  "Restore the default style, sensitivity and color?": "Восстановить исходные стиль, чувствительность и цвет?"
+  "Restore the default style, sensitivity and color?": "Восстановить исходные стиль, чувствительность и цвет?",
+  "Sync with progress bar": "Синхронизация с прогрессбаром",
+  "Share color, sensitivity and the same musical pulse.": "Общие цвет, чувствительность и музыкальный ритм.",
+  "Select a reactive progress style and enable music reaction to animate both.": "Выберите реактивный прогрессбар и включите реакцию на музыку, чтобы обе визуализации ожили.",
+  "Shared visual color": "Общий цвет визуализаций",
+  "Changes here also update player progress. Turn sync off for independent settings.": "Изменения применяются и к прогрессбару. Отключите синхронизацию для отдельных настроек.",
+  "Restore Live Cover defaults and sync? Progress settings stay unchanged.": "Сбросить Live Cover и включить синхронизацию? Настройки прогрессбара сохранятся."
 }

@@ -314,7 +314,7 @@ fun SettingsScreen(
                                     onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
                                 )
                                 SettingsPage.PROGRESS_STYLE -> ProgressStylePage(progressBarSettings, progress)
-                                SettingsPage.LIVE_COVER -> LiveCoverSettingsPage()
+                                SettingsPage.LIVE_COVER -> LiveCoverSettingsPage(progressBarSettings, progress)
                                 SettingsPage.RECOGNITION_STYLE -> RecognitionStyleSettings()
                                 SettingsPage.MOTION -> MotionPage { openPage(SettingsPage.MOTION_LAB) }
                                 SettingsPage.MOTION_LAB -> MotionLabPage()

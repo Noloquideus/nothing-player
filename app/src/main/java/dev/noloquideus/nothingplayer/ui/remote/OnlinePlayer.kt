@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.LiveCover
+import dev.noloquideus.nothingplayer.ui.components.rememberProgressVisual
 import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
@@ -37,6 +38,7 @@ internal fun OnlinePlayer(state: RemoteMusicState, vm: RemoteMusicViewModel, pro
     val current = state.nowPlayingTrack
     val colors = MaterialTheme.colorScheme
     val progress by progressStore.settings.collectAsStateWithLifecycle(initialValue = ProgressBarSettings())
+    val visualFrame = rememberProgressVisual(state.nowPlayingId, progress.barStyle, progress.reactionMode, state.playing, analysis)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (current == null) {
             Spacer(Modifier.height(40.dp))
@@ -58,7 +60,7 @@ internal fun OnlinePlayer(state: RemoteMusicState, vm: RemoteMusicViewModel, pro
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             }
         }
-        LiveCover(analysis, state.playing, Modifier.size(if (progress.barStyle == ProgressBarStyle.RADIAL) 140.dp else 200.dp)) {
+        LiveCover(analysis, state.playing, Modifier.size(if (progress.barStyle == ProgressBarStyle.RADIAL) 140.dp else 200.dp), progress, visualFrame) {
             ArtworkImage(art, tr("Album artwork"), Modifier.fillMaxSize())
         }
         Text(current.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall, maxLines = 2, textAlign = TextAlign.Center)
@@ -69,6 +71,7 @@ internal fun OnlinePlayer(state: RemoteMusicState, vm: RemoteMusicViewModel, pro
             enabled = duration > 0, style = progress.barStyle, segments = progress.segmentStyle,
             analysis = analysis, playing = state.playing, intensity = progress.intensity,
             colorArgb = progress.colorArgb, reactionMode = progress.reactionMode,
+            visualFrame = visualFrame,
             height = when (progress.barStyle) {
                 ProgressBarStyle.RADIAL -> 160.dp
                 ProgressBarStyle.WAVEFORM, ProgressBarStyle.EQUALIZER -> 64.dp

@@ -1,7 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.components
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -12,7 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,9 +32,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
@@ -49,7 +45,6 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingDarkGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.ceil
@@ -66,32 +61,16 @@ fun StyledProgressBar(
     colorArgb: Int = DEFAULT_PROGRESS_COLOR,
     reactionMode: ProgressReactionMode = ProgressReactionMode.PLAYED,
     modifier: Modifier = Modifier, height: Dp = 64.dp,
+    visualFrame: State<ProgressVisualFrame>? = null,
     onSeekFinished: (Long) -> Unit,
 ) {
     val duration = durationMs.coerceAtLeast(1L)
     var drag by remember(trackKey) { mutableFloatStateOf(Float.NaN) }
     val seek by rememberUpdatedState(onSeekFinished)
-    val reactive = reactionMode != ProgressReactionMode.OFF && (style == ProgressBarStyle.WAVEFORM || style == ProgressBarStyle.EQUALIZER || style == ProgressBarStyle.RADIAL)
+    val reactive = isReactiveProgress(style, reactionMode)
     val rest = remember { FloatArray(ProgressSignal.COUNT) }
-    val live = remember(trackKey, style, playing) { mutableStateOf(rest) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (reactive && playing && analysis != null) {
-        LaunchedEffect(trackKey, style, analysis, lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                analysis.collectLatest { frame ->
-                    val target = ProgressSignal.levels(style, frame)
-                    val from = live.value
-                    if (!from.contentEquals(target)) {
-                        // Smooth actual capture updates, without inventing motion during silence.
-                        animate(0f, 1f, animationSpec = tween(85, easing = LinearEasing)) { f, _ ->
-                            live.value = FloatArray(target.size) { i -> from[i] + (target[i] - from[i]) * f }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    val demoPhase = if (reactive && analysis == null && animatePreview) {
+    val live = visualFrame ?: rememberProgressVisual(trackKey, style, reactionMode, playing, analysis)
+    val demoPhase = if (reactive && analysis == null && visualFrame == null && animatePreview) {
         rememberInfiniteTransition(label = "progress demo").animateFloat(
             initialValue = 0f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "demo beat",
@@ -120,7 +99,7 @@ fun StyledProgressBar(
         val progress = if (drag.isNaN()) (positionMs.toFloat() / duration).coerceIn(0f, 1f) else drag
         val amplitudes = when {
             !reactive -> rest
-            analysis != null -> if (playing) live.value else rest
+            visualFrame != null || analysis != null -> if (playing) live.value.levels else rest
             demoPhase != null -> ProgressSignal.demo(style, demoPhase.value)
             else -> demo
         }

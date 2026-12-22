@@ -74,6 +74,10 @@ import dev.noloquideus.nothingplayer.playback.PlaybackFailure
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.LiveCover
+import dev.noloquideus.nothingplayer.ui.components.ProgressVisualFrame
+import dev.noloquideus.nothingplayer.ui.components.rememberProgressVisual
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettings
+import androidx.compose.runtime.State
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import kotlinx.coroutines.flow.StateFlow
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
@@ -125,6 +129,12 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
     val globalProgress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     var panel by remember { mutableStateOf(if (openAudioOnStart) PlayerPanel.AUDIO else PlayerPanel.MAIN) }
+    val effectiveProgress = globalProgress.copy(
+        barStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle,
+        segmentStyle = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle,
+    )
+    val visualFrame = rememberProgressVisual(track?.uri, effectiveProgress.barStyle, effectiveProgress.reactionMode,
+        playback.isPlaying && !openAudioOnStart && panel != PlayerPanel.LYRICS, analysis)
     // PlaybackState is the source of truth. Do not keep a second local copy:
     // the screen can be recreated while the Media3 player keeps running.
     val speed = playback.speed
@@ -207,7 +217,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             }
             Spacer(Modifier.height(if (panel == PlayerPanel.LYRICS) 4.dp else 12.dp))
             when (panel) {
-                PlayerPanel.MAIN -> MainContent(track, globalProgress.barStyle == ProgressBarStyle.RADIAL || track?.progressBarStyle == ProgressBarStyle.RADIAL.name, Modifier.weight(1f).then(dragModifier), sharedArtworkModifier, sharedTitleModifier, analysis, playback.isPlaying)
+                PlayerPanel.MAIN -> MainContent(track, effectiveProgress.barStyle == ProgressBarStyle.RADIAL, Modifier.weight(1f).then(dragModifier), sharedArtworkModifier, sharedTitleModifier, analysis, playback.isPlaying, effectiveProgress, visualFrame)
                 PlayerPanel.LYRICS -> LyricsContent(
                     track = track,
                     positionMs = playback.positionMs,
@@ -240,7 +250,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             // underneath it.
             if (!openAudioOnStart) {
                 Box(Modifier.graphicsLayer { alpha = controlsAlpha }) {
-                    PlayerDock(track, playback, analysis, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+                    PlayerDock(track, playback, analysis, panel, effectiveProgress, visualFrame, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
                 }
             }
         }
@@ -371,17 +381,19 @@ private fun MainContent(
     sharedTitleModifier: Modifier,
     analysis: StateFlow<AudioAnalysisFrame>,
     playing: Boolean,
+    progress: ProgressBarSettings,
+    visualFrame: State<ProgressVisualFrame>,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (radialProgress) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlayerCover(track, Modifier.weight(.62f).then(sharedArtworkModifier).aspectRatio(1f), analysis, playing)
+                PlayerCover(track, Modifier.weight(.62f).then(sharedArtworkModifier).aspectRatio(1f), analysis, playing, progress, visualFrame)
                 PlayerTrackMetadata(
                     track, Modifier.weight(1f).padding(start = 16.dp).then(sharedTitleModifier), compact = true,
                 )
             }
         } else {
-            PlayerCover(track, Modifier.fillMaxWidth().padding(horizontal = 10.dp).then(sharedArtworkModifier).aspectRatio(1f), analysis, playing)
+            PlayerCover(track, Modifier.fillMaxWidth().padding(horizontal = 10.dp).then(sharedArtworkModifier).aspectRatio(1f), analysis, playing, progress, visualFrame)
             PlayerTrackMetadata(track, Modifier.fillMaxWidth().then(sharedTitleModifier), compact = false)
         }
         Spacer(Modifier.weight(1f))
@@ -389,11 +401,11 @@ private fun MainContent(
 }
 
 @Composable
-private fun PlayerCover(track: Track?, modifier: Modifier, analysis: StateFlow<AudioAnalysisFrame>, playing: Boolean) {
+private fun PlayerCover(track: Track?, modifier: Modifier, analysis: StateFlow<AudioAnalysisFrame>, playing: Boolean, progress: ProgressBarSettings, visualFrame: State<ProgressVisualFrame>) {
     val motion = LocalMotionSettings.current
     val title = track?.title ?: tr("Artwork")
     val cover = track?.artwork
-    LiveCover(analysis, playing && track != null, modifier.clip(RoundedCornerShape(18.dp)).background(NothingSurface)) {
+    LiveCover(analysis, playing && track != null, modifier.clip(RoundedCornerShape(18.dp)).background(NothingSurface), progress, visualFrame) {
         if (motion.enabled(MotionEffect.ARTWORK) && motion.animatedArtwork) {
             Crossfade(cover, modifier = Modifier.fillMaxSize(), animationSpec = motion.tween(MotionEffect.ARTWORK), label = "player artwork") {
                 ArtworkImage(it, title, Modifier.fillMaxSize())
@@ -731,13 +743,13 @@ private fun gainToDb(value: Float): Int = (value * 12f).toInt()
 }
 
 @Composable
-private fun PlayerDock(track: Track?, state: PlaybackState, analysis: kotlinx.coroutines.flow.StateFlow<dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame>, selected: PlayerPanel, globalProgress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
+private fun PlayerDock(track: Track?, state: PlaybackState, analysis: kotlinx.coroutines.flow.StateFlow<dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame>, selected: PlayerPanel, globalProgress: ProgressBarSettings, visualFrame: State<ProgressVisualFrame>, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (selected == PlayerPanel.LYRICS) {
             LyricsMiniDock(track, state, previous, next, toggle, seek)
         } else {
-            val effectiveStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle
-            val effectiveSegments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle
+            val effectiveStyle = globalProgress.barStyle
+            val effectiveSegments = globalProgress.segmentStyle
             Box(
                 Modifier.fillMaxWidth().height(if (effectiveStyle == ProgressBarStyle.RADIAL) 250.dp else if (effectiveStyle == ProgressBarStyle.WAVEFORM || effectiveStyle == ProgressBarStyle.EQUALIZER) 76.dp else 63.dp),
                 contentAlignment = Alignment.Center,
@@ -758,6 +770,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, analysis: kotlinx.co
                     intensity = globalProgress.intensity,
                     colorArgb = globalProgress.colorArgb,
                     reactionMode = globalProgress.reactionMode,
+                    visualFrame = visualFrame,
                     onSeekFinished = seek,
                 )
             }

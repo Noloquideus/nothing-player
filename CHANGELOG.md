@@ -6,6 +6,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Link Live Cover and progress bar by default: one interpolated audio response, shared RGB and sensitivity, optional independent settings, and a combined preview.
+
 - Add Live Cover for local and online playback: Pulse, Halo and Matrix styles, shared Glyph audio analysis, frequency-based bass/presence/percussion reaction, adjustable sensitivity and RGB palette, simulated previews and reset in Appearance.
 - Remove the default Now Playing title to give the artwork a cleaner header; keep Back, Audio information and optional custom theme header titles.
 

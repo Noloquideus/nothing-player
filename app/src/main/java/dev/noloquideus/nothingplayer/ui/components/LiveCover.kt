@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,6 +27,9 @@ import dev.noloquideus.nothingplayer.glyph.LiveCoverBands
 import dev.noloquideus.nothingplayer.settings.LiveCoverRepository
 import dev.noloquideus.nothingplayer.settings.LiveCoverSettings
 import dev.noloquideus.nothingplayer.settings.LiveCoverStyle
+import dev.noloquideus.nothingplayer.settings.linkedTo
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettings
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import kotlinx.coroutines.delay
@@ -40,18 +44,22 @@ internal fun LiveCover(
     analysis: StateFlow<AudioAnalysisFrame>,
     playing: Boolean,
     modifier: Modifier = Modifier,
+    progress: ProgressBarSettings,
+    visualFrame: State<ProgressVisualFrame>,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val repo = remember(context) { LiveCoverRepository(context) }
     val config by repo.settings.collectAsStateWithLifecycle(initialValue = LiveCoverSettings())
+    val resolved = config.linkedTo(progress, NothingRed.toArgb())
+    val shared = if (resolved.syncProgress) visualFrame else null
     val motion = LocalMotionSettings.current
-    val active = playing && config.style != LiveCoverStyle.OFF && motion.enabled(MotionEffect.PLAYING_ARTWORK)
-    val bands = if (active) {
+    val active = playing && resolved.style != LiveCoverStyle.OFF && motion.enabled(MotionEffect.PLAYING_ARTWORK)
+    val bands = if (active && shared == null) {
         val frame by analysis.collectAsStateWithLifecycle()
         frame.coverBands
     } else LiveCoverBands()
-    LiveCoverSurface(config, bands, modifier, artwork)
+    LiveCoverSurface(resolved, bands, modifier, shared, artwork)
 }
 
 @Composable
@@ -59,6 +67,7 @@ private fun LiveCoverSurface(
     config: LiveCoverSettings,
     bands: LiveCoverBands,
     modifier: Modifier,
+    shared: State<ProgressVisualFrame>?,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val motion = LocalMotionSettings.current
@@ -69,17 +78,18 @@ private fun LiveCoverSurface(
     val presence = animateFloatAsState(level(bands.presence), tween(duration + 20), label = "cover presence")
     val drums = animateFloatAsState(level(bands.percussion), tween(duration), label = "cover percussion")
     val accent = Color(config.color)
+    fun levels(): LiveCoverBands = if (!active) LiveCoverBands() else
+        shared?.value?.coverLevels(config.sensitivity) ?: LiveCoverBands(bass.value, presence.value, drums.value)
     Box(modifier.clip(RoundedCornerShape(18.dp))) {
         Box(Modifier.fillMaxSize().graphicsLayer {
-            val zoom = if (config.style == LiveCoverStyle.PULSE) bass.value * .065f else bass.value * .025f
+            val b = levels().bass
+            val zoom = if (config.style == LiveCoverStyle.PULSE) b * .065f else b * .025f
             scaleX = 1f + zoom
             scaleY = 1f + zoom
         }, content = artwork)
         if (!active) return@Box
         Canvas(Modifier.fillMaxSize()) {
-            val b = bass.value
-            val v = presence.value
-            val d = drums.value
+            val (b, v, d) = levels()
             val energy = maxOf(b, v, d)
             if (energy <= .003f) return@Canvas
             val side = size.minDimension
@@ -137,9 +147,9 @@ private fun LiveCoverSurface(
 }
 
 @Composable
-internal fun LiveCoverPreview(config: LiveCoverSettings, modifier: Modifier = Modifier) {
+internal fun LiveCoverPreview(config: LiveCoverSettings, modifier: Modifier = Modifier, shared: State<ProgressVisualFrame>? = null) {
     val motion = LocalMotionSettings.current
-    val active = motion.enabled(MotionEffect.PLAYING_ARTWORK) && config.style != LiveCoverStyle.OFF
+    val active = shared == null && motion.enabled(MotionEffect.PLAYING_ARTWORK) && config.style != LiveCoverStyle.OFF
     val bands by produceState(LiveCoverBands(), active, motion.powerSaving) {
         if (!active) { value = LiveCoverBands(); return@produceState }
         var t = 0f
@@ -151,7 +161,7 @@ internal fun LiveCoverPreview(config: LiveCoverSettings, modifier: Modifier = Mo
             t = (t + interval / 1000f) % 120f
         }
     }
-    LiveCoverSurface(config, bands, modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF15151A))) {
+    LiveCoverSurface(config, bands, modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF15151A)), shared) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension * .34f
             drawRect(Brush.linearGradient(listOf(Color(0xFF111116), Color(0xFF36303D), Color(0xFF101118))))
