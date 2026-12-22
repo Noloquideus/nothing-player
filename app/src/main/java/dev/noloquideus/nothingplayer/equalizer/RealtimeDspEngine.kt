@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.pow
 
-enum class DspRuntimeState { ACTIVE, FALLBACK, UNAVAILABLE, ERROR }
+enum class DspRuntimeState { IDLE, ACTIVE, FALLBACK, UNAVAILABLE, ERROR }
 
 data class DspRuntimeStatus(
     val state: DspRuntimeState,
@@ -24,37 +24,46 @@ object DspRuntimeStatusRegistry {
     private val _statuses = MutableStateFlow(
         AudioEngineType.entries.associateWith { engine ->
             DspRuntimeStatus(
-                DspRuntimeState.UNAVAILABLE,
-                "Not initialized",
+                DspRuntimeState.IDLE,
+                "Waiting for audio",
             )
         },
     )
     val statuses: StateFlow<Map<AudioEngineType, DspRuntimeStatus>> = _statuses.asStateFlow()
     private val owners = mutableMapOf<AudioEngineType, Any>()
     private val activeOwners = mutableMapOf<AudioEngineType, Any>()
-
+    private val instanceStatuses = java.util.IdentityHashMap<Any, DspRuntimeStatus>()
 
     @Synchronized fun activate(engine: AudioEngineType, owner: Any) {
-        activeOwners[engine] = owner
-        owners[engine] = owner
+        // The router wraps engines to coordinate lifetime, but the delegate
+        // publishes runtime status. Use the same identity for both paths.
+        val token = (owner as? ExclusiveEngine)?.statusOwner ?: owner
+        activeOwners[engine] = token
+        owners[engine] = token
+        instanceStatuses[token]?.let { _statuses.value = _statuses.value + (engine to it) }
     }
 
-
     @Synchronized fun update(engine: AudioEngineType, state: DspRuntimeState, message: String, owner: Any? = null) {
+        val status = DspRuntimeStatus(state, message)
         if (owner != null) {
             val active = activeOwners[engine]
-            if (active != null && active !== owner && state != DspRuntimeState.ERROR) return
             val current = owners[engine]
-            if (state == DspRuntimeState.UNAVAILABLE) {
-                if (current != null && current !== owner) return
+            if (state == DspRuntimeState.IDLE) {
+                instanceStatuses.remove(owner)
                 if (active != null && active !== owner) return
+                if (active == null && current != null && current !== owner) return
                 owners.remove(engine)
                 if (active === owner) activeOwners.remove(engine)
+                else if (_statuses.value[engine]?.state == DspRuntimeState.ERROR) return
             } else {
+                // A candidate may configure before the previous instance retires.
+                // Cache its status but only publish it when the router activates it.
+                instanceStatuses[owner] = status
+                if (active != null && active !== owner) return
                 owners[engine] = owner
             }
         }
-        _statuses.value = _statuses.value + (engine to DspRuntimeStatus(state, message))
+        _statuses.value = _statuses.value + (engine to status)
     }
 }
 
@@ -199,7 +208,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
 
     override fun close() {
         reset()
-        DspRuntimeStatusRegistry.update(AudioEngineType.FIR_CONVOLUTION_ENGINE, DspRuntimeState.UNAVAILABLE, "FIR engine released", this)
+        DspRuntimeStatusRegistry.update(AudioEngineType.FIR_CONVOLUTION_ENGINE, DspRuntimeState.IDLE, "FIR engine released", this)
     }
 
 
@@ -378,7 +387,7 @@ internal class NothingDspEngine : RealtimeDspEngine {
 
     override fun close() {
         reset()
-        DspRuntimeStatusRegistry.update(AudioEngineType.NOTHING_DSP, DspRuntimeState.UNAVAILABLE, "Nothing DSP released", this)
+        DspRuntimeStatusRegistry.update(AudioEngineType.NOTHING_DSP, DspRuntimeState.IDLE, "Nothing DSP released", this)
     }
 }
 
@@ -517,8 +526,9 @@ internal class PcmFifo(capacity: Int = 8_192, private val maxSamples: Int = 384_
 }
 
 
-private class ExclusiveEngine(private val delegate: RealtimeDspEngine) : RealtimeDspEngine {
+internal class ExclusiveEngine(private val delegate: RealtimeDspEngine) : RealtimeDspEngine {
     private val closed = AtomicBoolean(false)
+    internal val statusOwner: Any get() = delegate
     override val name: String get() = delegate.name
 
 
@@ -2084,7 +2094,7 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
         reportedNative = null
         rebuildRequired = false
         configurationError = false
-        DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.UNAVAILABLE, "Native PCM processing has not started", this)
+        DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.IDLE, "Native PCM processing has not started", this)
     }
     override fun setSettings(settings: EqualizerSettings) {
         val spec = if (settings.enabled) settings.toFfmpegFilterSpec(channels) else ""
@@ -2260,7 +2270,7 @@ internal class FfmpegNativeDspEngine : RealtimeDspEngine {
         graph = 0L
         graphSpec = ""
         pendingOutput = FloatArray(0)
-        DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.UNAVAILABLE, "FFmpeg engine released", this)
+        DspRuntimeStatusRegistry.update(AudioEngineType.FFMPEG_AUDIO_ENGINE, DspRuntimeState.IDLE, "FFmpeg engine released", this)
     }
 
 
@@ -2394,7 +2404,7 @@ internal class FaustNativeDspEngine : RealtimeDspEngine {
         reset()
         FaustNative.release(handle)
         handle = 0L
-        DspRuntimeStatusRegistry.update(AudioEngineType.FAUST_DSP_ENGINE, DspRuntimeState.UNAVAILABLE, "Native instance released", this)
+        DspRuntimeStatusRegistry.update(AudioEngineType.FAUST_DSP_ENGINE, DspRuntimeState.IDLE, "Native instance released", this)
     }
 }
 
@@ -2524,6 +2534,6 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
         rustHandle = 0L
         reportedFallback = false
         configurationError = false
-        DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.UNAVAILABLE, "SotF engine released", this)
+        DspRuntimeStatusRegistry.update(AudioEngineType.SOTF_DSP_ENGINE, DspRuntimeState.IDLE, "SotF engine released", this)
     }
 }

@@ -11,6 +11,10 @@ All notable changes to Nothing Player are documented here.
 - Add Motion Lab with 41 independently configurable effects, preview, and local/global reset.
 - Add Theme Studio with built-in and custom presets, live preview, editable palette, typography, tile layout and local JSON import/export.
 
+### Fixed
+
+- Distinguish idle DSP engines from unavailable backends, keep runtime status tied to the active native instance, and preserve supported system dynamics settings when compression is bypassed.
+
 ### Changed
 
 - Add library transfer and personal design to the roadmap.

@@ -76,6 +76,8 @@ import dev.noloquideus.nothingplayer.settings.trNow
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val runtimeStatuses by DspRuntimeStatusRegistry.statuses.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val effectiveSettings by viewModel.effectiveSettings.collectAsStateWithLifecycle()
     val audioFxDynamics by AndroidAudioFxController.dynamicsSupport.collectAsStateWithLifecycle()
     val isAudioFx = settings.engine == AudioEngineType.ANDROID_AUDIO_FX
     var effectsTab by remember { mutableStateOf(false) }
@@ -88,7 +90,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.padding(end = 6.dp).height(7.dp).fillMaxWidth(.02f).background(if (settings.enabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(8.dp)))
-                            Text(if (settings.enabled) tr("Processing active") else tr("Processing bypassed"), style = MaterialTheme.typography.labelMedium)
+                            Text(if (settings.enabled) tr("Processing enabled") else tr("Processing bypassed"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Surface(onClick = { viewModel.setEnabled(!settings.enabled) }, color = if (settings.enabled) NothingRed else NothingSurfaceHigh, shape = RoundedCornerShape(24.dp)) {
@@ -116,7 +118,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                             Box(Modifier.width(6.dp).height(34.dp).background(NothingRed, RoundedCornerShape(4.dp)))
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(currentEngine, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-                                Text(tr("ACTIVE ENGINE"), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(tr("SELECTED ENGINE"), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                             Icon(Icons.Default.ArrowDropDown, contentDescription = tr("Select engine"), tint = MaterialTheme.colorScheme.onSurface)
                         }
@@ -142,7 +144,15 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     }
                 }
                 runtimeStatuses[settings.engine]?.let { runtime ->
-                    val tint = when (runtime.state) {
+                    val displayState = if (!settings.enabled || effectiveSettings.engine != settings.engine || (!isPlaying && runtime.state == DspRuntimeState.ACTIVE)) DspRuntimeState.IDLE else runtime.state
+                    val statusText = when {
+                        !settings.enabled -> tr("Processing bypassed")
+                        isPlaying && effectiveSettings.engine != settings.engine -> tr("Current track uses") + " " + effectiveSettings.engine.displayName
+                        displayState == DspRuntimeState.IDLE -> tr("Waiting for audio")
+                        else -> runtime.message
+                    }
+                    val tint = when (displayState) {
+                        DspRuntimeState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
                         DspRuntimeState.ACTIVE -> Color(0xFF49C68A)
                         DspRuntimeState.FALLBACK -> Color(0xFFFFA52F)
                         DspRuntimeState.ERROR, DspRuntimeState.UNAVAILABLE -> NothingRed
@@ -150,7 +160,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(7.dp).height(7.dp).background(tint, RoundedCornerShape(8.dp)))
                         Text(
-                            "${runtime.state.name} · ${runtime.message}",
+                            "${displayState.name} · $statusText",
                             Modifier.padding(start = 8.dp),
                             color = tint,
                             style = MaterialTheme.typography.labelMedium,

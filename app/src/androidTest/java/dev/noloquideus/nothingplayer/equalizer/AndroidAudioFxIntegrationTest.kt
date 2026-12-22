@@ -20,16 +20,33 @@ class AndroidAudioFxIntegrationTest {
         val controller = AndroidAudioFxController()
         try {
             assertTrue(track.audioSessionId > 0)
-            val settings = EqualizerSettings(enabled = true, preampDb = -3f, bassBoostDb = 2f, clarityEnabled = true, loudnessEnabled = true,
-                dynamicBassEnabled = true, compressorEnabled = true, limiterEnabled = true).withEngine(AudioEngineType.ANDROID_AUDIO_FX)
-            assertTrue("System EQ preparation failed", controller.attach(track.audioSessionId, settings, activate = false))
-            assertTrue("System EQ activation failed", controller.attach(track.audioSessionId, settings, activate = true))
-            val status = DspRuntimeStatusRegistry.statuses.value.getValue(AudioEngineType.ANDROID_AUDIO_FX)
-            Log.i("AudioFxIntegration", "${status.state}: ${status.message}; dynamics=${AndroidAudioFxController.dynamicsSupport.value}")
-            assertTrue(status.state == DspRuntimeState.ACTIVE || status.state == DspRuntimeState.FALLBACK)
-            assertTrue("System effects did not disarm", controller.apply(settings.copy(enabled = false), activate = false))
+            track.setVolume(0f)
+            track.play()
+            track.write(ShortArray(2048), 0, 2048, AudioTrack.WRITE_NON_BLOCKING)
+            val flat = EqualizerSettings(enabled = true, limiterEnabled = true).withEngine(AudioEngineType.ANDROID_AUDIO_FX)
+            val profiles = listOf(
+                flat, // limiter only, the real-world regression on Nothing OS
+                flat.copy(dynamicBassEnabled = true),
+                flat.copy(compressorEnabled = true),
+                flat.copy(preampDb = -3f, bassBoostDb = 2f, clarityEnabled = true, loudnessEnabled = true,
+                    dynamicBassEnabled = true, compressorEnabled = true),
+                flat.copy(limiterEnabled = false),
+                flat,
+            )
+            val advertised = AndroidAudioFxController.dynamicsSupport.value.available
+            assertTrue("System EQ preparation failed", controller.attach(track.audioSessionId, flat, activate = false))
+            profiles.forEachIndexed { index, settings ->
+                assertTrue("System EQ activation failed for profile " + index, controller.attach(track.audioSessionId, settings, activate = true))
+                val status = DspRuntimeStatusRegistry.statuses.value.getValue(AudioEngineType.ANDROID_AUDIO_FX)
+                Log.i("AudioFxIntegration", "profile #" + index + ": " + status.state + ": " + status.message)
+                assertTrue(status.state == DspRuntimeState.ACTIVE || status.state == DspRuntimeState.FALLBACK)
+                if (advertised) assertEquals("Advertised dynamics rejected profile " + index + ": " + status.message,
+                    DspRuntimeState.ACTIVE, status.state)
+            }
+            assertTrue("System effects did not disarm", controller.apply(flat.copy(enabled = false), activate = false))
         } finally {
             controller.release()
+            runCatching { track.stop() }
             track.release()
         }
     }

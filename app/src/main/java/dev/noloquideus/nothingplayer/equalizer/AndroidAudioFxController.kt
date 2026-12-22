@@ -3,6 +3,7 @@ package dev.noloquideus.nothingplayer.equalizer
 import android.media.audiofx.Equalizer
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.DynamicsProcessing
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -18,7 +19,7 @@ data class AndroidAudioFxCapabilities(
 open class AndroidAudioFxController {
     private var equalizer: Equalizer? = null
     private var dynamics: DynamicsProcessing? = null
-    private var dynamicsAttempted = false
+    private var dynamicsTopology: Boolean? = null
     private var sessionId: Int = 0
 
 
@@ -27,7 +28,7 @@ open class AndroidAudioFxController {
         if (!settings.enabled) return disableInstalledOrReport()
         if (audioSessionId <= 0) {
             release()
-            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "No audio session")
+            DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.IDLE, "No audio session")
             return false
         }
         if (sessionId != audioSessionId || equalizer == null) {
@@ -92,30 +93,38 @@ open class AndroidAudioFxController {
 
     /** System-only processing, attached to exactly the same non-global audio session as EQ. */
     private fun applyDynamics(settings: EqualizerSettings, activate: Boolean): Boolean {
-        if (!dynamicsAttempted) {
-            dynamicsAttempted = true
+        val plan = AudioFxDynamicsPlan.from(settings)
+        // The Nothing/Qualcomm HAL rejects MBC band writes even if the MBC
+        // stage is disabled. A limiter-only graph must not contain MBC at all.
+        if (dynamicsTopology != plan.compressionEnabled) {
+            check(disableEffect(dynamics)) { "System dynamics failed to disarm before reconfiguration" }
+            runCatching { dynamics?.release() }
+            dynamics = null
+            dynamicsTopology = plan.compressionEnabled
             dynamics = runCatching {
                 val config = DynamicsProcessing.Config.Builder(
                     DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2,
-                    false, 0, true, 2, false, 0, true,
+                    false, 0, plan.compressionEnabled, if (plan.compressionEnabled) 2 else 0, false, 0, true,
                 ).build()
                 DynamicsProcessing(0, sessionId, config)
-            }.getOrNull()
+            }.onFailure { Log.w("NothingAudioFx", "System dynamics initialization rejected", it) }.getOrNull()
             dynamicsState.value = if (dynamics != null) AudioFxDynamicsSupport.AVAILABLE else AudioFxDynamicsSupport.UNAVAILABLE
         }
         val effect = dynamics ?: return false
-        val plan = AudioFxDynamicsPlan.from(settings)
         return runCatching {
             check(effect.hasControl()) { "System dynamics has no control of this session" }
             effect.setInputGainAllChannelsTo(plan.preampDb)
-            val mbc = DynamicsProcessing.Mbc(true, plan.compressionEnabled, 2)
-            plan.bands.forEachIndexed { index, band ->
-                mbc.setBand(index, DynamicsProcessing.MbcBand(
-                    true, band.cutoffHz, 20f, 150f, band.ratio, band.thresholdDb,
-                    6f, -90f, 1f, 0f, band.makeupDb,
-                ))
+            if (plan.compressionEnabled) {
+                val mbc = DynamicsProcessing.Mbc(true, true, 2)
+                plan.bands.forEachIndexed { index, band ->
+                    mbc.setBand(index, DynamicsProcessing.MbcBand(
+                        true, band.cutoffHz, 20f, 150f,
+                        band.ratio.coerceAtLeast(1.01f), band.thresholdDb.coerceAtMost(-1f),
+                        6f, -90f, 1f, 0f, band.makeupDb,
+                    ))
+                }
+                effect.setMbcAllChannelsTo(mbc)
             }
-            effect.setMbcAllChannelsTo(mbc)
             effect.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, plan.limiterEnabled, 0, 1f, 100f, 100f, -1f, 0f))
             val enabled = activate && plan.needed
             effect.enabled = enabled
@@ -123,6 +132,7 @@ open class AndroidAudioFxController {
             dynamicsState.value = AudioFxDynamicsSupport.AVAILABLE
             true
         }.getOrElse {
+            Log.w("NothingAudioFx", "System dynamics rejected settings for session $sessionId", it)
             // Do not hand PCM to a software engine with an enabled system effect.
             check(disableEffect(effect)) { "System dynamics failed to disarm" }
             runCatching { effect.release() }
@@ -151,7 +161,7 @@ open class AndroidAudioFxController {
             DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.ERROR, "System audio effect stayed enabled")
             return false
         }
-        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer idle")
+        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.IDLE, "System Equalizer idle")
         return true
     }
 
@@ -160,13 +170,13 @@ open class AndroidAudioFxController {
     open fun release() {
         runCatching { dynamics?.release() }
         dynamics = null
-        dynamicsAttempted = false
+        dynamicsTopology = null
         runCatching { equalizer?.release() }
         equalizer = null
         dynamicsState.value = advertisedSupport
         capabilitiesState.value = null
         sessionId = 0
-        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.UNAVAILABLE, "System Equalizer released")
+        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.IDLE, "System Equalizer released")
     }
 
 

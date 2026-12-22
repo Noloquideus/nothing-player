@@ -52,7 +52,6 @@ class ParametricEqAudioProcessor : AudioProcessor {
      * without rewriting the selected engine in the settings object.
      */
     @Volatile private var standaloneMode = false
-    private var reportedStatus: String? = null
     private var outputScratch: ByteBuffer? = null
     private var frameScratch = FloatArray(0)
     private var preampGain = 1f
@@ -74,7 +73,6 @@ class ParametricEqAudioProcessor : AudioProcessor {
 
     fun setSettings(value: EqualizerSettings) {
         settings = value
-        publishNothingDspStatus(settings)
     }
 
     fun setStandaloneMode(value: Boolean) { standaloneMode = value }
@@ -105,8 +103,6 @@ class ParametricEqAudioProcessor : AudioProcessor {
         resetMonitor()
         inputEnded = false
         processingKey = null
-        reportedStatus = null
-        publishNothingDspStatus(settings)
         return inputAudioFormat
     }
 
@@ -116,7 +112,6 @@ class ParametricEqAudioProcessor : AudioProcessor {
     override fun queueInput(input: ByteBuffer) {
         if (!input.hasRemaining()) return
         val current = if (standaloneMode && format.sampleRate > 0) settings.acceptedForRuntime(format.sampleRate) else settings
-        if (!standaloneMode) publishNothingDspStatus(current, processingPcm = true)
         ensureProcessingState(current)
         if (signalMonitoringEnabled) inputMeter.observeByteBuffer(input, format.encoding)
         val bytes = input.remaining()
@@ -165,33 +160,8 @@ class ParametricEqAudioProcessor : AudioProcessor {
         input.position(input.limit())
     }
 
-    /**
-     * A Media3 processor instance survives settings changes. Clear all time
-     * dependent state when the processing topology changes, otherwise samples
-     * captured before bypass/mode/limiter changes could leak into the output.
-     */
-    private fun publishNothingDspStatus(current: EqualizerSettings, processingPcm: Boolean = false) {
-        if (standaloneMode) return
-        val selected = current.engine == AudioEngineType.NOTHING_DSP
-        val processing = selected && current.enabled && PcmOwnerCoordinator.ownsNothingDsp()
-        val state = if (selected) DspRuntimeState.ACTIVE else DspRuntimeState.UNAVAILABLE
-        val message = when {
-            processing && processingPcm -> "Nothing DSP ready"
-            processing -> "Nothing DSP ready"
-            selected -> "Nothing DSP ready"
-            else -> "Nothing DSP idle"
-        }
-        val statusKey = "$state|$message"
-        if (reportedStatus == statusKey) return
-        reportedStatus = statusKey
-        DspRuntimeStatusRegistry.update(
-            AudioEngineType.NOTHING_DSP,
-            state,
-            message,
-        )
-    }
-
-
+    // Media3 processor instances survive settings changes; clear delayed
+    // standalone state when the processing topology changes.
     private fun ensureProcessingState(current: EqualizerSettings) {
         val key = ProcessingKey(current.enabled, current.engine, current.parametric || standaloneMode, current.limiterEnabled)
         if (key == processingKey) return

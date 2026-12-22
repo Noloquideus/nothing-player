@@ -115,7 +115,7 @@ class NothingPlayerApplication : Application() {
         glyphPresets = container.glyphPresets
         equalizerSettings = container.equalizerSettings
         audioDeviceProfiles = container.audioDeviceProfiles
-        equalizerViewModel = EqualizerViewModel(equalizerSettings, playbackRuntime.signalMetrics, playbackRuntime.inputSignalMetrics, applicationScope)
+        equalizerViewModel = EqualizerViewModel(equalizerSettings, playbackRuntime.signalMetrics, playbackRuntime.inputSignalMetrics, playbackRuntime.isPlaying, playbackRuntime.equalizerSettings, applicationScope)
         radioViewModel = RadioViewModel(
             repository = container.radioSources,
             favoritesRepository = container.radioFavorites,
