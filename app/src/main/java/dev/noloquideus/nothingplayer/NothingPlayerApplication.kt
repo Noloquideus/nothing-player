@@ -139,6 +139,7 @@ class NothingPlayerApplication : Application() {
         playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this, container.lyricsLookup)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
+        applicationScope.launch { runCatching { trackRepository.recoverStorageMove() } }
         applicationScope.launch { trackRepository.reconcileStorage() }
         applicationScope.launch {
             val taskSignals = audioDnaRepository.analysisTasks

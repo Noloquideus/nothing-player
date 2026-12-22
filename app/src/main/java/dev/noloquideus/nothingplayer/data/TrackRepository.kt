@@ -52,6 +52,7 @@ class TrackRepository(
     private val lyricsRepository = dependencies.lyrics
     private val protection = LibraryProtection(context)
     private val bundles = TrackBundleManager(context)
+    private val relocation = StorageRelocation(context, database, dao, variantDao, protection)
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val historyTracks: Flow<List<Track>> = dao.observeHistory().map { rows -> rows.map(TrackEntity::asExternalModel) }
     fun pagedTracks(query: String, artistId: Long?, artistName: String, sortMode: String = "default"): Flow<PagingData<Track>> =
@@ -696,177 +697,18 @@ class TrackRepository(
 
     fun storageLocations(): StorageLocations = StorageLocations(context)
 
-    suspend fun moveLibrary(uri: Uri): String = relocate(uri, storageLocations().libraryTree(), "Library folder saved", "Moved %d library files", { storageLocations().setLibraryTree(uri) }) { destination ->
-        val tree = storageLocations().libraryTree()
-        if (tree == null) copyPrivateLibrary(destination) else copyTreeChildren(tree, destination, audioOnly = true)
-    }
+    suspend fun previewStorageMove(kind: StorageMoveKind, uri: Uri): StorageMovePreview = relocation.preview(kind, uri)
 
-    suspend fun moveSavedFiles(uri: Uri): String = relocate(uri, storageLocations().downloadsTree(), "Saved files folder saved", "Moved %d saved files", { storageLocations().setDownloadsTree(uri) }) { destination ->
-        copyPublishedFiles(destination)
-    }
+    suspend fun moveStorage(kind: StorageMoveKind, uri: Uri): String = relocation.move(kind, uri)
 
-    suspend fun setBackupFolder(uri: Uri): String = relocate(uri, storageLocations().backupTree(), "Backup folder saved", "Moved %d backup folders", { storageLocations().setBackupTree(uri) }) { destination ->
-        val tree = storageLocations().backupTree() ?: return@relocate 0
-        copyNamedChildren(tree, destination) { name -> name.startsWith("Nothing Player backup") || name.startsWith("Nothing Player quick backup") }
-    }
+    suspend fun moveLibrary(uri: Uri): String = relocation.move(StorageMoveKind.LIBRARY, uri)
 
-    private suspend fun relocate(uri: Uri, current: Uri?, empty: String, movedLabel: String, save: () -> Unit, copy: suspend (DocumentFile) -> Int): String = withContext(Dispatchers.IO) {
-        if (storageLocations().sameTree(current, uri)) return@withContext "Already using this folder"
-        require(!storageLocations().overlaps(current, uri)) { "Choose a folder outside the current one" }
-        context.persistTree(uri)
-        val destination = storageLocations().tree(uri)
-        require(destination.canWrite()) { "Folder is not writable" }
-        val moved = copy(destination)
-        save()
-        if (moved == 0) empty else movedLabel.format(moved)
-    }
+    suspend fun moveSavedFiles(uri: Uri): String = relocation.move(StorageMoveKind.SAVED, uri)
 
-    private suspend fun copyPrivateLibrary(destination: DocumentFile): Int {
-        val root = storageLocations().privateLibrary()
-        val replacements = linkedMapOf<String, String>()
-        val created = mutableListOf<DocumentFile>()
-        try {
-            root.listFiles()?.filter { it.isDirectory }?.forEach { directory ->
-                check(destination.findFile(directory.name) == null) { "Folder already contains this library" }
-                val target = requireNotNull(destination.createDirectory(directory.name)) { "Cannot create library folder" }
-                created += target
-                directory.listFiles()?.filter { it.isFile }?.forEach { file ->
-                    val output = requireNotNull(target.createFile(mimeFor(file.extension), file.name)) { "Cannot create ${file.name}" }
-                    file.inputStream().use { context.copyToDocument(it, output.uri) }
-                    if (file.name.startsWith("audio.")) replacements[file.absolutePath] = output.uri.toString()
-                }
-            }
-            rewritePaths(replacements)
-            root.listFiles()?.forEach { it.deleteRecursively() }
-            return replacements.size
-        } catch (error: Exception) {
-            created.forEach { runCatching { it.delete() } }
-            throw error
-        }
-    }
+    suspend fun setBackupFolder(uri: Uri): String = relocation.move(StorageMoveKind.BACKUP, uri)
 
-    private suspend fun copyTreeChildren(source: Uri, destination: DocumentFile, audioOnly: Boolean): Int {
-        val root = storageLocations().tree(source)
-        return copyChildren(root, destination, audioOnly) { name -> true }
-    }
+    suspend fun recoverStorageMove() = relocation.recover()
 
-    private suspend fun copyNamedChildren(source: Uri, destination: DocumentFile, include: (String) -> Boolean): Int {
-        val root = storageLocations().tree(source)
-        return copyChildren(root, destination, audioOnly = false, include)
-    }
-
-    private suspend fun copyChildren(root: DocumentFile, destination: DocumentFile, audioOnly: Boolean, include: (String) -> Boolean): Int {
-        val replacements = linkedMapOf<String, String>()
-        val created = mutableListOf<DocumentFile>()
-        val sources = mutableListOf<DocumentFile>()
-        try {
-            root.listFiles().filter { include(it.name.orEmpty()) }.forEach { child ->
-                if (child.isDirectory) {
-                    check(destination.findFile(child.name.orEmpty()) == null) { "Folder already contains this library" }
-                    val target = requireNotNull(destination.createDirectory(child.name ?: "folder")) { "Cannot create library folder" }
-                    created += target
-                    child.listFiles().forEach { file ->
-                        if (!file.isFile) return@forEach
-                        val output = requireNotNull(target.createFile(documentMime(file.name, file.type), file.name ?: "file")) { "Cannot create saved file" }
-                        context.contentResolver.openInputStream(file.uri).use { input ->
-                            requireNotNull(input) { "Audio unavailable" }
-                            context.copyToDocument(input, output.uri)
-                        }
-                        if (!audioOnly || file.name.orEmpty().startsWith("audio.")) replacements[file.uri.toString()] = output.uri.toString()
-                    }
-                    sources += child
-                } else if (child.isFile) {
-                    val output = requireNotNull(destination.createFile(documentMime(child.name, child.type), child.name ?: "file")) { "Cannot create saved file" }
-                    created += output
-                    context.contentResolver.openInputStream(child.uri).use { input ->
-                        requireNotNull(input) { "Audio unavailable" }
-                        context.copyToDocument(input, output.uri)
-                    }
-                    replacements[child.uri.toString()] = output.uri.toString()
-                    sources += child
-                }
-            }
-            rewritePaths(replacements)
-            sources.forEach { runCatching { it.delete() } }
-            return if (audioOnly) replacements.size else sources.size
-        } catch (error: Exception) {
-            created.forEach { runCatching { it.delete() } }
-            throw error
-        }
-    }
-
-    private suspend fun copyPublishedFiles(destination: DocumentFile): Int {
-        val tree = storageLocations().downloadsTree()
-        if (tree != null) return copyChildren(storageLocations().tree(tree), destination, audioOnly = false) { true }
-        val files = publishedDownloads()
-        val replacements = linkedMapOf<String, String>()
-        val created = mutableListOf<DocumentFile>()
-        try {
-            files.forEach { (uri, name) ->
-                val output = requireNotNull(destination.createFile(documentMime(name, null), name)) { "Cannot create saved file" }
-                created += output
-                context.contentResolver.openInputStream(uri).use { input ->
-                    requireNotNull(input) { "Audio unavailable" }
-                    context.copyToDocument(input, output.uri)
-                }
-                replacements[uri.toString()] = output.uri.toString()
-            }
-            rewritePaths(replacements)
-            files.forEach { (uri, _) -> protection.deleteManagedLocation(uri.toString()) }
-            return files.size
-        } catch (error: Exception) {
-            created.forEach { runCatching { it.delete() } }
-            throw error
-        }
-    }
-
-    private fun publishedDownloads(): List<Pair<Uri, String>> {
-        val path = storageLocations().downloadsRelativePath()
-        val collection = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        return context.contentResolver.query(
-            collection,
-            arrayOf(android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME),
-            "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${android.provider.MediaStore.MediaColumns.IS_PENDING} = 0",
-            arrayOf(path),
-            null,
-        )?.use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    val uri = android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
-                    add(uri to cursor.getString(1))
-                }
-            }
-        }.orEmpty()
-    }
-
-    private suspend fun rewritePaths(replacements: Map<String, String>) {
-        if (replacements.isEmpty()) return
-        database.withTransaction {
-            replacements.forEach { (previous, next) ->
-                dao.replaceLocalFilePath(previous, next)
-                variantDao.replaceLocalFilePath(previous, next)
-            }
-        }
-    }
-
-    private fun documentMime(name: String?, type: String?): String {
-        val mime = type?.takeIf { it.isNotBlank() && it != "application/octet-stream" && it != "vnd.android.document/directory" }
-        return mime ?: mimeFor(name.orEmpty().substringAfterLast('.', ""))
-    }
-
-
-    private fun mimeFor(extension: String): String = when (extension.lowercase()) {
-        "mp3" -> "audio/mpeg"
-        "m4a" -> "audio/mp4"
-        "aac" -> "audio/aac"
-        "wav" -> "audio/wav"
-        "flac" -> "audio/flac"
-        "ogg", "opus" -> "audio/ogg"
-        "jpg", "jpeg" -> "image/jpeg"
-        "txt", "lrc" -> "text/plain"
-        "json" -> "application/json"
-        else -> "application/octet-stream"
-    }
 
     /** Export an independent snapshot. Existing files are not changed. */
     suspend fun exportLibrary(uri: Uri): ImportResult = withContext(Dispatchers.IO) {

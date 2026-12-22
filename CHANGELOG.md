@@ -4,6 +4,13 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Move only Nothing Player files, copy nested folders, verify size and checksum, and delete originals only after the database update.
+- Reject a storage folder that matches or nests inside the library, saved-files or backup folder.
+- Resume or roll back an interrupted storage move from a journal, and ask before moving files.
+- Write the update APK off the main thread and ignore a second install tap while installation is running.
+
 ## [0.10.41] - 2026-12-22
 
 ### Fixed

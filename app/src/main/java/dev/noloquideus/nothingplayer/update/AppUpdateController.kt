@@ -38,6 +38,8 @@ sealed interface UpdateTilePhase {
     data class Downloading(val version: String, val percent: Int) : UpdateTilePhase
     data class Verifying(val version: String) : UpdateTilePhase
     data class Ready(val version: String) : UpdateTilePhase
+    data class Installing(val version: String) : UpdateTilePhase
+    data class Installed(val version: String) : UpdateTilePhase
     data object UpToDate : UpdateTilePhase
     data object Offline : UpdateTilePhase
     data class Failed(val version: String?) : UpdateTilePhase
@@ -84,13 +86,13 @@ object AppUpdateController {
         val version = offer?.version
         _phase.value = when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
-                showUpToDate()
-                return
+                version?.let { UpdateTilePhase.Installed(it) } ?: UpdateTilePhase.UpToDate
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Idle
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> version?.let { UpdateTilePhase.Ready(it) } ?: UpdateTilePhase.Idle
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> version?.let { UpdateTilePhase.Installing(it) } ?: UpdateTilePhase.Idle
             else -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Failed(null)
         }
+        if (status == PackageInstaller.STATUS_SUCCESS) showInstalled()
     }
 
     private fun check(context: Context) = refresh(context, animated = true)
@@ -118,7 +120,7 @@ object AppUpdateController {
     }
 
     private fun holdsOffer(): Boolean = when (_phase.value) {
-        is UpdateTilePhase.Available, is UpdateTilePhase.Downloading, is UpdateTilePhase.Verifying, is UpdateTilePhase.Ready -> true
+        is UpdateTilePhase.Available, is UpdateTilePhase.Downloading, is UpdateTilePhase.Verifying, is UpdateTilePhase.Ready, is UpdateTilePhase.Installing -> true
         else -> false
     }
 
@@ -127,6 +129,14 @@ object AppUpdateController {
         checkJob = scope.launch {
             delay(1_600)
             if (_phase.value == UpdateTilePhase.UpToDate) _phase.value = UpdateTilePhase.Idle
+        }
+    }
+
+
+    private fun showInstalled() {
+        checkJob = scope.launch {
+            delay(1_600)
+            if (_phase.value is UpdateTilePhase.Installed) showUpToDate()
         }
     }
 
@@ -168,33 +178,39 @@ object AppUpdateController {
     private fun install(context: Context) {
         val app = context.applicationContext
         val file = packageFile ?: return
+        val version = offer?.version ?: return
+        if (_phase.value is UpdateTilePhase.Installing) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !app.packageManager.canRequestPackageInstalls()) {
             context.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             return
         }
-        runCatching {
-            val installer = app.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            params.setAppPackageName(app.packageName)
-            val sessionId = installer.createSession(params)
-            installer.openSession(sessionId).use { session ->
-                session.openWrite("base.apk", 0, file.length()).use { output ->
-                    file.inputStream().use { input -> input.copyTo(output) }
-                    session.fsync(output)
+        _phase.value = UpdateTilePhase.Installing(version)
+        scope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    val installer = app.packageManager.packageInstaller
+                    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                    params.setAppPackageName(app.packageName)
+                    val sessionId = installer.createSession(params)
+                    installer.openSession(sessionId).use { session ->
+                        session.openWrite("base.apk", 0, file.length()).use { output ->
+                            file.inputStream().use { input -> input.copyTo(output) }
+                            session.fsync(output)
+                        }
+                        val intent = Intent(app, UpdateInstallReceiver::class.java)
+                        val pending = PendingIntent.getBroadcast(
+                            app,
+                            sessionId,
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                        )
+                        session.commit(pending.intentSender)
+                    }
                 }
-                val intent = Intent(app, UpdateInstallReceiver::class.java)
-                val pending = PendingIntent.getBroadcast(
-                    app,
-                    sessionId,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                )
-                session.commit(pending.intentSender)
             }
-        }.onFailure {
-            _phase.value = UpdateTilePhase.Failed(offer?.version)
+            if (written.isFailure) _phase.value = UpdateTilePhase.Failed(offer?.version)
         }
     }
 

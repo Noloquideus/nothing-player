@@ -137,14 +137,15 @@ fun SettingsScreen(
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
     val libraryFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
-        if (uri != null) libraryViewModel.moveLibraryFolder(uri)
+        if (uri != null) libraryViewModel.prepareLibraryMove(uri)
     }
     val savedFilesFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
-        if (uri != null) libraryViewModel.moveSavedFilesFolder(uri)
+        if (uri != null) libraryViewModel.prepareSavedFilesMove(uri)
     }
     val backupFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
-        if (uri != null) libraryViewModel.setBackupFolder(uri)
+        if (uri != null) libraryViewModel.prepareBackupMove(uri)
     }
+    val storageMovePrompt by libraryViewModel.storageMovePrompt.collectAsStateWithLifecycle()
     BackHandler {
         when {
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> aboutSection = AboutSection.MAIN
@@ -222,6 +223,19 @@ fun SettingsScreen(
                 }
             },
             dismissButton = { Button(onClick = { protectionOpen = false }) { Text(tr("CLOSE")) } },
+        )
+    }
+    storageMovePrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { libraryViewModel.cancelStorageMove() },
+            title = { Text(tr("MOVE FILES")) },
+            text = { Text(tr("Move %d files (%s)?").format(prompt.files, formatMoveSize(prompt.bytes))) },
+            confirmButton = {
+                Button(onClick = { libraryViewModel.confirmStorageMove() }, enabled = !protectionBusy) {
+                    Text(tr("MOVE"))
+                }
+            },
+            dismissButton = { Button(onClick = { libraryViewModel.cancelStorageMove() }) { Text(tr("CANCEL")) } },
         )
     }
 }
@@ -810,6 +824,17 @@ private fun StoragePage(
 }
 
 
+private fun formatMoveSize(bytes: Long): String {
+    val kilobyte = 1024L
+    val megabyte = kilobyte * 1024L
+    return when {
+        bytes >= megabyte -> "${bytes / megabyte} MB"
+        bytes >= kilobyte -> "${bytes / kilobyte} KB"
+        else -> "$bytes B"
+    }
+}
+
+
 @Composable
 private fun StoragePath(title: String, path: String, enabled: Boolean, onClick: () -> Unit) {
     Column(
@@ -940,8 +965,8 @@ private fun UpdateGlyph(phase: UpdateTilePhase) {
         UpdateTilePhase.Idle -> Canvas(Modifier.size(36.dp)) { drawUpdateArrows() }
         UpdateTilePhase.Checking -> ScanningMatrix(UpdateMatrixKind.SCAN, NothingRed)
         is UpdateTilePhase.Available, is UpdateTilePhase.Downloading -> MatrixArt(UpdateMatrixKind.ARROW, 0f, NothingRed)
-        is UpdateTilePhase.Verifying -> ScanningMatrix(UpdateMatrixKind.RING, NothingRed)
-        is UpdateTilePhase.Ready, UpdateTilePhase.UpToDate -> MatrixArt(UpdateMatrixKind.CHECK, 0f, NothingWhite)
+        is UpdateTilePhase.Verifying, is UpdateTilePhase.Installing -> ScanningMatrix(UpdateMatrixKind.RING, NothingRed)
+        is UpdateTilePhase.Ready, is UpdateTilePhase.Installed, UpdateTilePhase.UpToDate -> MatrixArt(UpdateMatrixKind.CHECK, 0f, NothingWhite)
         UpdateTilePhase.Offline -> MatrixArt(UpdateMatrixKind.OFFLINE, 0f, NothingRed)
         is UpdateTilePhase.Failed -> MatrixArt(UpdateMatrixKind.ALERT, 0f, NothingRed)
     }
@@ -974,6 +999,8 @@ private fun updateTitle(phase: UpdateTilePhase): String = when (phase) {
     is UpdateTilePhase.Downloading -> trNow("DOWNLOADING")
     is UpdateTilePhase.Verifying -> trNow("VERIFYING")
     is UpdateTilePhase.Ready -> trNow("READY")
+    is UpdateTilePhase.Installing -> trNow("INSTALLING")
+    is UpdateTilePhase.Installed -> trNow("INSTALLED")
     UpdateTilePhase.UpToDate -> trNow("UP TO DATE")
     UpdateTilePhase.Offline -> trNow("OFFLINE")
     is UpdateTilePhase.Failed -> trNow("FAILED")
@@ -995,6 +1022,8 @@ private fun updateDetail(phase: UpdateTilePhase): String = when (phase) {
     is UpdateTilePhase.Downloading -> "${phase.percent}% · ${phase.version}"
     is UpdateTilePhase.Verifying -> trNow("Checking package")
     is UpdateTilePhase.Ready -> trNow("Confirm install")
+    is UpdateTilePhase.Installing -> trNow("Installing package")
+    is UpdateTilePhase.Installed -> trNow("Update installed")
     UpdateTilePhase.UpToDate -> trNow("Latest release")
     UpdateTilePhase.Offline -> trNow("Tap to retry")
     is UpdateTilePhase.Failed -> trNow("Tap to retry")

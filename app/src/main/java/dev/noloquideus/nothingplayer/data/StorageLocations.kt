@@ -64,18 +64,51 @@ class StorageLocations(private val context: Context) {
 
 
     fun sameTree(first: Uri?, second: Uri?): Boolean {
-        if (first == null || second == null) return false
-        return runCatching { DocumentsContract.getTreeDocumentId(first) == DocumentsContract.getTreeDocumentId(second) }.getOrDefault(first == second)
+        val left = first?.let(::identity)
+        val right = second?.let(::identity)
+        if (left != null && right != null) return foldersSame(left, right)
+        return first != null && first == second
     }
 
 
     fun overlaps(first: Uri?, second: Uri): Boolean {
-        if (first == null) return false
-        return runCatching {
-            val left = DocumentsContract.getTreeDocumentId(first)
-            val right = DocumentsContract.getTreeDocumentId(second)
-            left == right || left.startsWith("$right/") || right.startsWith("$left/")
-        }.getOrDefault(false)
+        val left = first?.let(::identity) ?: return false
+        val right = identity(second) ?: return false
+        return foldersConflict(left, right)
+    }
+
+
+    fun matchesCurrent(kind: StorageMoveKind, uri: Uri): Boolean {
+        val current = currentTree(kind)
+        if (current != null) return sameTree(current, uri)
+        if (kind != StorageMoveKind.SAVED) return false
+        val next = identity(uri) ?: return false
+        return foldersSame(next, defaultDownloadsIdentity())
+    }
+
+
+    fun conflictsWithOtherStorage(kind: StorageMoveKind, uri: Uri): Boolean {
+        val next = identity(uri) ?: return false
+        return occupied(kind).any { foldersConflict(next, it) }
+    }
+
+
+    fun identity(uri: Uri): FolderIdentity? = runCatching {
+        FolderIdentity(uri.authority.orEmpty(), DocumentsContract.getTreeDocumentId(uri))
+    }.getOrNull()
+
+
+    private fun currentTree(kind: StorageMoveKind): Uri? = when (kind) {
+        StorageMoveKind.LIBRARY -> libraryTree()
+        StorageMoveKind.SAVED -> downloadsTree()
+        StorageMoveKind.BACKUP -> backupTree()
+    }
+
+
+    private fun occupied(kind: StorageMoveKind): List<FolderIdentity> = buildList {
+        if (kind != StorageMoveKind.LIBRARY) libraryTree()?.let { identity(it)?.let(::add) }
+        if (kind != StorageMoveKind.SAVED) add(downloadsTree()?.let(::identity) ?: defaultDownloadsIdentity())
+        if (kind != StorageMoveKind.BACKUP) backupTree()?.let { identity(it)?.let(::add) }
     }
 
 

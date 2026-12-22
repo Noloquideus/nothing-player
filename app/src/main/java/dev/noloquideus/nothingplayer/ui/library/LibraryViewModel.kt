@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.StorageMoveKind
 import dev.noloquideus.nothingplayer.data.storageMessage
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.data.MetadataResult
@@ -326,11 +327,41 @@ class LibraryViewModel(
         "Exported ${result.imported} audio files; ${result.errors.size} failed."
     }
 
-    fun moveLibraryFolder(uri: Uri) = libraryOperation { storageMessage(repository.moveLibrary(uri)) }
+    private val _storageMovePrompt = MutableStateFlow<StorageMovePrompt?>(null)
+    val storageMovePrompt = _storageMovePrompt.asStateFlow()
 
-    fun moveSavedFilesFolder(uri: Uri) = libraryOperation { storageMessage(repository.moveSavedFiles(uri)) }
+    fun prepareLibraryMove(uri: Uri) = prepareStorageMove(StorageMoveKind.LIBRARY, uri)
 
-    fun setBackupFolder(uri: Uri) = libraryOperation { storageMessage(repository.setBackupFolder(uri)) }
+    fun prepareSavedFilesMove(uri: Uri) = prepareStorageMove(StorageMoveKind.SAVED, uri)
+
+    fun prepareBackupMove(uri: Uri) = prepareStorageMove(StorageMoveKind.BACKUP, uri)
+
+    fun confirmStorageMove() {
+        val prompt = _storageMovePrompt.value ?: return
+        _storageMovePrompt.value = null
+        libraryOperation { storageMessage(repository.moveStorage(prompt.kind, prompt.uri)) }
+    }
+
+    fun cancelStorageMove() {
+        _storageMovePrompt.value = null
+    }
+
+    private fun prepareStorageMove(kind: StorageMoveKind, uri: Uri) {
+        if (_libraryProtectionBusy.value) return
+        _libraryProtectionBusy.value = true
+        scope.launch {
+            try {
+                val preview = repository.previewStorageMove(kind, uri)
+                _storageMovePrompt.value = StorageMovePrompt(kind, uri, preview.files, preview.bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _message.value = storageMessage(error.message ?: trNow("Library operation failed"))
+            } finally {
+                _libraryProtectionBusy.value = false
+            }
+        }
+    }
 
     private val _folderImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val folderImportProgress = _folderImportProgress.asStateFlow()
@@ -485,3 +516,6 @@ class LibraryViewModel(
 
 private fun Track.belongsTo(artist: ArtistEntity): Boolean =
     ArtistNameParser.split(this.artist).any { it.equals(artist.name, ignoreCase = true) }
+
+
+data class StorageMovePrompt(val kind: StorageMoveKind, val uri: Uri, val files: Int, val bytes: Long)
