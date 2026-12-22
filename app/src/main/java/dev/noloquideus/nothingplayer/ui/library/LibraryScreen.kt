@@ -98,7 +98,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -144,6 +149,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val artistCatalog by viewModel.artistCatalog.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val motion = LocalMotionSettings.current
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
     val dragSwapThreshold = with(LocalDensity.current) { 42.dp.toPx() }
@@ -269,6 +275,12 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     val track = pagedTracks[index] ?: return@items
                     TrackRow(
                         track,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = if (motion.enabled) tween(motion.duration(160)) else null,
+                            placementSpec = if (motion.enabled && draggingUri != track.uri) tween(motion.duration(210)) else null,
+                            fadeOutSpec = if (motion.enabled) tween(motion.duration(140)) else null,
+                        ),
+                        onFavorite = { viewModel.toggleFavorite(track) },
                         selected = currentMediaId == track.uri,
                         playing = currentMediaId == track.uri && isPlaying,
                         onClick = { viewModel.play(track) },
@@ -433,21 +445,11 @@ private fun LibraryTile(
     val shape = RoundedCornerShape(20.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val tileScale by animateFloatAsState(
-        targetValue = if (pressed) 0.975f else 1f,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "library-tile-scale",
-    )
     Box(
         modifier
             .aspectRatio(1328f / 1184f)
             .clip(shape)
-            .graphicsLayer {
-                scaleX = tileScale
-                scaleY = tileScale
-                translationY = if (pressed) 1.dp.toPx() else 0f
-                shadowElevation = if (pressed) 2.dp.toPx() else 0f
-            }
+            .motionPress(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
         Image(
@@ -493,6 +495,8 @@ private fun EmptyLibrary(onImport: () -> Unit) {
 @Composable
 private fun TrackRow(
     track: Track,
+    modifier: Modifier,
+    onFavorite: () -> Unit,
     selected: Boolean,
     playing: Boolean,
     onClick: () -> Unit,
@@ -510,20 +514,21 @@ private fun TrackRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val motion = LocalMotionSettings.current
     val animatedOffset by animateFloatAsState(
         targetValue = if (isDragging) dragOffset else 0f,
         // VKX keeps the lifted row attached to the finger with a soft spring.
         // A lower stiffness avoids the visible snapping we had on every swap.
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f),
+        animationSpec = if (motion.enabled) spring(dampingRatio = 0.82f, stiffness = 260f) else snap(),
         label = "track-drag-offset",
     )
     val lift by animateFloatAsState(
         targetValue = if (isDragging) 1.012f else 1f,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
+        animationSpec = if (motion.enabled) spring(dampingRatio = 0.86f, stiffness = 300f) else snap(),
         label = "track-drag-lift",
     )
     Row(
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected || isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer {
@@ -534,10 +539,10 @@ private fun TrackRow(
                 scaleY = lift
                 shadowElevation = if (isDragging) 6.dp.toPx() else 0f
             }
-            .pointerInput(track.uri) {
+            .pointerInput(track.uri, motion.hapticFeedback) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (motion.hapticFeedback) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDragStart()
                     },
                     onDragEnd = { onDragEnd() },
@@ -560,6 +565,7 @@ private fun TrackRow(
             )
         }
         if (track.isAvailable) {
+            FavoriteButton(track.favorite, onFavorite)
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, tr("Track actions")) }
             }
@@ -578,6 +584,30 @@ private fun TrackRow(
             IconButton(onClick = onAttach) { Icon(Icons.Default.Link, tr("Attach MP3")) }
             IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, tr("Remove unavailable track")) }
         }
+    }
+}
+
+@Composable
+private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit) {
+    val motion = LocalMotionSettings.current
+    val scale = remember { Animatable(1f) }
+    var receivedState by remember { mutableStateOf(favorite) }
+    LaunchedEffect(favorite, motion) {
+        val changed = favorite != receivedState
+        receivedState = favorite
+        scale.snapTo(1f)
+        if (changed && motion.enabled) {
+            scale.animateTo(if (favorite) 1.18f else 0.88f, tween(motion.duration(80)))
+            scale.animateTo(1f, tween(motion.duration(120)))
+        }
+    }
+    IconButton(onClick = onClick) {
+        Icon(
+            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            tr(if (favorite) "Remove from favorites" else "Add to favorites"),
+            tint = if (favorite) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+        )
     }
 }
 
@@ -699,7 +729,7 @@ private fun LibraryQueueAction(icon: androidx.compose.ui.graphics.vector.ImageVe
 private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
     Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp))) {
         ArtworkImage(track.artwork, tr("Album artwork"), Modifier, 46.dp)
-        if (selected) {
+        if (selected && playing && LocalMotionSettings.current.enabled && LocalMotionSettings.current.animatedArtwork) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)))
             val transition = rememberInfiniteTransition(label = "library-playing-artwork")
             val activeAmount by animateFloatAsState(

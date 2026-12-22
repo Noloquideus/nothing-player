@@ -3,6 +3,20 @@ package dev.noloquideus.nothingplayer.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,33 +69,36 @@ fun NothingBottomNavigation(
         BottomNavItem("studio", Icons.Default.Tune, tr("Studio"), onStudio),
         BottomNavItem("settings", Icons.Default.Settings, tr("Settings"), onSettings),
     )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(86.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+    val motion = LocalMotionSettings.current
+    val index = items.indexOfFirst { it.route == selected }.coerceAtLeast(0)
+    val position by animateFloatAsState(index.toFloat(), tween(motion.duration(200)), label = "nav-indicator")
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().height(86.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        items.forEach { item ->
-            val isSelected = selected == item.route
-            val iconColor = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(onClick = item.action),
-                contentAlignment = Alignment.Center,
-            ) {
+        val cell = maxWidth / items.size
+        Box(
+            Modifier.size(52.dp).graphicsLayer {
+                translationX = (cell.toPx() * (position + .5f) - size.width / 2f)
+            }.background(NothingRed, RoundedCornerShape(16.dp)),
+        )
+        Row(Modifier.fillMaxWidth().fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+            items.forEach { item ->
+                val isSelected = selected == item.route
+                val source = remember { MutableInteractionSource() }
+                val iconColor by animateColorAsState(
+                    if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tween(motion.duration(180)), label = "nav-icon",
+                )
                 Box(
-                    Modifier
-                        .size(if (isSelected) 52.dp else 48.dp)
-                        .background(if (isSelected) NothingRed else Color.Transparent, RoundedCornerShape(16.dp)),
+                    modifier = Modifier.weight(1f).fillMaxHeight().motionPress(source)
+                        .semantics { this.selected = isSelected }
+                        .clickable(interactionSource = source, indication = null, onClick = item.action),
                     contentAlignment = Alignment.Center,
                 ) {
                     when (item.route) {
-                        "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), dev.noloquideus.nothingplayer.settings.tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
-                        else -> Icon(item.icon!!, dev.noloquideus.nothingplayer.settings.tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
+                        "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
+                        else -> Icon(item.icon!!, tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
                     }
                 }
             }

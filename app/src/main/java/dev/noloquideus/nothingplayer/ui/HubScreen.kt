@@ -2,6 +2,15 @@ package dev.noloquideus.nothingplayer.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,8 +115,15 @@ fun HubScreen(
 
 @Composable
 private fun HubTile(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val motion = LocalMotionSettings.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val surface by animateColorAsState(if (pressed && motion.enabled) Color(0xFF262626) else Color(0xFF171717), tween(motion.duration(180)), label = "tile-surface")
+    val border by animateColorAsState(if (pressed && motion.enabled) NothingRed.copy(alpha = .7f) else Color.Transparent, tween(motion.duration(180)), label = "tile-border")
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.background(Color(0xFF171717), RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(16.dp).then(modifier).aspectRatio(1f),
+        modifier.aspectRatio(1f).motionPress(source).clip(shape).background(surface).border(1.dp, border, shape)
+            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(icon, title, tint = NothingRed, modifier = Modifier.size(28.dp))

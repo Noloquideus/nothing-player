@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.components
 
+import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,8 @@ fun DnaRadarChart(
 
 @Composable
 private fun RadarPlot(primary: List<Int>, secondary: List<Int>, modifier: Modifier) {
+    val primaryMotion = visualEnvelope(primary.map { it / 100f })
+    val secondaryMotion = visualEnvelope(secondary.map { it / 100f })
     Canvas(modifier.padding(2.dp)) {
         val sides = 6
         val center = Offset(size.width / 2f, size.height / 2f)
@@ -56,11 +59,10 @@ private fun RadarPlot(primary: List<Int>, secondary: List<Int>, modifier: Modifi
             val angle = -PI / 2 + index * 2 * PI / sides
             return Offset(center.x + (radius * normalized.coerceIn(0f, 1f) * cos(angle)).toFloat(), center.y + (radius * normalized.coerceIn(0f, 1f) * sin(angle)).toFloat())
         }
-        fun polygon(values: List<Int>): Path {
+        fun polygon(values: List<Float>): Path {
             val path = Path()
             repeat(sides) { index ->
-                val value = values.getOrNull(index)?.coerceIn(0, 100) ?: 0
-                val p = point(index, value / 100f)
+                val p = point(index, values.getOrElse(index) { 0f })
                 if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
             }
             path.close()
@@ -77,11 +79,11 @@ private fun RadarPlot(primary: List<Int>, secondary: List<Int>, modifier: Modifi
         }
         repeat(sides) { index -> drawLine(Color(0xFF3A3A3A), center, point(index, 1f), 1.dp.toPx()) }
         if (secondary.isNotEmpty()) {
-            val path = polygon(secondary)
+            val path = polygon(secondaryMotion.value)
             drawPath(path, Color.LightGray.copy(alpha = .10f))
             drawPath(path, Color.LightGray.copy(alpha = .65f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
         }
-        val path = polygon(primary)
+        val path = polygon(primaryMotion.value)
         drawPath(path, NothingRed.copy(alpha = .22f))
         drawPath(path, NothingRed, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
     }

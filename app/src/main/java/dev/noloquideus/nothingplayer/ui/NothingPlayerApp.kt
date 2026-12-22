@@ -23,7 +23,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.platform.LocalDensity
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionProvider
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -110,8 +118,6 @@ private object Routes {
     const val Shazam = "shazam"
 }
 
-private const val NAVIGATION_TRANSITION_DURATION_MS = 220
-
 private fun navigationIndex(route: String?): Int = when (route) {
     Routes.Library -> 0
     Routes.Hub -> 1
@@ -121,16 +127,17 @@ private fun navigationIndex(route: String?): Int = when (route) {
     else -> -1
 }
 
-private fun navigationSlideDirection(initialRoute: String?, targetRoute: String?): SlideDirection? {
+private fun navigationDirection(initialRoute: String?, targetRoute: String?): Int {
     val initial = navigationIndex(initialRoute)
     val target = navigationIndex(targetRoute)
-    return when {
-        initial < 0 || target < 0 || initial == target -> null
-        target > initial -> SlideDirection.Left
-        else -> SlideDirection.Right
-    }
+    return if (initial >= 0 && target >= 0 && initial != target) {
+        if (target > initial) 1 else -1
+    } else 0
 }
 
+private fun isPlayerRoute(route: String?) = route == Routes.Player || route == Routes.PlayerAudio
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun NothingPlayerApp(
     libraryViewModel: LibraryViewModel,
@@ -149,6 +156,9 @@ fun NothingPlayerApp(
 ) {
     val language by dev.noloquideus.nothingplayer.settings.AppLanguageStore.language.collectAsStateWithLifecycle()
     androidx.compose.runtime.CompositionLocalProvider(dev.noloquideus.nothingplayer.settings.LocalAppLanguage provides language) {
+    MotionProvider {
+    val motion = LocalMotionSettings.current
+    val offsetPx = with(LocalDensity.current) { 20.dp.roundToPx() }
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
@@ -157,10 +167,11 @@ fun NothingPlayerApp(
         runtime.setSignalMonitoring(currentRoute == Routes.Studio || currentRoute == Routes.AudioLab)
     }
     val currentTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
-    val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+    val playingFlow = remember(playerViewModel) { playerViewModel.playbackState.map { it.isPlaying }.distinctUntilChanged() }
+    val playing by playingFlow.collectAsStateWithLifecycle(initialValue = playerViewModel.playbackState.value.isPlaying)
     var nowPlayingRevealed by remember { mutableStateOf(false) }
-    LaunchedEffect(currentTrack?.uri, playbackState.isPlaying) {
-        if (currentTrack != null && playbackState.isPlaying) nowPlayingRevealed = true
+    LaunchedEffect(currentTrack?.uri, playing) {
+        if (currentTrack != null && playing) nowPlayingRevealed = true
     }
     val showNowPlaying = currentTrack != null && nowPlayingRevealed
     val isMainScreen = currentRoute == Routes.Library ||
@@ -171,6 +182,8 @@ fun NothingPlayerApp(
     val showDock = isMainScreen && currentRoute != Routes.Albums
     // The dock is only part of the five primary navigation screens.
     val showMiniPlayer = showNowPlaying && isMainScreen
+    var lastMiniTrack by remember { mutableStateOf<dev.noloquideus.nothingplayer.model.Track?>(null) }
+    LaunchedEffect(currentTrack) { if (currentTrack != null) lastMiniTrack = currentTrack }
     val selectedSection = when {
         currentRoute == Routes.Hub -> Routes.Hub
         currentRoute == Routes.Identify -> Routes.Identify
@@ -179,6 +192,7 @@ fun NothingPlayerApp(
         else -> Routes.Library
     }
     fun openSection(route: String) {
+        if (currentRoute == route) return
         navController.navigate(route) {
             popUpTo(Routes.Library) { saveState = true }
             launchSingleTop = true
@@ -197,56 +211,51 @@ fun NothingPlayerApp(
             navController.popBackStack(Routes.Library, inclusive = false)
         }
     }
+    SharedTransitionLayout(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize()) {
     NavHost(
         navController,
         startDestination = Routes.Library,
         modifier = Modifier.fillMaxSize(),
         enterTransition = {
-            if (targetState.destination.route == Routes.Player || targetState.destination.route == Routes.PlayerAudio) {
-                slideIntoContainer(
-                    SlideDirection.Up,
-                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                ) + fadeIn(animationSpec = tween(220))
-            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
-                slideIntoContainer(
-                    it,
-                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                )
-            } ?: EnterTransition.None
+            if (!motion.enabled) EnterTransition.None else {
+                val from = initialState.destination.route
+                val to = targetState.destination.route
+                val direction = navigationDirection(from, to)
+                when {
+                    isPlayerRoute(to) -> fadeIn(tween(motion.duration(300))) +
+                        (if (motion.sharedTransitions && currentTrack != null) EnterTransition.None else slideInVertically(tween(motion.duration(330), easing = FastOutSlowInEasing)) { it })
+                    direction != 0 -> slideInHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { direction * offsetPx } + fadeIn(tween(motion.duration(180)))
+                    else -> slideInVertically(tween(motion.duration(250), easing = FastOutSlowInEasing)) { offsetPx } + fadeIn(tween(motion.duration(220)))
+                }
+            }
         },
         exitTransition = {
-            if (targetState.destination.route == Routes.Player || targetState.destination.route == Routes.PlayerAudio) {
-                fadeOut(animationSpec = tween(180))
-            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
-                slideOutOfContainer(
-                    it,
-                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                )
-            } ?: ExitTransition.None
+            if (!motion.enabled) ExitTransition.None else {
+                val direction = navigationDirection(initialState.destination.route, targetState.destination.route)
+                fadeOut(tween(motion.duration(180))) + if (direction != 0) {
+                    slideOutHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { -direction * offsetPx }
+                } else ExitTransition.None
+            }
         },
         popEnterTransition = {
-            if (initialState.destination.route == Routes.Player || initialState.destination.route == Routes.PlayerAudio) {
-                slideIntoContainer(
-                    SlideDirection.Down,
-                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                ) + fadeIn(animationSpec = tween(220))
-            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
-                slideIntoContainer(
-                    it,
-                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                )
-            } ?: EnterTransition.None
+            if (!motion.enabled) EnterTransition.None else {
+                val direction = navigationDirection(initialState.destination.route, targetState.destination.route)
+                fadeIn(tween(motion.duration(220))) + if (direction != 0) {
+                    slideInHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { direction * offsetPx }
+                } else EnterTransition.None
+            }
         },
         popExitTransition = {
-            if (initialState.destination.route == Routes.Player || initialState.destination.route == Routes.PlayerAudio) {
-                fadeOut(animationSpec = tween(180))
-            } else navigationSlideDirection(initialState.destination.route, targetState.destination.route)?.let {
-                slideOutOfContainer(
-                    it,
-                    animationSpec = tween(NAVIGATION_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                )
-            } ?: ExitTransition.None
+            if (!motion.enabled) ExitTransition.None else {
+                val direction = navigationDirection(initialState.destination.route, targetState.destination.route)
+                val player = isPlayerRoute(initialState.destination.route)
+                fadeOut(tween(motion.duration(if (player) 300 else 180))) + when {
+                    direction != 0 -> slideOutHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { -direction * offsetPx }
+                    player && motion.sharedTransitions && currentTrack != null -> ExitTransition.None
+                    else -> slideOutVertically(tween(motion.duration(if (player) 330 else 250), easing = FastOutSlowInEasing)) { if (player) it else offsetPx }
+                }
+            }
         },
     ) {
         composable(Routes.Library) {
@@ -267,7 +276,22 @@ fun NothingPlayerApp(
             )
         }
         composable(Routes.Player) {
+            val trackUri = currentTrack?.uri
+            val visibility = this
+            val share = motion.enabled && motion.sharedTransitions && trackUri != null
+            val sharedArtwork = if (share) Modifier.sharedElement(
+                rememberSharedContentState(key = "player-artwork:$trackUri"),
+                animatedVisibilityScope = visibility,
+                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+            ) else Modifier
+            val sharedTitle = if (share) Modifier.sharedBounds(
+                rememberSharedContentState(key = "player-title:$trackUri"),
+                animatedVisibilityScope = visibility,
+                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+            ) else Modifier
             NowPlayingScreen(
+                sharedArtworkModifier = sharedArtwork,
+                sharedTitleModifier = sharedTitle,
                 viewModel = playerViewModel,
                 glyphViewModel = glyphViewModel,
                 equalizerViewModel = equalizerViewModel,
@@ -279,7 +303,22 @@ fun NothingPlayerApp(
             )
         }
         composable(Routes.PlayerAudio) {
+            val trackUri = currentTrack?.uri
+            val visibility = this
+            val share = motion.enabled && motion.sharedTransitions && trackUri != null
+            val sharedArtwork = if (share) Modifier.sharedElement(
+                rememberSharedContentState(key = "player-artwork:$trackUri"),
+                animatedVisibilityScope = visibility,
+                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+            ) else Modifier
+            val sharedTitle = if (share) Modifier.sharedBounds(
+                rememberSharedContentState(key = "player-title:$trackUri"),
+                animatedVisibilityScope = visibility,
+                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+            ) else Modifier
             NowPlayingScreen(
+                sharedArtworkModifier = sharedArtwork,
+                sharedTitleModifier = sharedTitle,
                 viewModel = playerViewModel,
                 glyphViewModel = glyphViewModel,
                 equalizerViewModel = equalizerViewModel,
@@ -336,7 +375,7 @@ fun NothingPlayerApp(
                 audioDnaRepository = audioDnaRepository,
                 albumRepository = albumViewModel.repositoryForNetwork,
                 playback = playback,
-                seedUri = playbackState.currentMediaId,
+                seedUri = playback.state.collectAsStateWithLifecycle().value.currentMediaId,
                 onBack = navController::popBackStack,
                 onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
             )
@@ -431,8 +470,8 @@ fun NothingPlayerApp(
     AnimatedVisibility(
         visible = showDock,
         modifier = Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
-        exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(180)),
+        enter = if (motion.enabled) slideInVertically(initialOffsetY = { it }, animationSpec = tween(motion.duration(260), easing = FastOutSlowInEasing)) + fadeIn(tween(motion.duration(220))) else EnterTransition.None,
+        exit = if (motion.enabled) slideOutVertically(targetOffsetY = { it }, animationSpec = tween(motion.duration(220), easing = FastOutSlowInEasing)) + fadeOut(tween(motion.duration(180))) else ExitTransition.None,
     ) {
         Surface(
             modifier = Modifier
@@ -444,17 +483,31 @@ fun NothingPlayerApp(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
         Column {
-        if (showMiniPlayer) {
             AnimatedVisibility(
                 visible = showMiniPlayer,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                enter = if (motion.enabled) slideInVertically(tween(motion.duration(250))) { it } + fadeIn(tween(motion.duration(180))) else EnterTransition.None,
+                exit = if (motion.enabled) slideOutVertically(tween(motion.duration(220))) { it } + fadeOut(tween(motion.duration(180))) else ExitTransition.None,
             ) {
-                currentTrack?.let { track ->
+                (currentTrack ?: lastMiniTrack)?.let { track ->
+                    val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+                    val visibility = this
+                    val share = motion.enabled && motion.sharedTransitions
+                    val sharedArtwork = if (share) Modifier.sharedElement(
+                        rememberSharedContentState(key = "player-artwork:${track.uri}"),
+                        animatedVisibilityScope = visibility,
+                        boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                    ) else Modifier
+                    val sharedTitle = if (share) Modifier.sharedBounds(
+                        rememberSharedContentState(key = "player-title:${track.uri}"),
+                        animatedVisibilityScope = visibility,
+                        boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                    ) else Modifier
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         MiniPlayer(
                             track = track,
                             state = playbackState,
+                            sharedArtworkModifier = sharedArtwork,
+                            sharedTitleModifier = sharedTitle,
                             onOpen = { navController.navigate(Routes.Player) },
                             onTogglePlayPause = playerViewModel::togglePlayPause,
                             modifier = Modifier.fillMaxWidth(),
@@ -468,7 +521,6 @@ fun NothingPlayerApp(
                     }
                 }
             }
-        }
         NothingBottomNavigation(
             selected = selectedSection,
             onLibrary = { openSection(Routes.Library) },
@@ -483,3 +535,5 @@ fun NothingPlayerApp(
     }
     }
 }
+    }
+    }

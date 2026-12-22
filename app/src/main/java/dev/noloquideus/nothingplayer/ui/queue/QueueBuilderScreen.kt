@@ -19,6 +19,21 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -72,6 +87,7 @@ fun QueueBuilderScreen(
     val state by playback.state.collectAsStateWithLifecycle()
     var visibleQueueCount by remember(queue.size) { mutableIntStateOf(QUEUE_PAGE_SIZE) }
 
+    val motion = LocalMotionSettings.current
     LazyColumn(
         Modifier.fillMaxSize().background(SurfaceBlack).windowInsetsPadding(WindowInsets.safeDrawing),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
@@ -120,7 +136,14 @@ fun QueueBuilderScreen(
             itemsIndexed(queue.take(visibleQueueCount), key = { _, track -> track.uri }, contentType = { _, _ -> "queue_track" }) { index, track ->
                 QueueTrackRow(
                     index = index,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = if (motion.enabled) tween(motion.duration(160)) else null,
+                        placementSpec = if (motion.enabled) tween(motion.duration(220)) else null,
+                        fadeOutSpec = if (motion.enabled) tween(motion.duration(140)) else null,
+                    ),
                     track = track,
+                    lastVisibleIndex = minOf(queue.size, visibleQueueCount) - 1,
+                    onMoveTo = { target -> playback.moveQueueItem(index, target) },
                     current = state.currentMediaId == track.uri,
                     onMoveUp = { playback.moveQueueItem(index, index - 1) },
                     onMoveDown = { playback.moveQueueItem(index, index + 1) },
@@ -161,16 +184,35 @@ private fun QueueModeTile(title: String, subtitle: String, icon: ImageVector, mo
 @Composable
 private fun QueueTrackRow(
     index: Int,
+    modifier: Modifier,
     track: Track,
+    lastVisibleIndex: Int,
+    onMoveTo: (Int) -> Unit,
     current: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val motion = LocalMotionSettings.current
+    val currentMove by rememberUpdatedState(onMoveTo)
+    val currentIndex by rememberUpdatedState(index)
+    val maxIndex by rememberUpdatedState(lastVisibleIndex)
+    val haptic = LocalHapticFeedback.current
+    val spacingPx = with(LocalDensity.current) { 12.dp.toPx() }
+    var rowHeight by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val restingOffset by animateFloatAsState(
+        dragOffset,
+        if (dragging || !motion.enabled) snap() else spring(dampingRatio = 0.82f),
+        label = "queue-drag-offset",
+    )
     Surface(
         color = if (current) Color(0xFF2A1719) else TileSurface,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().onSizeChanged { rowHeight = it.height }
+            .zIndex(if (dragging) 2f else 0f)
+            .graphicsLayer { translationY = if (dragging) dragOffset else restingOffset },
     ) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${index + 1}", color = if (current) NothingRed else Muted, fontSize = 10.sp, modifier = Modifier.width(22.dp))
@@ -179,6 +221,35 @@ private fun QueueTrackRow(
                 Text(track.title, color = Color.White, fontSize = 11.sp, maxLines = 1)
                 Text(track.artist, color = Muted, fontSize = 9.sp, maxLines = 1)
             }
+            Box(
+                Modifier.size(36.dp).pointerInput(track.uri, motion.hapticFeedback, spacingPx) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            dragging = true
+                            dragOffset = 0f
+                            if (motion.hapticFeedback) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDragCancel = { dragging = false; dragOffset = 0f },
+                        onDragEnd = {
+                            val from = currentIndex
+                            val step = (rowHeight + spacingPx).coerceAtLeast(1f)
+                            val target = (from + (dragOffset / step).roundToInt()).coerceIn(0, maxIndex.coerceAtLeast(0))
+                            dragging = false
+                            dragOffset = 0f
+                            if (target != from) currentMove(target)
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            val step = rowHeight + spacingPx
+                            dragOffset = (dragOffset + amount.y).coerceIn(
+                                -currentIndex * step,
+                                (maxIndex - currentIndex).coerceAtLeast(0) * step,
+                            )
+                        },
+                    )
+                },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Reorder, tr("Hold to reorder"), tint = Muted, modifier = Modifier.size(18.dp)) }
             IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp, tr("Move up"), tint = Color.White) }
             IconButton(onClick = onMoveDown, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown, tr("Move down"), tint = Color.White) }
             IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, tr("Remove from queue"), tint = NothingRed) }

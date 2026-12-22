@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.audiolab
 
+import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -113,9 +114,10 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
                 MonitorMetric(tr("Momentary"), metrics.momentaryLufs.formatLufs(active), "LUFS")
                 MonitorMetric(tr("Short-term"), metrics.shortTermLufs.formatLufs(active), "LUFS")
             }
+            val gainReduction = visualEnvelope(listOf(metrics.gainReductionDb.takeIf { active && it.isFinite() } ?: 0f), riseMillis = 25, fallMillis = 150, epsilon = .05f)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MonitorMetric(tr("True peak"), if (active && metrics.truePeakDbtp.isFinite()) metrics.truePeakDbtp.formatDb() else "--", "dBTP")
-                MonitorMetric(tr("Gain reduction"), if (active && metrics.gainReductionDb.isFinite()) "${"%.1f".format(metrics.gainReductionDb)}" else "--", "dB")
+                MonitorMetric(tr("Gain reduction"), if (active && metrics.gainReductionDb.isFinite()) "${"%.1f".format(gainReduction.value[0])}" else "--", "dB")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MonitorMetric(tr("Integrated"), metrics.integratedLufs.formatLufs(active), "LUFS")
@@ -158,10 +160,12 @@ private fun PeakHistoryGraph(values: List<Float>, modifier: Modifier) {
 
 @Composable
 private fun SignalMeter(label: String, levelDb: Float, active: Boolean) {
+    val level = if (active && levelDb.isFinite()) ((levelDb + 60f) / 60f).coerceIn(0f, 1f) else 0f
+    val displayed = visualEnvelope(listOf(level), riseMillis = 18, fallMillis = 140)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            val filled = if (active) (((levelDb + 60f) / 60f) * 24f).toInt().coerceIn(0, 24) else 0
+            val filled = if (active) (displayed.value[0] * 24f).toInt().coerceIn(0, 24) else 0
             repeat(24) { index ->
                 Box(
                     Modifier.weight(1f).padding(vertical = 2.dp),

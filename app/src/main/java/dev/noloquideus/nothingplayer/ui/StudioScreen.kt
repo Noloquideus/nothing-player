@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui
 
+import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,7 +185,17 @@ private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, 
 @Composable
 private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Unit, modifier: Modifier) {
     StudioNamedTile(tr("SPEED / PITCH"), onClick, modifier) {
-        SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
+        val numbers = visualEnvelope(listOf(speed, pitchSemitones.toFloat()), epsilon = .005f)
+        Box(Modifier.fillMaxSize()) {
+            SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
+            val (shownSpeed, shownPitch) = numbers.value
+            Text(
+                "${"%.2f".format(shownSpeed)}× · ${"%+.0f".format(shownPitch)} st",
+                Modifier.align(Alignment.BottomCenter),
+                color = Color.LightGray,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
     }
 }
 
@@ -217,7 +228,16 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: Crossfad
 private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
     val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
     StudioNamedTile(tr("DSP PERFORMANCE"), onClick, modifier) {
-        StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
+        val liveTint = visualEnvelope(listOf(if (snapshot.live) 1f else 0f))
+        Box(Modifier.fillMaxSize()) {
+            StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
+            Text(
+                if (snapshot.live) tr("LIVE") else tr("WAITING"),
+                Modifier.align(Alignment.BottomEnd),
+                color = androidx.compose.ui.graphics.lerp(Color.Gray, Color(0xFF3FC98A), liveTint.value[0]),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
     }
 }
 
@@ -254,14 +274,16 @@ private fun StudioDspLoadChart(history: FloatArray, live: Boolean, modifier: Mod
 
 @Composable
 private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {
+    val brightness = visualEnvelope(frame.brightness, riseMillis = 25, fallMillis = 60)
     Canvas(modifier) {
         val cell = minOf(size.width / frame.width, size.height / frame.height)
         val left = (size.width - frame.width * cell) / 2f
         val top = (size.height - frame.height * cell) / 2f
+        val displayedBrightness = brightness.value
         frame.brightness.forEachIndexed { index, brightness ->
             val x = index % frame.width
             val y = index / frame.width
-            val level = brightness.coerceIn(0f, 1f)
+            val level = displayedBrightness.getOrElse(index) { brightness }.coerceIn(0f, 1f)
             drawCircle(Color.White.copy(alpha = .14f + level * .86f), cell * (.22f + level * .13f), Offset(left + (x + .5f) * cell, top + (y + .5f) * cell))
         }
     }
@@ -269,7 +291,9 @@ private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {
 
 @Composable
 private fun EqualizerMiniGraph(gains: List<Float>, preampDb: Float, enabled: Boolean, modifier: Modifier) {
+    val displayed = visualEnvelope(gains + preampDb)
     Canvas(modifier) {
+        val values = displayed.value
         val baseline = size.height * .76f
         val centerY = size.height * .53f
         val barColor = if (enabled) NothingRed else Color(0xFF777777)
@@ -280,32 +304,35 @@ private fun EqualizerMiniGraph(gains: List<Float>, preampDb: Float, enabled: Boo
                 drawCircle(Color(0xFF343434), 1.2.dp.toPx(), Offset((column + .5f) * columnWidth, y))
             }
         }
-        gains.forEachIndexed { index, gain ->
+        repeat(gains.size) { index ->
+            val gain = values.getOrElse(index) { gains[index] }
             val x = (index + .5f) * columnWidth
             val endY = centerY - gain.coerceIn(-1f, 1f) * size.height * .27f
             drawLine(Color(0xFF565656), Offset(x, baseline), Offset(x, size.height * .16f), 1.dp.toPx())
             drawLine(barColor, Offset(x, baseline), Offset(x, endY), 4.dp.toPx())
             drawCircle(Color.White.copy(alpha = if (enabled) .95f else .45f), 2.5.dp.toPx(), Offset(x, endY))
         }
-        val preampX = ((preampDb + 12f) / 18f).coerceIn(0f, 1f) * size.width
+        val preampX = ((values.last() + 12f) / 18f).coerceIn(0f, 1f) * size.width
         drawCircle(NothingRed, 3.dp.toPx(), Offset(preampX, size.height * .9f))
     }
 }
 
 @Composable
 private fun SpeedPitchDial(speed: Float, pitchSemitones: Int, modifier: Modifier) {
+    val values = visualEnvelope(listOf(speed, pitchSemitones.toFloat()))
     Canvas(modifier) {
+        val (visualSpeed, visualPitch) = values.value
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = minOf(size.width, size.height) * .34f
         val topLeft = Offset(center.x - radius, center.y - radius)
         val diameter = Size(radius * 2f, radius * 2f)
         drawArc(Color(0xFF454545), 135f, 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
-        drawArc(NothingRed, 135f, ((speed - .5f) / 1.5f).coerceIn(0f, 1f) * 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
+        drawArc(NothingRed, 135f, ((visualSpeed - .5f) / 1.5f).coerceIn(0f, 1f) * 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
         val pitchRadius = radius * .72f
         val pitchTopLeft = Offset(center.x - pitchRadius, center.y - pitchRadius)
         val pitchSize = Size(pitchRadius * 2f, pitchRadius * 2f)
         drawArc(Color(0xFF555555), 135f, 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
-        drawArc(Color.White, 135f, ((pitchSemitones + 12f) / 24f).coerceIn(0f, 1f) * 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
+        drawArc(Color.White, 135f, ((visualPitch + 12f) / 24f).coerceIn(0f, 1f) * 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
         drawLine(Color.White, center, Offset(center.x, center.y - radius * .62f), strokeWidth = 3.dp.toPx())
         drawCircle(Color.White, 4.dp.toPx(), center)
     }
@@ -313,16 +340,16 @@ private fun SpeedPitchDial(speed: Float, pitchSemitones: Int, modifier: Modifier
 
 @Composable
 private fun AudioLabMiniMonitor(metrics: AudioSignalMetrics, modifier: Modifier) {
-    Canvas(modifier) {
-        val available = metrics.available
-        val levels = listOf(
+    val available = metrics.available
+    val displayed = visualEnvelope(listOf(
             meterLevel(metrics.leftPeakDbfs, available),
             meterLevel(metrics.rightPeakDbfs, available),
             meterLevel(metrics.shortTermLoudnessDbfs, available),
             meterLevel(metrics.truePeakDbtp, available),
-        )
+    ), riseMillis = 20, fallMillis = 130)
+    Canvas(modifier) {
         val rowHeight = size.height / 4.6f
-        levels.forEachIndexed { index, value ->
+        displayed.value.forEachIndexed { index, value ->
             drawDotMeter(value, rowHeight * (index + 1.1f), size.width, index == 3)
         }
         if (metrics.clipping && available) drawCircle(NothingRed, 4.dp.toPx(), Offset(size.width - 5.dp.toPx(), 5.dp.toPx()))

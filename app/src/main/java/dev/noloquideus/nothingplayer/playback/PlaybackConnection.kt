@@ -49,6 +49,7 @@ data class PlaybackState(
     val crossfadeOverridden: Boolean = false,
     val radioReconnecting: Boolean = false,
     val playbackError: PlaybackFailure? = null,
+    val crossfadeProgress: Float? = null,
 )
 
 enum class CrossfadePreset(val title: String) {
@@ -483,6 +484,7 @@ class PlaybackConnection(
             crossfadeDurationMs = resolvedCrossfade.durationMs,
             crossfadePreset = crossfadePreset,
             crossfadeOverridden = resolvedCrossfade.overridden,
+            crossfadeProgress = crossfadeController.visualProgress,
             radioReconnecting = radioRetryJob?.isActive == true,
             playbackError = playbackError,
         )

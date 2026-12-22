@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.equalizer
 
+import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -381,22 +382,34 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 
 
 @Composable private fun ProfileCurve(settings: EqualizerSettings, correctionStrength: Float? = null) {
+    fun samples(value: EqualizerSettings) = List(80) { i ->
+        FrequencyResponseCalculator.responseDb(value, (20.0 * 1000.0.pow(i / 79.0)).toFloat())
+    }
+    val raw = remember(settings) { samples(settings) }
+    val corrected = remember(settings, correctionStrength) {
+        if (correctionStrength == null) raw else samples(settings.copy(
+            gains = settings.gains.map { it * correctionStrength },
+            preampDb = settings.preampDb * correctionStrength,
+            bassBoostDb = settings.bassBoostDb * correctionStrength,
+        ))
+    }
+    val originalDisplay = visualEnvelope(raw, epsilon = .01f)
+    val correctedDisplay = visualEnvelope(corrected, epsilon = .01f)
     Canvas(Modifier.fillMaxWidth().height(100.dp).padding(vertical = 8.dp)) {
         drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
-        fun curve(value: EqualizerSettings): Path = Path().also { path ->
+        fun curve(values: List<Float>): Path = Path().also { path ->
             repeat(80) { i ->
                 val x = size.width * i / 79f
-                val hz = (20.0 * 1000.0.pow(i / 79.0)).toFloat()
-                val db = FrequencyResponseCalculator.responseDb(value, hz)
+                val db = values[i]
                 val y = size.height / 2f - (db / 24f).coerceIn(-1f, 1f) * size.height * .45f
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
         }
         if (correctionStrength != null) {
-            drawPath(curve(settings), Color.Gray, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
-            drawPath(curve(settings.copy(gains = settings.gains.map { it * correctionStrength }, preampDb = settings.preampDb * correctionStrength, bassBoostDb = settings.bassBoostDb * correctionStrength)), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+            drawPath(curve(originalDisplay.value), Color.Gray, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+            drawPath(curve(correctedDisplay.value), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
         } else {
-            drawPath(curve(settings), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+            drawPath(curve(originalDisplay.value), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
         }
     }
 }

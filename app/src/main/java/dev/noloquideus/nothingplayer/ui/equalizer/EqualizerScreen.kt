@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.equalizer
 
+import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -320,6 +321,10 @@ private fun ParametricEqGraph(
     val maxDb = 18f
     val minFrequency = 20f
     val maxFrequency = 20_000f
+    val sampledResponse = remember(settings) {
+        List(256) { index -> FrequencyResponseCalculator.responseDb(settings, minFrequency * 10f.pow(index / 255f * 3f)) }
+    }
+    val displayedResponse = visualEnvelope(sampledResponse, epsilon = .01f)
     Canvas(
         Modifier.fillMaxWidth().height(220.dp).padding(18.dp)
             .pointerInput(settings) {
@@ -358,7 +363,7 @@ private fun ParametricEqGraph(
         repeat(256) { index ->
             val ratio = index / 255f
             val frequency = minFrequency * 10f.pow(ratio * 3f)
-            val response = FrequencyResponseCalculator.responseDb(settings, frequency)
+            val response = displayedResponse.value[index]
             val point = Offset(xFor(frequency), yFor(response))
             if (index == 0) responsePath.moveTo(point.x, point.y) else responsePath.lineTo(point.x, point.y)
         }

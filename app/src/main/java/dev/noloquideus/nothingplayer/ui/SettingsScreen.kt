@@ -9,6 +9,14 @@ import android.os.StatFs
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,7 +43,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +117,10 @@ import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.settings.PlaybackPreferences
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.LocalUpdateMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionStyle
+import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -127,7 +139,7 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, MOTION, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -152,6 +164,8 @@ fun SettingsScreen(
 ) {
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HUB.name) }
     var aboutName by rememberSaveable { mutableStateOf(AboutSection.MAIN.name) }
+    val motion = LocalMotionSettings.current
+    val pageStates = rememberSaveableStateHolder()
     val page = SettingsPage.valueOf(pageName)
     val aboutSection = AboutSection.valueOf(aboutName)
     fun openPage(next: SettingsPage) { pageName = next.name }
@@ -180,6 +194,7 @@ fun SettingsScreen(
         when {
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
             page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
+            page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.HUB -> onBack()
             else -> {
                 openPage(SettingsPage.HUB)
@@ -198,6 +213,7 @@ fun SettingsScreen(
                     page == SettingsPage.ABOUT -> "ABOUT"
                     page == SettingsPage.LANGUAGE -> "LANGUAGE"
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
+                    page == SettingsPage.MOTION -> motionLabel("MOTION", "АНИМАЦИИ")
                     page == SettingsPage.PLAYBACK -> "PLAYBACK"
                     page == SettingsPage.STORAGE -> "STORAGE"
                     page == SettingsPage.PERFORMANCE -> "DIAGNOSTICS"
@@ -212,6 +228,7 @@ fun SettingsScreen(
                     when {
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
                         page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
+                        page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
                             openPage(SettingsPage.HUB)
@@ -220,26 +237,40 @@ fun SettingsScreen(
                     }
                 },
             )
-            if (page == SettingsPage.HUB) {
-                SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { openPage(it) }
-            } else {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(remember(page, aboutSection) { ScrollState(0) }).padding(bottom = 168.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                when (page) {
-                    SettingsPage.LANGUAGE -> LanguagePage()
-                    SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress)
-                    SettingsPage.PLAYBACK -> PlaybackPage(playback, onOpenStudio)
-                    SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }, onOpenBackup) { protectionOpen = true }
-                    SettingsPage.PERFORMANCE -> PerformancePage()
-                    SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
-                    SettingsPage.PERMISSIONS -> PermissionsPage()
-                    SettingsPage.ABOUT -> AboutPage(aboutSection) { openAbout(it) }
-                    SettingsPage.EXPERIMENTAL -> ExperimentalPage(onOpenRemote)
-                    SettingsPage.HUB -> Unit
+            AnimatedContent(
+                targetState = page to aboutSection,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    fadeIn(tween(motion.duration(240))) togetherWith fadeOut(tween(motion.duration(140)))
+                },
+                label = "settings-page",
+            ) { (shownPage, shownAbout) ->
+                pageStates.SaveableStateProvider(shownPage.name + ":" + shownAbout.name) {
+                    if (shownPage == SettingsPage.HUB) {
+                        Column(Modifier.fillMaxSize()) {
+                            SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { openPage(it) }
+                        }
+                    } else {
+                        Column(
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 168.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            when (shownPage) {
+                                SettingsPage.LANGUAGE -> LanguagePage()
+                                SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress) { openPage(SettingsPage.MOTION) }
+                                SettingsPage.MOTION -> MotionPage()
+                                SettingsPage.PLAYBACK -> PlaybackPage(playback, onOpenStudio)
+                                SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }, onOpenBackup) { protectionOpen = true }
+                                SettingsPage.PERFORMANCE -> PerformancePage()
+                                SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
+                                SettingsPage.PERMISSIONS -> PermissionsPage()
+                                SettingsPage.ABOUT -> AboutPage(shownAbout) { openAbout(it) }
+                                SettingsPage.EXPERIMENTAL -> ExperimentalPage(onOpenRemote)
+                                SettingsPage.HUB -> Unit
+                            }
+                        }
+                    }
                 }
-            }
             }
         }
     }
@@ -279,6 +310,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolean = false, showDots: Boolean = false) {
+    val motion = LocalMotionSettings.current
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = if (alignStart) NothingWhite else NothingRed)
@@ -291,7 +323,13 @@ private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolea
             }
         } else {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+                AnimatedContent(
+                    targetState = title,
+                    transitionSpec = { fadeIn(tween(motion.duration(180))) togetherWith fadeOut(tween(motion.duration(120))) },
+                    label = "settings-title",
+                ) { shownTitle ->
+                    Text(tr(shownTitle), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+                }
             }
             Spacer(Modifier.size(48.dp))
         }
@@ -397,8 +435,14 @@ private fun SettingsTile(
     links: Int = 0,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val duration = LocalMotionSettings.current.duration(100)
+    val color by animateColorAsState(if (pressed) NothingSurfaceHigh else NothingSurface, tween(duration), label = "settings-tile-surface")
+    val border by animateColorAsState(if (pressed) NothingRed.copy(alpha = .30f) else Color.Transparent, tween(duration), label = "settings-tile-border")
     Column(
-        modifier.clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(14.dp),
+        modifier.motionPress(source).clip(tileShape).background(color).border(1.dp, border, tileShape)
+            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(14.dp),
     ) {
         Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.2.sp, maxLines = 1)
         if (subtitle != null) {
@@ -800,10 +844,11 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 
 
 @Composable
-private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
+private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, onOpenMotion: () -> Unit) {
     val scope = rememberCoroutineScope()
     var resetOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsAction(motionLabel("Motion", "Анимации"), motionLabel("Transitions, artwork and haptics", "Переходы, обложки и виброотклик"), onClick = onOpenMotion)
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("PLAYER PREVIEW"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(tr("Example track"), color = NothingWhite, fontWeight = FontWeight.Bold)
@@ -835,6 +880,7 @@ private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, p
             }
             SettingsNote(tr("The global style is used unless a track or playlist overrides it."))
         }
+
         SettingsAction(tr("Reset appearance"), tr("Restore the progress bar defaults"), onClick = { resetOpen = true })
     }
     if (resetOpen) {
@@ -1065,7 +1111,8 @@ private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize:
         Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = fontSize, maxLines = 1)
         return
     }
-    val paused = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    val motion = LocalMotionSettings.current
+    val paused = !motion.enabled || motion.powerSaving
     var width by remember { mutableFloatStateOf(1f) }
     val shift: Float
     val glow: Float
@@ -1073,11 +1120,11 @@ private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize:
         shift = 0.5f
         glow = 1f
     } else {
-        val transition = rememberInfiniteTransition(label = "experimental-title")
-        val animatedShift by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "experimental-shift")
-        val animatedGlow by transition.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "experimental-glow")
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(title) { entered = true }
+        val animatedShift by animateFloatAsState(if (entered) 1f else 0f, tween(motion.duration(900), easing = LinearEasing), label = "experimental-shift")
         shift = animatedShift
-        glow = animatedGlow
+        glow = 1f
     }
     Text(
         title,
@@ -1384,7 +1431,8 @@ private fun UpdateGlyph(phase: UpdateTilePhase) {
 
 @Composable
 private fun ScanningMatrix(kind: UpdateMatrixKind, color: Color) {
-    val paused = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    val motion = LocalMotionSettings.current
+    val paused = !motion.enabled || motion.powerSaving
     if (paused) {
         MatrixArt(kind, 6f, color)
         return
@@ -1850,5 +1898,49 @@ private fun ShazamSettingsContent(repository: RecognitionRepository) {
         drafts.forEach { (provider, value) -> if (value.isNotBlank()) repository.setKey(provider, value) }
         drafts = fields.associate { it.first to "" }
         revision += 1
+    }
+}
+
+@Composable
+private fun motionLabel(english: String, russian: String): String =
+    if (LocalAppLanguage.current == AppLanguage.RUSSIAN) russian else english
+
+@Composable
+private fun MotionPage() {
+    val settings = LocalMotionSettings.current
+    val update = LocalUpdateMotionSettings.current
+    Text(motionLabel("ANIMATION STYLE", "СТИЛЬ АНИМАЦИЙ"), color = NothingGray, fontWeight = FontWeight.Bold)
+    MotionStyle.entries.chunked(2).forEach { styles ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            styles.forEach { style ->
+                val label = when (style) {
+                    MotionStyle.DISABLED -> motionLabel(style.label, "Отключены")
+                    MotionStyle.FAST -> motionLabel(style.label, "Быстрые")
+                    MotionStyle.STANDARD -> motionLabel(style.label, "Стандартные")
+                    MotionStyle.SMOOTH -> motionLabel(style.label, "Плавные")
+                    MotionStyle.SYSTEM -> motionLabel(style.label, "Системные")
+                }
+                FilterChip(selected = settings.style == style, onClick = { update(settings.copy(style = style)) }, label = { Text(label) })
+            }
+        }
+    }
+    if (!settings.systemAllowsMotion) {
+        Text(motionLabel("Android has disabled animations.", "Анимации отключены в настройках Android."), color = NothingGray)
+    }
+    Text(motionLabel("VISUAL EFFECTS", "ВИЗУАЛЬНЫЕ ЭФФЕКТЫ"), color = NothingGray, fontWeight = FontWeight.Bold)
+    SettingsSwitch(motionLabel("Shared transitions", "Связанные переходы"), motionLabel("Continuous screen transformations", "Плавная трансформация экранов"), settings.sharedTransitions) {
+        update(settings.copy(sharedTransitions = it))
+    }
+    SettingsSwitch(motionLabel("Animated artwork", "Анимация обложек"), motionLabel("Now Playing and library", "Плеер и библиотека"), settings.animatedArtwork) {
+        update(settings.copy(animatedArtwork = it))
+    }
+    SettingsSwitch(motionLabel("Haptic feedback", "Виброотклик"), motionLabel("Touch and gesture response", "Отклик на нажатия и жесты"), settings.hapticFeedback) {
+        update(settings.copy(hapticFeedback = it))
+    }
+    Text(motionLabel("STUDIO VISUALIZATIONS", "ВИЗУАЛИЗАЦИИ STUDIO"), color = NothingGray, fontWeight = FontWeight.Bold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(15, 30, 60).forEach { fps ->
+            FilterChip(selected = settings.visualizationFps == fps, onClick = { update(settings.copy(visualizationFps = fps)) }, label = { Text("$fps FPS") })
+        }
     }
 }

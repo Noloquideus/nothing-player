@@ -53,6 +53,8 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     shape: Shape = RoundedCornerShape(14.dp),
+    sharedArtworkModifier: Modifier = Modifier,
+    sharedTitleModifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).semantics {
@@ -87,12 +89,12 @@ fun MiniPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))) {
+                    Box(sharedArtworkModifier.size(44.dp).clip(RoundedCornerShape(10.dp))) {
                         ArtworkImage(track.artwork, "Artwork for ${track.title}", Modifier, 44.dp)
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = NothingWhite)
+                        Text(track.title, modifier = sharedTitleModifier, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = NothingWhite)
                         Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = NothingWhite)
                         Text(
                             "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}",

@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.mixer
 
+import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                             Text(tr("Crossfade"), color = Color.White, fontWeight = FontWeight.Bold)
                             Text("${durationSeconds.toInt()} sec", color = NothingRed, fontWeight = FontWeight.SemiBold)
                         }
-                        CrossfadeGraph(playback.crossfadeDurationMs, playback.crossfadeEnabled, playback.crossfadePreset, Modifier.fillMaxWidth().height(170.dp))
+                        CrossfadeGraph(playback.crossfadeDurationMs, playback.crossfadeEnabled, playback.crossfadePreset, Modifier.fillMaxWidth().height(170.dp), playback.crossfadeProgress)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(tr("0 sec"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                             Text("${durationSeconds.toInt()} sec", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
@@ -115,25 +116,35 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset = CrossfadePreset.EQUAL_POWER, modifier: Modifier) {
-    Canvas(modifier) {
-        val red = if (enabled) NothingRed else Color(0xFF686868)
-        val green = if (enabled) Color(0xFF2BB47D) else Color(0xFF686868)
-        val points = 40
-        val redPath = Path()
-        val whitePath = Path()
-        repeat(points) { index ->
-            val x = index.toFloat() / (points - 1) * size.width
-            val progress = index.toFloat() / (points - 1)
-            val smooth = when (preset) {
-                CrossfadePreset.EQUAL_POWER -> progress
-                CrossfadePreset.LINEAR -> progress
+fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset = CrossfadePreset.EQUAL_POWER, modifier: Modifier, liveProgress: Float? = null) {
+    val points = 40
+    val gains = remember(preset) {
+        List(points * 2) { sample ->
+            val progress = (sample / 2).toFloat() / (points - 1)
+            val curve = when (preset) {
+                CrossfadePreset.EQUAL_POWER, CrossfadePreset.LINEAR -> progress
                 CrossfadePreset.SMOOTH -> progress * progress * (3f - 2f * progress)
                 CrossfadePreset.LONG_BLEND -> progress * progress * progress * (progress * (progress * 6f - 15f) + 10f)
                 CrossfadePreset.QUICK_CUT -> ((progress - .65f) / .35f).coerceIn(0f, 1f)
             }
-            val fadeOut = if (preset == CrossfadePreset.EQUAL_POWER) cos(progress * (Math.PI.toFloat() / 2f)) else 1f - smooth
-            val fadeIn = if (preset == CrossfadePreset.EQUAL_POWER) sin(progress * (Math.PI.toFloat() / 2f)) else smooth
+            if (sample % 2 == 0) {
+                if (preset == CrossfadePreset.EQUAL_POWER) cos(progress * (Math.PI.toFloat() / 2f)) else 1f - curve
+            } else {
+                if (preset == CrossfadePreset.EQUAL_POWER) sin(progress * (Math.PI.toFloat() / 2f)) else curve
+            }
+        }
+    }
+    val displayed = visualEnvelope(gains)
+    val phase = visualEnvelope(listOf(liveProgress ?: 0f), riseMillis = 80, fallMillis = 35)
+    Canvas(modifier) {
+        val red = if (enabled) NothingRed else Color(0xFF686868)
+        val green = if (enabled) Color(0xFF2BB47D) else Color(0xFF686868)
+        val redPath = Path()
+        val whitePath = Path()
+        repeat(points) { index ->
+            val x = index.toFloat() / (points - 1) * size.width
+            val fadeOut = displayed.value[index * 2]
+            val fadeIn = displayed.value[index * 2 + 1]
             val redY = size.height * (.12f + (1f - fadeOut) * .76f)
             val greenY = size.height * (.88f - fadeIn * .76f)
             if (index == 0) { redPath.moveTo(x, redY); whitePath.moveTo(x, greenY) }
@@ -145,5 +156,10 @@ fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset =
         }
         drawPath(redPath, red, style = Stroke(3.dp.toPx()))
         drawPath(whitePath, green, style = Stroke(3.dp.toPx()))
+        if (liveProgress != null) {
+            val x = phase.value[0].coerceIn(0f, 1f) * size.width
+            drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
+            drawCircle(Color.White, 4.dp.toPx(), Offset(x, size.height / 2f))
+        }
     }
 }

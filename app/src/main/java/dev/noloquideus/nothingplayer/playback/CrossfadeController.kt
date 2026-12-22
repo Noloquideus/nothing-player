@@ -55,6 +55,9 @@ internal class CrossfadeController(
     private var overlapMediaId: String? = null
     private var overlapJob: Job? = null
     private var suppressTransitionFade = false
+    // Read-only UI snapshot, updated after the existing gain commands are applied.
+    var visualProgress: Float? = null
+        private set
 
     fun maybeStart(player: Player) {
         // A paused track must never prepare or start the secondary player.
@@ -145,11 +148,13 @@ internal class CrossfadeController(
                     val (outgoing, incoming, safetyGain) = crossfadeGains(presetProvider(), progress)
                     player.volume = baseVolumeProvider(mediaId) * outgoing * safetyGain
                     secondary.volume = baseVolumeProvider(nextItem.mediaId) * incoming * safetyGain
+                    visualProgress = progress
                     delay(20L)
                 }
                 if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
                 val nextPosition = secondary.currentPosition.coerceAtLeast(0L)
                 secondary.pause()
+                visualProgress = null
                 suppressTransitionFade = true
                 runtime.setPauseAtEnd(false)
                 player.seekToNextMediaItem()
@@ -161,6 +166,7 @@ internal class CrossfadeController(
                 secondary.volume = 0f
                 overlapMediaId = null
             } finally {
+                visualProgress = null
                 if (!handedOff) {
                     secondary.pause()
                     secondary.clearMediaItems()
@@ -175,6 +181,7 @@ internal class CrossfadeController(
     }
 
     fun cancel() {
+        visualProgress = null
         overlapJob?.cancel()
         overlapJob = null
         overlapMediaId = null

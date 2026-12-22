@@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -93,6 +100,9 @@ fun ArtistSheet(
     onDismiss: () -> Unit,
 ) {
     var sortMenu by remember { mutableStateOf(false) }
+    val listMotion = LocalMotionSettings.current
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     val artist = artists.firstOrNull { it.id == selectedId }
     if (artist == null) {
         FullScreenOverlay(tr("ARTISTS."), "${artists.size} artists · ${catalog.memberships} track memberships", onDismiss) {
@@ -126,12 +136,12 @@ fun ArtistSheet(
                     IconButton(onClick = { onGridChange(false) }) { Icon(Icons.Default.ViewList, tr("List"), tint = if (!uiState.grid) NothingWhite else NothingDarkGray) }
                 }
                 if (uiState.grid) {
-                    LazyVerticalGrid(columns = GridCells.Fixed(2), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-card" }) { item -> ArtistCard(item, catalog.tracksByArtist[item.id].orEmpty()) { onSelect(item.id) } }
+                    LazyVerticalGrid(columns = GridCells.Fixed(2), state = gridState, verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-card" }) { item -> ArtistCard(item, catalog.tracksByArtist[item.id].orEmpty(), Modifier.animateItem(fadeInSpec = if (listMotion.enabled) tween(listMotion.duration(160)) else null, placementSpec = if (listMotion.enabled) tween(listMotion.duration(210)) else null, fadeOutSpec = if (listMotion.enabled) tween(listMotion.duration(140)) else null)) { onSelect(item.id) } }
                     }
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-row" }) { item -> ArtistRow(item, catalog.tracksByArtist[item.id].orEmpty()) { onSelect(item.id) } }
+                    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-row" }) { item -> ArtistRow(item, catalog.tracksByArtist[item.id].orEmpty(), Modifier.animateItem(fadeInSpec = if (listMotion.enabled) tween(listMotion.duration(160)) else null, placementSpec = if (listMotion.enabled) tween(listMotion.duration(210)) else null, fadeOutSpec = if (listMotion.enabled) tween(listMotion.duration(140)) else null)) { onSelect(item.id) } }
                     }
                 }
             }
@@ -155,8 +165,8 @@ fun ArtistSheet(
 }
 
 @Composable
-private fun ArtistCard(artist: ArtistEntity, tracks: List<Track>, onClick: () -> Unit) {
-    Card(onClick = onClick, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = NothingSurface)) {
+private fun ArtistCard(artist: ArtistEntity, tracks: List<Track>, modifier: Modifier, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = NothingSurface)) {
         Column {
             ArtistArtwork(tracks.firstOrNull()?.artwork, artist.name, Modifier.fillMaxWidth().aspectRatio(1f))
             Column(Modifier.padding(10.dp)) {
@@ -171,8 +181,8 @@ private fun ArtistCard(artist: ArtistEntity, tracks: List<Track>, onClick: () ->
 }
 
 @Composable
-private fun ArtistRow(artist: ArtistEntity, tracks: List<Track>, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(NothingSurface).clickable(onClick = onClick).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ArtistRow(artist: ArtistEntity, tracks: List<Track>, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(NothingSurface).clickable(onClick = onClick).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ArtistArtwork(tracks.firstOrNull()?.artwork, artist.name, Modifier.size(56.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(artist.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -215,6 +225,12 @@ private fun ArtistDetails(
     onDeleteArtist: () -> Unit,
     onAttachSong: (Track) -> Unit,
 ) {
+    val motion = LocalMotionSettings.current
+    val hero = remember(artist.id) { Animatable(if (motion.enabled && motion.sharedTransitions) 0f else 1f) }
+    LaunchedEffect(artist.id, motion) {
+        if (motion.enabled && motion.sharedTransitions) hero.animateTo(1f, tween(motion.duration(250)))
+        else hero.snapTo(1f)
+    }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var artistMenu by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
@@ -237,7 +253,17 @@ private fun ArtistDetails(
                         }
                     }
                 }
-                ArtistArtwork(tracks.firstOrNull()?.artwork, artist.name, Modifier.fillMaxWidth().height(220.dp))
+                ArtistArtwork(
+                    tracks.firstOrNull()?.artwork,
+                    artist.name,
+                    Modifier.fillMaxWidth().height(220.dp).graphicsLayer {
+                        val progress = hero.value
+                        alpha = 0.65f + progress * 0.35f
+                        scaleX = 0.94f + progress * 0.06f
+                        scaleY = scaleX
+                        translationY = 12.dp.toPx() * (1f - progress)
+                    },
+                )
                 Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
                 Text("${tracks.size} tracks · ${distinctArtworkCount(tracks)} albums", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

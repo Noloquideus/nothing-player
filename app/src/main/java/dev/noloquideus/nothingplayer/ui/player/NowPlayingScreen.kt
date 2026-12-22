@@ -16,7 +16,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -87,7 +97,7 @@ import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 @Composable
-fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false) {
+fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false, sharedArtworkModifier: Modifier = Modifier, sharedTitleModifier: Modifier = Modifier) {
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
@@ -120,7 +130,47 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     var syncedLyrics by remember(track?.uri) { mutableStateOf(true) }
     LaunchedEffect(track?.uri, track?.lyrics, track?.lyricsLrc, lyricsSource) { viewModel.fetchLyricsIfMissing(track) }
     BackHandler(enabled = panel != PlayerPanel.MAIN) { if (openAudioOnStart) onBack() else panel = PlayerPanel.MAIN }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val motion = LocalMotionSettings.current
+    val isFullPlayer = !openAudioOnStart && panel == PlayerPanel.MAIN
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val dismissDistance = with(density) { 104.dp.toPx() }
+    val dismissVelocity = with(density) { 640.dp.toPx() }
+    val flingDistance = with(density) { 24.dp.toPx() }
+    val verticalDrag = rememberDraggableState { delta ->
+        dragOffset = (dragOffset + delta).coerceAtLeast(0f)
+    }
+    val dragModifier = Modifier.draggable(
+        state = verticalDrag,
+        orientation = Orientation.Vertical,
+        enabled = isFullPlayer,
+        onDragStopped = { velocity ->
+            if (dragOffset >= dismissDistance ||
+                (dragOffset >= flingDistance && velocity >= dismissVelocity)
+            ) {
+                onBack()
+            } else if (motion.enabled && dragOffset > 0) {
+                animate(dragOffset, 0f, animationSpec = tween(motion.duration(180))) { value, _ ->
+                    dragOffset = value
+                }
+            } else {
+                dragOffset = 0f
+            }
+        },
+    )
+    val revealMillis = if (motion.enabled && !openAudioOnStart) motion.duration(230) else 0
+    var revealControls by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealControls = true }
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (revealControls || revealMillis == 0) 1f else 0f,
+        animationSpec = tween(revealMillis),
+        label = "player controls reveal",
+    )
+    LaunchedEffect(isFullPlayer) { if (!isFullPlayer) dragOffset = 0f }
+    Surface(
+        Modifier.fillMaxSize().graphicsLayer { translationY = dragOffset },
+        color = MaterialTheme.colorScheme.background,
+    ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = if (panel == PlayerPanel.MAIN) 14.dp else 22.dp, vertical = if (panel == PlayerPanel.LYRICS) 8.dp else 18.dp)) {
             PlayerHeader(
                 if (panel == PlayerPanel.MAIN) "NOW PLAYING" else panelTitle(panel),
@@ -149,7 +199,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             }
             Spacer(Modifier.height(if (panel == PlayerPanel.LYRICS) 4.dp else 12.dp))
             when (panel) {
-                PlayerPanel.MAIN -> MainContent(track, playback, glyphStatus, onOpenGlyph, globalProgress.barStyle == ProgressBarStyle.RADIAL || track?.progressBarStyle == ProgressBarStyle.RADIAL.name, Modifier.weight(1f))
+                PlayerPanel.MAIN -> MainContent(track, globalProgress.barStyle == ProgressBarStyle.RADIAL || track?.progressBarStyle == ProgressBarStyle.RADIAL.name, Modifier.weight(1f).then(dragModifier), sharedArtworkModifier, sharedTitleModifier)
                 PlayerPanel.LYRICS -> LyricsContent(
                     track = track,
                     positionMs = playback.positionMs,
@@ -181,7 +231,9 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             // controls from Now Playing, but must not render Now Playing's dock
             // underneath it.
             if (!openAudioOnStart) {
-                PlayerDock(track, playback, frame, spectrum, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+                Box(Modifier.graphicsLayer { alpha = controlsAlpha }) {
+                    PlayerDock(track, playback, frame, spectrum, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+                }
             }
         }
     }
@@ -302,30 +354,64 @@ private fun QueueMenuAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
     }
 }
 
-@Composable private fun MainContent(track: Track?, state: PlaybackState, status: GlyphStatus, onOpenGlyph: () -> Unit, radialProgress: Boolean, modifier: Modifier) {
+@Composable
+private fun MainContent(
+    track: Track?,
+    radialProgress: Boolean,
+    modifier: Modifier,
+    sharedArtworkModifier: Modifier,
+    sharedTitleModifier: Modifier,
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (radialProgress) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(.62f).aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                    ArtworkImage(track?.artwork, track?.title ?: tr("Artwork"), Modifier.fillMaxSize())
-                }
-                Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(track?.title ?: tr("Nothing playing"), style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(track?.artist ?: tr("Import a track from Library"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+                PlayerCover(track, Modifier.weight(.62f).then(sharedArtworkModifier).aspectRatio(1f))
+                PlayerTrackMetadata(
+                    track, Modifier.weight(1f).padding(start = 16.dp).then(sharedTitleModifier), compact = true,
+                )
             }
         } else {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).aspectRatio(1f).background(NothingSurface, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                ArtworkImage(track?.artwork, track?.title ?: tr("Artwork"), Modifier.fillMaxSize())
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(track?.title ?: tr("Nothing playing"), style = MaterialTheme.typography.titleLarge.copy(fontSize = 29.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track?.artist ?: tr("Import a track from Library"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            PlayerCover(track, Modifier.fillMaxWidth().padding(horizontal = 10.dp).then(sharedArtworkModifier).aspectRatio(1f))
+            PlayerTrackMetadata(track, Modifier.fillMaxWidth().then(sharedTitleModifier), compact = false)
         }
         Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun PlayerCover(track: Track?, modifier: Modifier) {
+    val motion = LocalMotionSettings.current
+    val title = track?.title ?: tr("Artwork")
+    val cover = track?.artwork
+    Box(
+        modifier.clip(RoundedCornerShape(18.dp)).background(NothingSurface),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (motion.enabled && motion.animatedArtwork) {
+            Crossfade(cover, modifier = Modifier.fillMaxSize(), animationSpec = tween(motion.duration(180)), label = "player artwork") {
+                ArtworkImage(it, title, Modifier.fillMaxSize())
+            }
+        } else {
+            ArtworkImage(cover, title, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun PlayerTrackMetadata(track: Track?, modifier: Modifier, compact: Boolean) {
+    val motion = LocalMotionSettings.current
+    val metadata = (track?.title ?: tr("Nothing playing")) to
+        (track?.artist ?: tr("Import a track from Library"))
+    val content: @Composable (Pair<String, String>) -> Unit = { (title, artist) ->
+        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 0.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = if (compact) 24.sp else 29.sp), maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(artist, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (motion.enabled) {
+        Crossfade(metadata, modifier, animationSpec = tween(motion.duration(180)), label = "player track metadata", content = content)
+    } else {
+        Box(modifier) { content(metadata) }
     }
 }
 
