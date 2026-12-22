@@ -1,0 +1,128 @@
+package dev.noloquideus.nothingplayer.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import java.io.File
+
+
+class StorageLocations(private val context: Context) {
+    private val paths = context.getSharedPreferences(PATHS, Context.MODE_PRIVATE)
+    private val backups = context.getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE)
+
+
+    fun libraryTree(): Uri? = stored(paths, LIBRARY)
+
+
+    fun downloadsTree(): Uri? = stored(paths, DOWNLOADS)
+
+
+    fun backupTree(): Uri? = stored(backups, BACKUP_DESTINATION)
+
+
+    fun libraryLabel(): String = folderName(libraryTree()) ?: "App storage"
+
+
+    fun downloadsLabel(): String = folderName(downloadsTree()) ?: "Download/Nothing Player"
+
+
+    fun backupLabel(): String = folderName(backupTree()) ?: "Not selected"
+
+
+    fun privateLibrary(): File = File(context.filesDir, "music").apply { mkdirs() }
+
+
+    fun downloadsRelativePath(): String = Environment.DIRECTORY_DOWNLOADS + "/Nothing Player/"
+
+
+    fun setLibraryTree(uri: Uri) {
+        paths.edit().putString(LIBRARY, uri.toString()).apply()
+    }
+
+
+    fun setDownloadsTree(uri: Uri) {
+        paths.edit().putString(DOWNLOADS, uri.toString()).apply()
+    }
+
+
+    fun setBackupTree(uri: Uri) {
+        backups.edit().putString(BACKUP_DESTINATION, uri.toString()).apply()
+    }
+
+
+    fun sameTree(first: Uri?, second: Uri?): Boolean {
+        if (first == null || second == null) return false
+        return runCatching { DocumentsContract.getTreeDocumentId(first) == DocumentsContract.getTreeDocumentId(second) }.getOrDefault(first == second)
+    }
+
+
+    fun overlaps(first: Uri?, second: Uri): Boolean {
+        if (first == null) return false
+        return runCatching {
+            val left = DocumentsContract.getTreeDocumentId(first)
+            val right = DocumentsContract.getTreeDocumentId(second)
+            left == right || left.startsWith("$right/") || right.startsWith("$left/")
+        }.getOrDefault(false)
+    }
+
+
+    fun tree(uri: Uri): DocumentFile = requireNotNull(DocumentFile.fromTreeUri(context, uri)) { "Folder unavailable" }
+
+
+    fun owns(tree: Uri?, file: Uri): Boolean {
+        if (tree == null) return false
+        return runCatching {
+            val root = DocumentsContract.getTreeDocumentId(tree)
+            val id = DocumentsContract.getDocumentId(file)
+            id == root || id.startsWith("$root/")
+        }.getOrDefault(false)
+    }
+
+
+    fun parent(tree: Uri, file: Uri): Uri? = runCatching {
+        val id = DocumentsContract.getDocumentId(file)
+        val parent = id.substringBeforeLast('/')
+        if (parent == id) null else DocumentsContract.buildDocumentUriUsingTree(tree, parent)
+    }.getOrNull()
+
+
+    private fun stored(preferences: android.content.SharedPreferences, key: String): Uri? =
+        preferences.getString(key, null)?.takeIf { it.startsWith("content:") }?.let(Uri::parse)
+
+
+    private fun folderName(uri: Uri?): String? = uri?.let { DocumentFile.fromTreeUri(context, it)?.name?.takeIf(String::isNotBlank) }
+
+
+    companion object {
+        const val BACKUP_PREFS = "backup_recovery"
+        const val BACKUP_DESTINATION = "destination"
+        private const val PATHS = "storage_paths"
+        private const val LIBRARY = "library_tree"
+        private const val DOWNLOADS = "downloads_tree"
+    }
+}
+
+
+internal fun storageMessage(message: String): String {
+    val moved = Regex("^Moved (\\d+) (library files|saved files|backup folders)$").matchEntire(message)
+    if (moved != null) return dev.noloquideus.nothingplayer.settings.trNow("Moved %d ${moved.groupValues[2]}").format(moved.groupValues[1].toInt())
+    return dev.noloquideus.nothingplayer.settings.trNow(message)
+}
+
+
+internal fun Context.persistTree(uri: Uri) {
+    contentResolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+    )
+}
+
+
+internal fun Context.copyToDocument(source: java.io.InputStream, destination: Uri) {
+    source.use { input ->
+        requireNotNull(contentResolver.openOutputStream(destination, "w")) { "Cannot write file" }.use { input.copyTo(it) }
+    }
+}

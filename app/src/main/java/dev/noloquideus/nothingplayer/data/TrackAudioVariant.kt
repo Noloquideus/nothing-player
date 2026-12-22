@@ -51,6 +51,9 @@ interface TrackAudioVariantDao {
     @Query("SELECT localFilePath FROM track_audio_variants WHERE localFilePath IS NOT NULL")
     suspend fun referencedLocalFilePaths(): List<String>
 
+    @Query("UPDATE track_audio_variants SET localFilePath = :next WHERE localFilePath = :previous")
+    suspend fun replaceLocalFilePath(previous: String, next: String)
+
     @Insert
     suspend fun insert(variant: TrackAudioVariant): Long
 

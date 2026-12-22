@@ -18,6 +18,7 @@ import java.security.MessageDigest
 internal class LibraryProtection(private val context: Context) {
     private val resolver = context.contentResolver
     private val preferences = context.getSharedPreferences("library_protection", Context.MODE_PRIVATE)
+    private val locations = StorageLocations(context)
 
     fun chooseFolder(uri: Uri) {
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -85,7 +86,12 @@ internal class LibraryProtection(private val context: Context) {
                 null,
                 null,
                 null,
-            )?.use { cursor -> cursor.moveToFirst() && cursor.getString(0) == publicPath } == true
+            )?.use { cursor -> cursor.moveToFirst() && cursor.getString(0) == publicPath() } == true
+            val ownedTree = locations.owns(locations.downloadsTree(), uri)
+            if (ownedTree) {
+                androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)?.delete()
+                return@runCatching
+            }
             if (owned) resolver.delete(uri, null, null)
         }
     }
@@ -137,22 +143,31 @@ internal class LibraryProtection(private val context: Context) {
         .digest(bytes).joinToString("") { "%02x".format(it) }
 
     private val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    private val publicPath = Environment.DIRECTORY_DOWNLOADS + "/Nothing Player/"
+    private fun publicPath(): String = locations.downloadsRelativePath()
 
     private fun findShared(filename: String): List<Uri> =
         resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
-            arrayOf(filename, publicPath), null)?.use { cursor ->
+            arrayOf(filename, publicPath()), null)?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(android.content.ContentUris.withAppendedId(collection, cursor.getLong(0)))
             }
         }.orEmpty()
 
     private fun findLatestLyrics(base: String, ext: String): Uri? {
+        locations.downloadsTree()?.let { tree ->
+            val root = locations.tree(tree)
+            val primary = root.findFile("$base.$ext")
+            if (primary != null) return primary.uri
+            return root.listFiles().firstOrNull { file ->
+                val name = file.name.orEmpty()
+                name.startsWith("$base [lyrics-") && name.endsWith("].$ext")
+            }?.uri
+        }
         val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
         return resolver.query(collection, columns,
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0 AND (${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)",
-            arrayOf(publicPath, "$base.$ext", "$base [lyrics-%].$ext"),
+            arrayOf(publicPath(), "$base.$ext", "$base [lyrics-%].$ext"),
             "${MediaStore.MediaColumns._ID} DESC")?.use { cursor ->
             while (cursor.moveToNext()) {
                 val name = cursor.getString(1)
@@ -168,11 +183,12 @@ internal class LibraryProtection(private val context: Context) {
 
     private fun publish(filename: String, type: String, expected: String, input: () -> InputStream): Uri =
         synchronized(publicWriteLock) {
+            locations.downloadsTree()?.let { return@synchronized publishTree(it, filename, type, expected, input) }
             findShared(filename).firstOrNull { matches(it, expected) }?.let { return@synchronized it }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                 put(MediaStore.MediaColumns.MIME_TYPE, type)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, publicPath)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, publicPath())
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val destination = requireNotNull(resolver.insert(collection, values)) { "Cannot create shared file" }
@@ -190,6 +206,22 @@ internal class LibraryProtection(private val context: Context) {
                 throw error
             }
         }
+
+
+    private fun publishTree(tree: Uri, filename: String, type: String, expected: String, input: () -> InputStream): Uri {
+        val root = locations.tree(tree)
+        root.findFile(filename)?.takeIf { matches(it.uri, expected) }?.let { return it.uri }
+        val output = requireNotNull(root.createFile(type, filename)) { "Cannot create saved file" }
+        try {
+            context.copyToDocument(input(), output.uri)
+            check(hash(output.uri) == expected) { "Shared file checksum mismatch" }
+            return output.uri
+        } catch (error: Exception) {
+            runCatching { output.delete() }
+            throw error
+        }
+    }
+
 
     fun exportTrack(directory: DocumentFile, audio: Uri, ext: String, track: TrackEntity): String {
         val digest = hash(audio)

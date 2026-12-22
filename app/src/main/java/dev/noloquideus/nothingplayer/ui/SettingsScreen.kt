@@ -133,8 +133,17 @@ fun SettingsScreen(
     val storageUsed = remember { deviceStorageUsed() }
     val language = LocalAppLanguage.current
     val languageName = if (language == AppLanguage.RUSSIAN) "Русский" else "English"
-    val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val exportFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
         if (uri != null) libraryViewModel.exportLibrary(uri)
+    }
+    val libraryFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
+        if (uri != null) libraryViewModel.moveLibraryFolder(uri)
+    }
+    val savedFilesFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
+        if (uri != null) libraryViewModel.moveSavedFilesFolder(uri)
+    }
+    val backupFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
+        if (uri != null) libraryViewModel.setBackupFolder(uri)
     }
     BackHandler {
         when {
@@ -187,7 +196,7 @@ fun SettingsScreen(
                     SettingsPage.LANGUAGE -> LanguagePage()
                     SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress)
                     SettingsPage.PLAYBACK -> PlaybackPage()
-                    SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy) { protectionOpen = true }
+                    SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }) { protectionOpen = true }
                     SettingsPage.PERFORMANCE -> PerformancePage()
                     SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped)
                     SettingsPage.ABOUT -> AboutPage(aboutSection) { aboutSection = it }
@@ -767,14 +776,28 @@ private fun PlaybackPage() {
 
 
 @Composable
-private fun StoragePage(storageUsed: String, busy: Boolean, onExport: () -> Unit) {
+private fun StoragePage(
+    storageUsed: String,
+    busy: Boolean,
+    libraryViewModel: LibraryViewModel,
+    onLibraryFolder: () -> Unit,
+    onSavedFiles: () -> Unit,
+    onBackupFolder: () -> Unit,
+    onExport: () -> Unit,
+) {
+    val context = LocalContext.current
+    val locations = remember(context) { dev.noloquideus.nothingplayer.data.StorageLocations(context) }
+    val message by libraryViewModel.message.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsNote("Used on this device: $storageUsed")
+    SettingsNote("${tr("Used on this device")}: $storageUsed")
+    SettingsAction(tr("Library folder"), tr(locations.libraryLabel()), enabled = !busy, onClick = onLibraryFolder)
+    SettingsAction(tr("Saved files"), tr(locations.downloadsLabel()), enabled = !busy, onClick = onSavedFiles)
+    SettingsAction(tr("Backup folder"), tr(locations.backupLabel()), enabled = !busy, onClick = onBackupFolder)
+    SettingsNote(tr("Changing a folder moves the files that already belong to it."))
+    if (!message.isNullOrBlank()) SettingsNote(message.orEmpty())
     SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
     SettingsLines(
         listOf(
-            tr("Library folders"),
-            tr("Downloads folder"),
             tr("Directories excluded from scanning"),
             tr("Cache size"),
             tr("Cache size limit"),
@@ -783,6 +806,15 @@ private fun StoragePage(storageUsed: String, busy: Boolean, onExport: () -> Unit
             tr("Automatic library scan"),
         ),
     )
+    }
+}
+
+
+private class PersistableTree : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: android.content.Context, input: android.net.Uri?): Intent {
+        return super.createIntent(context, input).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+        )
     }
 }
 

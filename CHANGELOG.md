@@ -23,6 +23,7 @@ All notable changes to Nothing Player are documented here.
 - Size the settings tiles to the full width of each row.
 - Switch the whole interface between English and Russian from Language.
 - Add a fully customizable interface to the roadmap.
+- Let Storage choose the library, saved-files and backup folders, and move the existing files when a folder changes.
 
 ## [0.10.40] - 2026-12-21
 

@@ -39,6 +39,9 @@ interface TrackDao {
     @Query("SELECT localFilePath FROM tracks WHERE localFilePath IS NOT NULL")
     suspend fun referencedLocalFilePaths(): List<String>
 
+    @Query("UPDATE tracks SET localFilePath = :next WHERE localFilePath = :previous")
+    suspend fun replaceLocalFilePath(previous: String, next: String)
+
     @Query("SELECT uri FROM tracks")
     suspend fun allTrackUris(): List<String>
 

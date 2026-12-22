@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.data.storageMessage
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.data.MetadataResult
 import dev.noloquideus.nothingplayer.data.ArtistEntity
@@ -315,7 +316,7 @@ class LibraryViewModel(
         scope.launch {
             try { _message.value = operation() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { _message.value = error.message ?: trNow("Library operation failed") }
+            catch (error: Exception) { _message.value = storageMessage(error.message ?: trNow("Library operation failed")) }
             finally { _libraryProtectionBusy.value = false }
         }
     }
@@ -324,6 +325,12 @@ class LibraryViewModel(
         val result = repository.exportLibrary(uri)
         "Exported ${result.imported} audio files; ${result.errors.size} failed."
     }
+
+    fun moveLibraryFolder(uri: Uri) = libraryOperation { storageMessage(repository.moveLibrary(uri)) }
+
+    fun moveSavedFilesFolder(uri: Uri) = libraryOperation { storageMessage(repository.moveSavedFiles(uri)) }
+
+    fun setBackupFolder(uri: Uri) = libraryOperation { storageMessage(repository.setBackupFolder(uri)) }
 
     private val _folderImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val folderImportProgress = _folderImportProgress.asStateFlow()

@@ -199,7 +199,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                         Icon(Icons.Default.Folder, tr("Destination"), tint = Muted, modifier = Modifier.size(18.dp))
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
                             Text(tr("Backup destination"), color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(if (destination == "Not selected") "Not selected" else "Selected folder", color = Muted, fontSize = 11.sp)
+                            Text(tr(if (destination.startsWith("content:")) dev.noloquideus.nothingplayer.data.StorageLocations(context).backupLabel() else "Not selected"), color = Muted, fontSize = 11.sp)
                         }
                         Text("›", color = Muted, fontSize = 22.sp)
                     }
@@ -316,7 +316,7 @@ private fun formatBytes(bytes: Long): String {
     return String.format(Locale.US, "%.2f %s", value, units[unitIndex])
 }
 
-private const val PREFERENCES = "backup_recovery"
+private const val PREFERENCES = dev.noloquideus.nothingplayer.data.StorageLocations.BACKUP_PREFS
 private const val KEY_AUTOMATIC = "automatic"
-private const val KEY_DESTINATION = "destination"
+private const val KEY_DESTINATION = dev.noloquideus.nothingplayer.data.StorageLocations.BACKUP_DESTINATION
 private const val KEY_HISTORY = "history"
