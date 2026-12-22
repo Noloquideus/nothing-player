@@ -220,12 +220,13 @@ class PlaybackConnection(
             }
             return
         }
-        val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }.takeIf { it >= 0 }
-            ?: items.indexOfFirst { it.mediaId == savedUri }
+        val savedIndex = items.indexOfFirst { it.mediaId == savedUri }
+        val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }.takeIf { it >= 0 } ?: savedIndex
+        val restoredSameTrack = currentUri != null || savedIndex >= 0
         val playbackPreferences = dev.noloquideus.nothingplayer.settings.PlaybackPreferences(appContext)
         val restorePosition = when {
             currentUri != null -> player.currentPosition
-            playbackPreferences.rememberPosition() -> resumePrefs.getLong(KEY_POSITION, 0L)
+            restoredSameTrack && playbackPreferences.rememberPosition() -> resumePrefs.getLong(KEY_POSITION, 0L)
             else -> 0L
         }
         player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
@@ -238,7 +239,7 @@ class PlaybackConnection(
             ),
         )
         player.prepare()
-        if (currentUri == null && playbackPreferences.resumeAfterRestart() && resumePrefs.getBoolean(KEY_PLAYING, false)) player.play()
+        if (currentUri == null && restoredSameTrack && playbackPreferences.resumeAfterRestart() && resumePrefs.getBoolean(KEY_PLAYING, false) && audioOutputReady()) player.play()
     }
 
     fun playTrack(track: Track, queue: List<Track>) {
@@ -560,6 +561,13 @@ class PlaybackConnection(
         failedMediaId = null
         _state.value = _state.value.copy(isConnected = false)
     }
+
+    private fun audioOutputReady(): Boolean {
+        val audio = appContext.getSystemService(android.media.AudioManager::class.java) ?: return false
+        if (audio.mode == android.media.AudioManager.MODE_IN_CALL || audio.mode == android.media.AudioManager.MODE_IN_COMMUNICATION) return false
+        return audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).isNotEmpty()
+    }
+
 
     private fun mediaItem(track: Track): MediaItem = MediaItem.Builder()
         .setMediaId(track.uri)

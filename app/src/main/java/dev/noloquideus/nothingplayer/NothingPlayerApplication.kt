@@ -143,6 +143,7 @@ class NothingPlayerApplication : Application() {
         applicationScope.launch {
             val recovery = runCatching { trackRepository.recoverStorageMove() }
             recovery.exceptionOrNull()?.message?.let { libraryViewModel.showMessage(storageMessage(it)) }
+            if (trackRepository.storageMovePending()) return@launch
             runCatching { trackRepository.reconcileStorage() }
             val taskSignals = audioDnaRepository.analysisTasks
                 .map { tasks -> tasks.map { it.trackUri to it.taskStatus() } }

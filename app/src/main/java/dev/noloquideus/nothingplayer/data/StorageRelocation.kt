@@ -142,13 +142,17 @@ internal class StorageRelocation(
     private fun rollback(state: MoveJournal) {
         val tree = Uri.parse(state.destination)
         if (!destinationReady(tree)) error("Reconnect the storage and retry the move")
+        val created = state.created.toSet()
         state.entries.asReversed().forEach { entry ->
-            val destination = entry.destination.ifBlank { existingDestination(state, entry.relative)?.toString().orEmpty() }
-            if (destination.isNotBlank()) deleteDocument(Uri.parse(destination))
+            if (entry.destination.isNotBlank() && entry.destination in created) deleteDocument(Uri.parse(entry.destination))
         }
-        state.created.asReversed().forEach { created ->
-            val uri = Uri.parse(created)
-            if (documentEmpty(tree, uri)) deleteDocument(uri)
+        state.created.asReversed().forEach { createdUri ->
+            val uri = Uri.parse(createdUri)
+            when (documentDirectory(uri)) {
+                true -> if (documentEmpty(tree, uri)) deleteDocument(uri)
+                false -> deleteDocument(uri)
+                null -> Unit
+            }
         }
         journal.delete()
     }
@@ -385,17 +389,14 @@ internal class StorageRelocation(
     }
 
 
-    private fun existingDestination(state: MoveJournal, relative: String): Uri? {
-        if (relative.isBlank()) return null
-        return runCatching {
-            var current = locations.tree(Uri.parse(state.destination))
-            val parts = relative.split('/').filter { it.isNotBlank() }
-            parts.dropLast(1).forEach { name ->
-                current = current.findFile(name) ?: return null
-            }
-            current.findFile(parts.last())?.uri
-        }.getOrNull()
+    private fun documentDirectory(uri: Uri): Boolean? {
+        return context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) null else cursor.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
+        }
     }
+
+
+    fun journalPending(): Boolean = journal.isFile
 
 
     private fun publishedDownloads(): List<Pair<Uri, String>> {

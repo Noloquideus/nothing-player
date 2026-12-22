@@ -163,7 +163,7 @@ object AppUpdateController {
         val current = offer ?: return
         if (current.version != version || downloadJob?.isActive == true) return
         val app = context.applicationContext
-        val target = File(app.cacheDir, "nothing-player-update.apk")
+        val target = File(File(app.filesDir, "updates").apply { mkdirs() }, "nothing-player-update.apk")
         downloadJob = scope.launch {
             _phase.value = UpdateTilePhase.Downloading(version, 0)
             val saved = runCatching {

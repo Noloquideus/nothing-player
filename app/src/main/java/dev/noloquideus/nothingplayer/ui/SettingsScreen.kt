@@ -194,7 +194,7 @@ fun SettingsScreen(
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
                     page == SettingsPage.PLAYBACK -> "PLAYBACK"
                     page == SettingsPage.STORAGE -> "STORAGE"
-                    page == SettingsPage.PERFORMANCE -> "PERFORMANCE"
+                    page == SettingsPage.PERFORMANCE -> "DIAGNOSTICS"
                     page == SettingsPage.PRIVACY -> "PRIVACY"
                     page == SettingsPage.PERMISSIONS -> "PERMISSIONS"
                     else -> "SETTINGS"
@@ -332,7 +332,7 @@ private fun ColumnScope.SettingsHub(
         )
         SettingsPair(
             tr("STORAGE") to { onOpen(SettingsPage.STORAGE) },
-            tr("PERFORMANCE") to { onOpen(SettingsPage.PERFORMANCE) },
+            tr("DIAGNOSTICS") to { onOpen(SettingsPage.PERFORMANCE) },
             SettingsGlyph.STORAGE,
             SettingsGlyph.PERFORMANCE,
             storageUsed,
@@ -879,9 +879,10 @@ private fun StoragePage(
     val disk = remember(storageUsed) { deviceStorageSnapshot() }
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
     var clearOpen by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
     var cleared by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { cacheBytes = withContext(Dispatchers.IO) { folderSize(context.cacheDir) } }
+    LaunchedEffect(Unit) { cacheBytes = withContext(Dispatchers.IO) { temporaryCacheSize(context.cacheDir) } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("DEVICE STORAGE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -897,7 +898,7 @@ private fun StoragePage(
         SettingsAction(tr("Backup folder"), locations.backupPath(), enabled = !busy, onClick = onBackupFolder)
         SettingsNote(tr("Changing a folder moves the files that already belong to it."))
         if (!message.isNullOrBlank()) SettingsNote(message.orEmpty())
-        SettingsAction(tr("Cache"), cacheBytes?.let(::formatMoveSize) ?: "—", enabled = cacheBytes != null, onClick = { clearOpen = true })
+        SettingsAction(tr("Cache"), cacheBytes?.let(::formatMoveSize) ?: "—", enabled = cacheBytes != null && !clearing, onClick = { clearOpen = true })
         if (!cleared.isNullOrBlank()) SettingsNote(cleared.orEmpty())
         SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
         SettingsAction(tr("Backup and recovery"), tr("Open the existing backup flow"), onClick = onOpenBackup)
@@ -906,17 +907,19 @@ private fun StoragePage(
         AlertDialog(
             onDismissRequest = { clearOpen = false },
             title = { Text(tr("Clear temporary files?")) },
-            text = { Text(tr("Only the app cache is removed. Music, backups and presets stay.")) },
+            text = { Text(tr("Temporary cache") + ": " + (cacheBytes?.let(::formatMoveSize) ?: "—") + "\n" + tr("Only temporary cache files are removed. The update package, music, backups and presets stay.")) },
             confirmButton = {
                 val freedLabel = tr("Freed %s")
-                Button(onClick = {
+                Button(enabled = !clearing, onClick = {
                     clearOpen = false
+                    clearing = true
                     scope.launch {
                         val before = cacheBytes ?: 0L
-                        withContext(Dispatchers.IO) { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
-                        val after = withContext(Dispatchers.IO) { folderSize(context.cacheDir) }
+                        withContext(Dispatchers.IO) { clearTemporaryCache(context.cacheDir) }
+                        val after = withContext(Dispatchers.IO) { temporaryCacheSize(context.cacheDir) }
                         cacheBytes = after
                         cleared = freedLabel.format(formatMoveSize((before - after).coerceAtLeast(0L)))
+                        clearing = false
                     }
                 }) { Text(tr("CLEAR")) }
             },
@@ -950,7 +953,6 @@ private class PersistableTree : ActivityResultContracts.OpenDocumentTree() {
 private fun PerformancePage() {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote(tr("Performance modes change background work and visuals. They do not reduce audio quality."))
         val exportTitle = tr("Export system diagnostics")
         SettingsAction(exportTitle, tr("Version, Android and ABI, without keys or track names")) {
             val report = buildString {
@@ -1008,9 +1010,22 @@ private fun PrivacyPage(
 @Composable
 private fun PermissionsPage() {
     val context = LocalContext.current
-    val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    val notifications = if (Build.VERSION.SDK_INT >= 33) context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED else true
-    val folders = context.contentResolver.persistedUriPermissions.count { it.isReadPermission }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumeTick by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick += 1
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val microphone = remember(resumeTick) { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+    val notifications = remember(resumeTick) {
+        val enabled = context.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() == true
+        val granted = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        enabled && granted
+    }
+    val folders = remember(resumeTick) { context.contentResolver.persistedUriPermissions.count { it.isReadPermission } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SettingsAction(tr("Microphone"), if (microphone) tr("Granted") else tr("Not granted")) {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1489,9 +1504,20 @@ private fun deviceStorageSnapshot(): DeviceStorageSnapshot {
 }
 
 
-private fun folderSize(root: File): Long {
-    if (!root.exists()) return 0L
-    return root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+private fun temporaryCacheFiles(root: File): List<File> {
+    if (!root.exists()) return emptyList()
+    return root.walkTopDown().filter { file ->
+        file.isFile && file.name != "nothing-player-update.apk" && !file.name.endsWith(".apk", true)
+    }.toList()
+}
+
+
+private fun temporaryCacheSize(root: File): Long = temporaryCacheFiles(root).sumOf { it.length() }
+
+
+private fun clearTemporaryCache(root: File) {
+    temporaryCacheFiles(root).forEach { it.delete() }
+    root.walkBottomUp().filter { it.isDirectory && it != root && it.listFiles().isNullOrEmpty() }.forEach { it.delete() }
 }
 
 

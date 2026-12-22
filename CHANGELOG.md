@@ -6,6 +6,11 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Roll back a storage move by deleting only documents created by that move.
+- Keep the downloaded update package outside the temporary cache and skip it when clearing cache.
+- Resume playback after restart only for the same restored track and an available audio output.
+- Pause library reconciliation while a storage move journal is still open.
+- Refresh permission status when returning from Android settings, and show Diagnostics instead of unfinished performance modes.
 - Move and delete only files recorded in the library or the app file registry, and keep sidecar files beside a known library track.
 - Recheck destination files before deleting originals, and pause the move if the storage is unavailable.
 - List Storage Access Framework children through the tree URI instead of a single-document URI.

@@ -299,8 +299,12 @@ class TrackRepository(
     }
 
     /** Reconciles DB references with managed files. User-selected originals are never scanned or deleted. */
+    fun storageMovePending(): Boolean = relocation.journalPending()
+
+
     suspend fun reconcileStorage(): StorageHealth = withContext(Dispatchers.IO) {
         storageLock.withLock {
+        if (relocation.journalPending()) return@withLock StorageHealth(emptyList(), emptyList())
         val rows = dao.getAll()
         val missing = rows.asSequence()
             .filter { it.isAvailable && !fileManager.isAvailable(it.uri, it.localFilePath) }
