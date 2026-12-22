@@ -972,7 +972,6 @@ private fun AboutLink(title: String, art: DrawScope.() -> Unit, onClick: () -> U
 
 @Composable
 private fun ProjectPage() {
-    val context = LocalContext.current
     val version = BuildConfig.VERSION_NAME.substringBefore('-')
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(
@@ -996,14 +995,6 @@ private fun ProjectPage() {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PrincipleTile("OPEN SOURCE", Modifier.weight(1f)) { drawCodeMark() }
             PrincipleTile("USER CONTROL", Modifier.weight(1f)) { drawShield() }
-        }
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(NothingSurface).clickable { context.openLink("https://github.com/Noloquideus/nothing-player") }.padding(vertical = 16.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Canvas(Modifier.size(18.dp)) { drawCodeMark() }
-            Text("VIEW PROJECT", color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

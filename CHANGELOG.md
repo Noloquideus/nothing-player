@@ -15,6 +15,7 @@ All notable changes to Nothing Player are documented here.
 - Show the installed build, audio engines, libraries and integrations on Build Information, and open Roadmap from the former Report Issue tile.
 - Draw a route mark on the Roadmap tile.
 - Turn the Updates tile into a scan that checks GitHub, then downloads and installs a newer release.
+- Remove View Project from the About project page.
 
 ## [0.10.40] - 2026-12-21
 
