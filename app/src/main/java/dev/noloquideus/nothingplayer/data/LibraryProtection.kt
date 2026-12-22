@@ -19,6 +19,7 @@ internal class LibraryProtection(private val context: Context) {
     private val resolver = context.contentResolver
     private val preferences = context.getSharedPreferences("library_protection", Context.MODE_PRIVATE)
     private val locations = StorageLocations(context)
+    private val ownership = StorageOwnership(context)
 
     fun chooseFolder(uri: Uri) {
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -183,8 +184,15 @@ internal class LibraryProtection(private val context: Context) {
 
     private fun publish(filename: String, type: String, expected: String, input: () -> InputStream): Uri =
         synchronized(publicWriteLock) {
-            locations.downloadsTree()?.let { return@synchronized publishTree(it, filename, type, expected, input) }
-            findShared(filename).firstOrNull { matches(it, expected) }?.let { return@synchronized it }
+            locations.downloadsTree()?.let {
+                val published = publishTree(it, filename, type, expected, input)
+                ownership.remember(published.toString())
+                return@synchronized published
+            }
+            findShared(filename).firstOrNull { matches(it, expected) }?.let {
+                ownership.remember(it.toString())
+                return@synchronized it
+            }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                 put(MediaStore.MediaColumns.MIME_TYPE, type)
@@ -199,6 +207,7 @@ internal class LibraryProtection(private val context: Context) {
                 val actual = resolver.query(destination, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
                 check(actual?.substringAfterLast('.')?.equals(filename.substringAfterLast('.'), true) == true) { "Android changed the file extension" }
+                ownership.remember(destination.toString())
                 destination
             } catch (error: Exception) {
                 // Only discard the incomplete row created by this invocation.

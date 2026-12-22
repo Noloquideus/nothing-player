@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import dev.noloquideus.nothingplayer.data.storageMessage
 import dev.noloquideus.nothingplayer.update.AppUpdateController
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 
@@ -139,9 +140,10 @@ class NothingPlayerApplication : Application() {
         playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this, container.lyricsLookup)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)
 
-        applicationScope.launch { runCatching { trackRepository.recoverStorageMove() } }
-        applicationScope.launch { trackRepository.reconcileStorage() }
         applicationScope.launch {
+            val recovery = runCatching { trackRepository.recoverStorageMove() }
+            recovery.exceptionOrNull()?.message?.let { libraryViewModel.showMessage(storageMessage(it)) }
+            runCatching { trackRepository.reconcileStorage() }
             val taskSignals = audioDnaRepository.analysisTasks
                 .map { tasks -> tasks.map { it.trackUri to it.taskStatus() } }
                 .distinctUntilChanged()

@@ -1148,6 +1148,7 @@
   "Folder already contains this library": "В этой папке уже есть эта библиотека",
   "This folder overlaps another storage folder": "Эта папка пересекается с другой папкой хранения",
   "Copied file checksum mismatch": "Контрольная сумма скопированного файла не совпала",
+  "Reconnect the storage and retry the move": "Подключите накопитель и повторите перенос",
   "MOVE FILES": "ПЕРЕНОС ФАЙЛОВ",
   "Move %d files (%s)?": "Перенести файлов: %d (%s)?",
   "MOVE": "ПЕРЕНЕСТИ",

@@ -118,10 +118,22 @@ class StorageLocations(private val context: Context) {
     fun owns(tree: Uri?, file: Uri): Boolean {
         if (tree == null) return false
         return runCatching {
-            val root = DocumentsContract.getTreeDocumentId(tree)
-            val id = DocumentsContract.getDocumentId(file)
-            id == root || id.startsWith("$root/")
+            ownsDocument(
+                tree.authority.orEmpty(),
+                DocumentsContract.getTreeDocumentId(tree),
+                file.authority.orEmpty(),
+                DocumentsContract.getDocumentId(file),
+            )
         }.getOrDefault(false)
+    }
+
+
+    fun conflictsWithCurrent(kind: StorageMoveKind, uri: Uri): Boolean {
+        val current = currentTree(kind)
+        if (current != null) return overlaps(current, uri) && !sameTree(current, uri)
+        if (kind != StorageMoveKind.SAVED) return false
+        val next = identity(uri) ?: return false
+        return foldersConflict(next, defaultDownloadsIdentity()) && !foldersSame(next, defaultDownloadsIdentity())
     }
 
 

@@ -16,6 +16,8 @@ import dev.noloquideus.nothingplayer.lyrics.LyricsKind
 import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -53,6 +55,7 @@ class TrackRepository(
     private val protection = LibraryProtection(context)
     private val bundles = TrackBundleManager(context)
     private val relocation = StorageRelocation(context, database, dao, variantDao, protection)
+    private val storageLock = Mutex()
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val historyTracks: Flow<List<Track>> = dao.observeHistory().map { rows -> rows.map(TrackEntity::asExternalModel) }
     fun pagedTracks(query: String, artistId: Long?, artistName: String, sortMode: String = "default"): Flow<PagingData<Track>> =
@@ -297,6 +300,7 @@ class TrackRepository(
 
     /** Reconciles DB references with managed files. User-selected originals are never scanned or deleted. */
     suspend fun reconcileStorage(): StorageHealth = withContext(Dispatchers.IO) {
+        storageLock.withLock {
         val rows = dao.getAll()
         val missing = rows.asSequence()
             .filter { it.isAvailable && !fileManager.isAvailable(it.uri, it.localFilePath) }
@@ -314,6 +318,7 @@ class TrackRepository(
             .map { it.canonicalPath }
             .toList() else emptyList()
         StorageHealth(missing, orphaned)
+        }
     }
 
     suspend fun remove(uri: String) = withContext(Dispatchers.IO) {
@@ -697,17 +702,17 @@ class TrackRepository(
 
     fun storageLocations(): StorageLocations = StorageLocations(context)
 
-    suspend fun previewStorageMove(kind: StorageMoveKind, uri: Uri): StorageMovePreview = relocation.preview(kind, uri)
+    suspend fun previewStorageMove(kind: StorageMoveKind, uri: Uri): StorageMovePreview = storageLock.withLock { relocation.preview(kind, uri) }
 
-    suspend fun moveStorage(kind: StorageMoveKind, uri: Uri): String = relocation.move(kind, uri)
+    suspend fun moveStorage(kind: StorageMoveKind, uri: Uri): String = storageLock.withLock { relocation.move(kind, uri) }
 
-    suspend fun moveLibrary(uri: Uri): String = relocation.move(StorageMoveKind.LIBRARY, uri)
+    suspend fun moveLibrary(uri: Uri): String = storageLock.withLock { relocation.move(StorageMoveKind.LIBRARY, uri) }
 
-    suspend fun moveSavedFiles(uri: Uri): String = relocation.move(StorageMoveKind.SAVED, uri)
+    suspend fun moveSavedFiles(uri: Uri): String = storageLock.withLock { relocation.move(StorageMoveKind.SAVED, uri) }
 
-    suspend fun setBackupFolder(uri: Uri): String = relocation.move(StorageMoveKind.BACKUP, uri)
+    suspend fun setBackupFolder(uri: Uri): String = storageLock.withLock { relocation.move(StorageMoveKind.BACKUP, uri) }
 
-    suspend fun recoverStorageMove() = relocation.recover()
+    suspend fun recoverStorageMove() = storageLock.withLock { relocation.recover() }
 
 
     /** Export an independent snapshot. Existing files are not changed. */

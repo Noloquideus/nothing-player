@@ -17,6 +17,7 @@ import java.util.UUID
  */
 class TrackBundleManager(private val context: Context) {
     private val locations = StorageLocations(context)
+    private val ownership = StorageOwnership(context)
 
     fun isManaged(path: String?): Boolean {
         if (path.isNullOrBlank()) return false
@@ -38,6 +39,7 @@ class TrackBundleManager(private val context: Context) {
         try {
             copyFromUri(sourceAudio, audio)
             sync(audio.absolutePath, artwork, plain, lrc)
+            ownership.remember(audio.absolutePath)
             return audio.absolutePath
         } catch (error: Exception) {
             directory.deleteRecursively()
@@ -59,6 +61,14 @@ class TrackBundleManager(private val context: Context) {
         writeOrDelete(File(directory, "cover.jpg"), artwork)
         writeTextOrDelete(File(directory, "lyrics.txt"), plain)
         writeTextOrDelete(File(directory, "lyrics.lrc"), lrc)
+        rememberSidecar(File(directory, "cover.jpg"))
+        rememberSidecar(File(directory, "lyrics.txt"))
+        rememberSidecar(File(directory, "lyrics.lrc"))
+    }
+
+
+    private fun rememberSidecar(file: File) {
+        if (file.isFile) ownership.remember(file.absolutePath)
     }
 
     fun delete(audioPath: String?) {
@@ -85,6 +95,7 @@ class TrackBundleManager(private val context: Context) {
                 context.copyToDocument(source, audio.uri)
             }
             syncTree(tree, audio.uri, artwork, plain, lrc)
+            ownership.remember(audio.uri.toString())
             return audio.uri.toString()
         } catch (error: Exception) {
             folder.delete()
@@ -108,6 +119,7 @@ class TrackBundleManager(private val context: Context) {
         if (bytes == null || bytes.isEmpty()) return
         val file = DocumentsContract.createDocument(context.contentResolver, parent, mime, name) ?: return
         context.copyToDocument(bytes.inputStream(), file)
+        ownership.remember(file.toString())
     }
 
 

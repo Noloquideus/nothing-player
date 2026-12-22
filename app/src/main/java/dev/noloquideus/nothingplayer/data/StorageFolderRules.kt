@@ -26,3 +26,9 @@ fun foldersConflict(left: FolderIdentity, right: FolderIdentity): Boolean {
 fun defaultDownloadsIdentity(): FolderIdentity {
     return FolderIdentity("com.android.externalstorage.documents", "primary:Download/Nothing Player")
 }
+
+
+fun ownsDocument(treeAuthority: String, treeId: String, fileAuthority: String, fileId: String): Boolean {
+    if (!treeAuthority.equals(fileAuthority, true)) return false
+    return fileId == treeId || fileId.startsWith("$treeId/")
+}

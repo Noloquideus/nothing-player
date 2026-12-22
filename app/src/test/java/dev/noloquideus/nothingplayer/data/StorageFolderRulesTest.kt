@@ -29,4 +29,9 @@ class StorageFolderRulesTest {
         val downloads = FolderIdentity("provider", "primary:Download/Nothing Player")
         assertFalse(foldersConflict(music, downloads))
     }
+
+    @Test fun ownershipRequiresMatchingAuthority() {
+        assertTrue(ownsDocument("provider", "primary:Music", "provider", "primary:Music/track"))
+        assertFalse(ownsDocument("provider", "primary:Music", "other", "primary:Music/track"))
+    }
 }

@@ -6,6 +6,13 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Move and delete only files recorded in the library or the app file registry, and keep sidecar files beside a known library track.
+- Recheck destination files before deleting originals, and pause the move if the storage is unavailable.
+- List Storage Access Framework children through the tree URI instead of a single-document URI.
+- Recover an interrupted storage move before reconciling the library, and lock move and recovery in the repository.
+- Record each destination before copying, and append journal lines instead of rewriting the whole journal.
+- Abandon a failed update session, restore a verified update package after process death, and keep that package if installation is cancelled.
+- Reject a storage folder that matches or nests inside the current folder of the same type, and require the same provider when checking ownership.
 - Move only Nothing Player files, copy nested folders, verify size and checksum, and delete originals only after the database update.
 - Reject a storage folder that matches or nests inside the library, saved-files or backup folder.
 - Resume or roll back an interrupted storage move from a journal, and ask before moving files.

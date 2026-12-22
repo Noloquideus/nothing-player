@@ -59,12 +59,16 @@ object AppUpdateController {
     private var offer: UpdateLookup.Available? = null
     private var packageFile: File? = null
     private var watchJob: Job? = null
+    private var appContext: Context? = null
+    private var sessionId = -1
 
     val phase: StateFlow<UpdateTilePhase> = _phase
 
     fun start(context: Context) {
         if (watchJob?.isActive == true) return
         val app = context.applicationContext
+        appContext = app
+        restore(app)
         watchJob = scope.launch {
             while (true) {
                 refresh(app, animated = false)
@@ -88,11 +92,20 @@ object AppUpdateController {
             PackageInstaller.STATUS_SUCCESS -> {
                 version?.let { UpdateTilePhase.Installed(it) } ?: UpdateTilePhase.UpToDate
             }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Idle
+            PackageInstaller.STATUS_FAILURE_ABORTED -> when {
+                packageFile?.isFile == true && version != null -> UpdateTilePhase.Ready(version)
+                version != null -> UpdateTilePhase.Available(version)
+                else -> UpdateTilePhase.Idle
+            }
             PackageInstaller.STATUS_PENDING_USER_ACTION -> version?.let { UpdateTilePhase.Installing(it) } ?: UpdateTilePhase.Idle
             else -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Failed(null)
         }
-        if (status == PackageInstaller.STATUS_SUCCESS) showInstalled()
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            clearInstall()
+            showInstalled()
+        } else if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            abandonActiveSession()
+        }
     }
 
     private fun check(context: Context) = refresh(context, animated = true)
@@ -165,6 +178,7 @@ object AppUpdateController {
             }
             saved.onSuccess { file ->
                 packageFile = file
+                persistPackage(app, current, file)
                 _phase.value = UpdateTilePhase.Ready(version)
                 install(context)
             }.onFailure {
@@ -193,8 +207,10 @@ object AppUpdateController {
                     val installer = app.packageManager.packageInstaller
                     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                     params.setAppPackageName(app.packageName)
-                    val sessionId = installer.createSession(params)
-                    installer.openSession(sessionId).use { session ->
+                    val created = installer.createSession(params)
+                    sessionId = created
+                    persistSession(app, created)
+                    installer.openSession(created).use { session ->
                         session.openWrite("base.apk", 0, file.length()).use { output ->
                             file.inputStream().use { input -> input.copyTo(output) }
                             session.fsync(output)
@@ -202,7 +218,7 @@ object AppUpdateController {
                         val intent = Intent(app, UpdateInstallReceiver::class.java)
                         val pending = PendingIntent.getBroadcast(
                             app,
-                            sessionId,
+                            created,
                             intent,
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
                         )
@@ -210,8 +226,70 @@ object AppUpdateController {
                     }
                 }
             }
-            if (written.isFailure) _phase.value = UpdateTilePhase.Failed(offer?.version)
+            if (written.isFailure) {
+                abandonActiveSession()
+                _phase.value = if (packageFile?.isFile == true) UpdateTilePhase.Ready(version) else UpdateTilePhase.Failed(offer?.version)
+            }
         }
+    }
+
+
+    private fun restore(app: Context) {
+        val prefs = app.getSharedPreferences("update_install", Context.MODE_PRIVATE)
+        val path = prefs.getString("apk", null)
+        val version = prefs.getString("version", null)
+        val url = prefs.getString("url", null)
+        val digest = prefs.getString("digest", null)
+        val savedSession = prefs.getInt("session", -1)
+        val installer = app.packageManager.packageInstaller
+        installer.mySessions.forEach { info ->
+            runCatching { installer.abandonSession(info.sessionId) }
+        }
+        sessionId = -1
+        val file = path?.let(::File)?.takeIf { it.isFile }
+        if (file != null && !version.isNullOrBlank() && !url.isNullOrBlank() && runCatching { verify(app, file, digest) }.isSuccess) {
+            packageFile = file
+            offer = UpdateLookup.Available(version, url, digest)
+            _phase.value = UpdateTilePhase.Ready(version)
+            persistSession(app, -1)
+            return
+        }
+        if (savedSession >= 0) runCatching { installer.abandonSession(savedSession) }
+        file?.delete()
+        clearInstall()
+    }
+
+
+    private fun persistPackage(app: Context, current: UpdateLookup.Available, file: File) {
+        app.getSharedPreferences("update_install", Context.MODE_PRIVATE).edit()
+            .putString("apk", file.absolutePath)
+            .putString("version", current.version)
+            .putString("url", current.url)
+            .putString("digest", current.digest)
+            .apply()
+    }
+
+
+    private fun persistSession(app: Context, id: Int) {
+        app.getSharedPreferences("update_install", Context.MODE_PRIVATE).edit().putInt("session", id).apply()
+    }
+
+
+    private fun abandonActiveSession() {
+        val app = appContext ?: return
+        val installer = app.packageManager.packageInstaller
+        if (sessionId >= 0) runCatching { installer.abandonSession(sessionId) }
+        sessionId = -1
+        persistSession(app, -1)
+    }
+
+
+    private fun clearInstall() {
+        val app = appContext
+        packageFile?.delete()
+        packageFile = null
+        sessionId = -1
+        app?.getSharedPreferences("update_install", Context.MODE_PRIVATE)?.edit()?.clear()?.apply()
     }
 
     private suspend fun downloadFile(url: String, target: File, onProgress: (Int) -> Unit) {
