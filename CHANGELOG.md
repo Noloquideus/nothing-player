@@ -12,6 +12,7 @@ All notable changes to Nothing Player are documented here.
 
 - Rebuild Settings as Appearance, Language, Integrations, Playback, Storage, Performance, Privacy and About. Keep Integrations, and move Coming soon into About.
 - Lay the settings tiles out as equal squares, two per row, and rebuild About with the project page. Keep the planned services on Roadmap.
+- Show the installed build, audio engines, libraries and integrations on Build Information, and open Roadmap from the former Report Issue tile.
 
 ## [0.10.40] - 2026-12-21
 

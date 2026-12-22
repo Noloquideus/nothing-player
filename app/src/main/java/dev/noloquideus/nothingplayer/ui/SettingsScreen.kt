@@ -1,5 +1,7 @@
 package dev.noloquideus.nothingplayer.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -9,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +69,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.BuildConfig
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
@@ -154,7 +162,7 @@ fun SettingsScreen(
                 SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { page = it }
             } else {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 168.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(remember(page, aboutSection) { ScrollState(0) }).padding(bottom = 168.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (page) {
@@ -555,13 +563,29 @@ private fun DrawScope.drawCodeMark() {
 }
 
 
-private fun DrawScope.drawBug() {
-    drawOval(NothingRed, Offset(size.width * 0.28f, size.height * 0.28f), Size(size.width * 0.44f, size.height * 0.5f), style = Stroke(2.dp.toPx()))
-    drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.42f, size.height * 0.46f))
-    drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.58f, size.height * 0.46f))
-    drawLine(NothingRed, Offset(size.width * 0.22f, size.height * 0.42f), Offset(size.width * 0.34f, size.height * 0.5f), 1.5.dp.toPx())
-    drawLine(NothingRed, Offset(size.width * 0.78f, size.height * 0.42f), Offset(size.width * 0.66f, size.height * 0.5f), 1.5.dp.toPx())
-    drawLine(NothingRed, Offset(size.width * 0.5f, size.height * 0.16f), Offset(size.width * 0.5f, size.height * 0.28f), 1.5.dp.toPx())
+private fun DrawScope.drawGear() {
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val radius = size.minDimension * 0.28f
+    drawCircle(NothingRed, radius, center, style = Stroke(1.6.dp.toPx()))
+    drawCircle(NothingRed, radius * 0.34f, center)
+    repeat(8) { index ->
+        val angle = index * PI / 4.0
+        val inner = radius * 0.82f
+        val outer = radius * 1.48f
+        drawLine(
+            NothingRed,
+            Offset(center.x + cos(angle).toFloat() * inner, center.y + sin(angle).toFloat() * inner),
+            Offset(center.x + cos(angle).toFloat() * outer, center.y + sin(angle).toFloat() * outer),
+            1.7.dp.toPx(),
+            StrokeCap.Round,
+        )
+    }
+}
+
+
+private fun DrawScope.drawCopyMark() {
+    drawRoundRect(NothingWhite, Offset(size.width * 0.28f, size.height * 0.08f), Size(size.width * 0.58f, size.height * 0.58f), CornerRadius(2.dp.toPx()), style = Stroke(1.6.dp.toPx()))
+    drawRoundRect(NothingWhite, Offset(size.width * 0.08f, size.height * 0.32f), Size(size.width * 0.58f, size.height * 0.58f), CornerRadius(2.dp.toPx()), style = Stroke(1.6.dp.toPx()))
 }
 
 
@@ -762,11 +786,10 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AboutAction("GITHUB", "Source code", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
-            AboutAction("REPORT ISSUE", "Feedback & bugs", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player/issues") }) { drawBug() }
+            AboutAction("ROADMAP", "Planned services", Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawDotRow() }
         }
         AboutLink("OPEN-SOURCE LICENSES", { drawSheet() }) { onOpen(AboutSection.LICENSES) }
         AboutLink("BUILD INFORMATION", { drawPerformanceChip() }) { onOpen(AboutSection.BUILD) }
-        AboutLink("ROADMAP", { drawDotRow() }) { onOpen(AboutSection.ROADMAP) }
     }
 }
 
@@ -864,13 +887,134 @@ private fun LicensesPage() {
 
 @Composable
 private fun BuildPage() {
-    SettingsLines(
-        listOf(
-            "Version ${BuildConfig.VERSION_NAME.substringBefore('-')}",
-            "Build ${BuildConfig.VERSION_CODE}",
-            "Android ${android.os.Build.VERSION.RELEASE}",
-        ),
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    val version = BuildConfig.VERSION_NAME.substringBefore('-')
+    val application = context.applicationInfo
+    val facts = listOf(
+        "Version" to version,
+        "Build" to BuildConfig.VERSION_CODE.toString(),
+        "Platform" to "Android",
+        "Architecture" to packagedArchitecture(),
+        "Min SDK" to application.minSdkVersion.toString(),
+        "Target SDK" to application.targetSdkVersion.toString(),
     )
+    val audio = listOf("Media3", "Nothing DSP", "FFmpeg Audio Engine", "Faust DSP", "SotF DSP", "FIR Convolution", "Android AudioFX")
+    val libraries = listOf(
+        "Jetpack Compose",
+        "Kotlin Serialization",
+        "Room",
+        "DataStore",
+        "OkHttp",
+        "Jsoup",
+        "Navigation",
+        "Paging",
+        "WorkManager",
+        "WebKit",
+        "DocumentFile",
+        "Whisper",
+        "FFmpegKit",
+        "yt-dlp",
+        "Glyph Matrix SDK",
+        "LAME",
+        "Chromaprint",
+        "KissFFT",
+        "libebur128",
+    )
+    val integrations = listOf(
+        "Subsonic",
+        "Jellyfin",
+        "Audius",
+        "Jamendo",
+        "Plex",
+        "WebDAV",
+        "Internet Archive",
+        "SoundCloud",
+        "Shazam",
+        "AudD",
+        "ACRCloud",
+        "AcoustID",
+    )
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(NothingSurface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("BUILD INFORMATION", color = NothingWhite, fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        BuildFactCard("APPLICATION", facts)
+        BuildNameCard("AUDIO COMPONENTS", audio)
+        BuildNameCard("LIBRARIES", libraries)
+        BuildNameCard("INTEGRATIONS", integrations)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).border(1.dp, NothingWhite.copy(alpha = 0.28f), RoundedCornerShape(28.dp)).clickable {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("Build information", buildInfoText(version, facts, audio, libraries, integrations)))
+                copied = true
+            }.padding(vertical = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size(16.dp)) { drawCopyMark() }
+            Text(if (copied) "COPIED" else "COPY BUILD INFO", color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+
+@Composable
+private fun BuildFactCard(title: String, rows: List<Pair<String, String>>) {
+    Column(Modifier.fillMaxWidth().clip(tileShape).background(Color(0xFF101010)).padding(vertical = 6.dp)) {
+        Text(title, color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+        rows.forEachIndexed { index, (label, value) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = NothingGray, fontSize = 15.sp)
+                Spacer(Modifier.weight(1f))
+                Text(value, color = NothingWhite, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+            }
+            if (index != rows.lastIndex) HorizontalDivider(color = NothingWhite.copy(alpha = 0.08f), modifier = Modifier.padding(horizontal = 16.dp))
+        }
+    }
+}
+
+
+@Composable
+private fun BuildNameCard(title: String, names: List<String>) {
+    Column(Modifier.fillMaxWidth().clip(tileShape).background(Color(0xFF101010)).padding(bottom = 8.dp)) {
+        Text(title, color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+        names.forEach { name ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(18.dp)) { drawGear() }
+                Text(name, color = NothingWhite, fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+}
+
+
+private fun buildInfoText(version: String, facts: List<Pair<String, String>>, audio: List<String>, libraries: List<String>, integrations: List<String>): String {
+    return buildString {
+        appendLine("Nothing Player $version")
+        facts.forEach { (label, value) -> appendLine("$label: $value") }
+        appendLine()
+        appendLine("Audio components")
+        audio.forEach { appendLine(it) }
+        appendLine()
+        appendLine("Libraries")
+        libraries.forEach { appendLine(it) }
+        appendLine()
+        appendLine("Integrations")
+        integrations.forEach { appendLine(it) }
+    }.trim()
+}
+
+
+private fun packagedArchitecture(): String {
+    return when (android.os.Build.SUPPORTED_ABIS.firstOrNull()) {
+        "arm64-v8a" -> "ARM64"
+        "armeabi-v7a" -> "ARM"
+        "x86_64" -> "x86_64"
+        "x86" -> "x86"
+        else -> "ARM64"
+    }
 }
 
 
