@@ -988,17 +988,13 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
         preferences.edit().putBoolean("enabled", value).apply()
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable { setExperimentsEnabled(!experimentsEnabled) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(28.dp)) { drawExperimentalMark() }
                 ExperimentalBadge(tr(if (experimentsEnabled) "Enabled" else "Disabled"), experimentsEnabled)
             }
             Text(tr("Experimental features"), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             Text(tr("Try upcoming features before their stable release."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
-        }
-        Row(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Enable experiments"), color = NothingWhite, fontWeight = FontWeight.Bold)
-            Switch(experimentsEnabled, ::setExperimentsEnabled)
         }
         listOf(
             Triple("ONLINE LISTENING", ExperimentalIdea.ONLINE, ExperimentalState.EXPERIMENTAL),

@@ -10,6 +10,7 @@ All notable changes to Nothing Player are documented here.
 - Add an Experimental settings page for unfinished work.
 - Show Online Listening and the planned ideas as separate Experimental tiles.
 - Write each Experimental function state on its tile and mark the state with color.
+- Turn experimental features on and off by tapping the Experimental features plaque.
 
 ## [0.10.42] - 2026-12-22
 
