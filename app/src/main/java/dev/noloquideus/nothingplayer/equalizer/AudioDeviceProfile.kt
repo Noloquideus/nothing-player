@@ -134,6 +134,11 @@ fun AudioDeviceProfile.applyCorrectionTo(base: EqualizerSettings): EqualizerSett
             filterTypes = merged.filterTypes + ParametricFilterType.LOW_SHELF,
             bandEnabled = merged.bandEnabled + true,
         )
+    }.let { merged ->
+        // The extra editor slots are neutral by default. Make room for the
+        // correction layer without dropping any audible filter. If active
+        // filters alone exceed capacity, let runtime validation report it.
+        if (merged.gains.size <= merged.engine.maxFilters) merged else merged.withoutNeutralBands()
     }
 }
 

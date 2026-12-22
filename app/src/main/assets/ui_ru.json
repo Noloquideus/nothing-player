@@ -1262,5 +1262,9 @@
   "Waiting for an active AudioFX session": "Ожидание активной аудиосессии AudioFX",
   "Processing enabled": "Обработка включена",
   "SELECTED ENGINE": "ВЫБРАННЫЙ ДВИЖОК",
-  "Current track uses": "Текущий трек использует"
+  "Current track uses": "Текущий трек использует",
+  "Band": "Полоса",
+  "Max": "Макс.",
+  "Each filter can be edited independently. Device correction shares the active filter budget.": "Каждая полоса настраивается отдельно. Коррекция устройства занимает часть доступных активных фильтров.",
+  "Filter enabled": "Фильтр включён"
 }

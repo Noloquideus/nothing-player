@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -16,9 +15,9 @@ class EqualizerSettingsRepository(private val context: Context) {
     val settings: Flow<EqualizerSettings> = context.eqDataStore.data.map { p ->
         // Prefer the typed key when present, but fall back to the legacy flag
         // so installations upgraded from older builds keep their selection.
-        val engine = AudioEngineType.fromStorageKey(p[ENGINE])?.takeIf { it.implemented }
-            ?: AudioEngineType.fromLegacy(p[ANDROID_AUDIO_FX] ?: false)
-        val bandCount = (p[BAND_COUNT] ?: 10).coerceIn(1, MAX_BANDS)
+        val engine = selectedEngine(p)
+        val bandCount = EqualizerBandBank.count(p, engine)
+        val bands = List(bandCount) { EqualizerBandBank.band(p, engine, it) }
         EqualizerSettings(
             // Versioned keys prevent old builds from silently re-enabling the
             // EQ with the legacy -3 dB preamp after an update.
@@ -28,12 +27,12 @@ class EqualizerSettingsRepository(private val context: Context) {
             // for legacy installations as well, otherwise the UI can show
             // Nothing DSP while silently hiding/bypassing all effects.
             parametric = engine == AudioEngineType.NOTHING_DSP,
-            preset = p[PRESET]?.let { runCatching { EqualizerPreset.valueOf(it) }.getOrNull() } ?: EqualizerPreset.FLAT,
-            gains = List(bandCount) { i -> (p[GAIN_KEYS[i]] ?: 0f).coerceIn(-1f, 1f) },
-            frequenciesHz = List(bandCount) { i -> (p[FREQUENCY_KEYS[i]] ?: DEFAULT_FREQUENCIES_HZ.getOrElse(i) { DEFAULT_FREQUENCIES_HZ.last() }).coerceIn(20f, 20_000f) },
-            q = List(bandCount) { i -> (p[Q_KEYS[i]] ?: 1f).coerceIn(0.1f, 10f) },
-            filterTypes = List(bandCount) { i -> p[FILTER_KEYS[i]]?.let { runCatching { ParametricFilterType.valueOf(it) }.getOrNull() } ?: ParametricFilterType.BELL },
-            bandEnabled = List(bandCount) { i -> p[ENABLED_BAND_KEYS[i]] ?: true },
+            preset = EqualizerBandBank.preset(p, engine),
+            gains = bands.map(EditableEqBand::gain),
+            frequenciesHz = bands.map(EditableEqBand::frequency),
+            q = bands.map(EditableEqBand::q),
+            filterTypes = bands.map(EditableEqBand::type),
+            bandEnabled = bands.map(EditableEqBand::enabled),
             preampDb = (p[PREAMP_V2] ?: 0f).coerceIn(-12f, 6f),
             bassBoostDb = (p[BASS_BOOST] ?: 0f).coerceIn(0f, 6f),
             loudnessEnabled = p[LOUDNESS_ENABLED] ?: false,
@@ -52,6 +51,8 @@ class EqualizerSettingsRepository(private val context: Context) {
     suspend fun setEngine(value: AudioEngineType) {
         if (!value.implemented) return
         context.eqDataStore.edit {
+            EqualizerBandBank.initialize(it, selectedEngine(it))
+            EqualizerBandBank.initialize(it, value)
             it[ENGINE] = value.storageKey
             // Keep the legacy key synchronized for older app versions and
             // for serialized track settings that still use this flag.
@@ -66,34 +67,19 @@ class EqualizerSettingsRepository(private val context: Context) {
     )
 
     suspend fun setParametric(value: Boolean) = context.eqDataStore.edit { it[PARAMETRIC] = value }
+    suspend fun setBandCount(count: Int) = context.eqDataStore.edit {
+        EqualizerBandBank.resize(it, selectedEngine(it), count)
+    }
     suspend fun setPreset(preset: EqualizerPreset, gains: List<Float>) = context.eqDataStore.edit {
-        it[PRESET] = preset.name
-        val count = gains.size.coerceIn(1, MAX_BANDS)
-        it[BAND_COUNT] = count
-        gains.take(count).forEachIndexed { index, gain -> it[GAIN_KEYS[index]] = gain.coerceIn(-1f, 1f) }
+        EqualizerBandBank.applyPreset(it, selectedEngine(it), preset, gains)
     }
-    suspend fun setGain(index: Int, gain: Float) = context.eqDataStore.edit {
-        it[PRESET] = EqualizerPreset.CUSTOM.name
-        it[BAND_COUNT] = maxOf(it[BAND_COUNT] ?: 10, index.coerceIn(0, MAX_BANDS - 1) + 1)
-        it[GAIN_KEYS[index.coerceIn(0, MAX_BANDS - 1)]] = gain.coerceIn(-1f, 1f)
-    }
-    suspend fun setQ(index: Int, q: Float) = context.eqDataStore.edit {
-        it[BAND_COUNT] = maxOf(it[BAND_COUNT] ?: 10, index.coerceIn(0, MAX_BANDS - 1) + 1)
-        it[Q_KEYS[index.coerceIn(0, MAX_BANDS - 1)]] = q.coerceIn(0.1f, 10f)
-    }
-    suspend fun setFrequency(index: Int, frequency: Float) = context.eqDataStore.edit {
-        it[BAND_COUNT] = maxOf(it[BAND_COUNT] ?: 10, index.coerceIn(0, MAX_BANDS - 1) + 1)
-        it[FREQUENCY_KEYS[index.coerceIn(0, MAX_BANDS - 1)]] = frequency.coerceIn(20f, 20_000f)
-        it[PRESET] = EqualizerPreset.CUSTOM.name
-    }
-    suspend fun setFilterType(index: Int, type: ParametricFilterType) = context.eqDataStore.edit {
-        it[BAND_COUNT] = maxOf(it[BAND_COUNT] ?: 10, index.coerceIn(0, MAX_BANDS - 1) + 1)
-        it[FILTER_KEYS[index.coerceIn(0, MAX_BANDS - 1)]] = type.name
-        it[PRESET] = EqualizerPreset.CUSTOM.name
-    }
-    suspend fun setBandEnabled(index: Int, enabled: Boolean) = context.eqDataStore.edit {
-        it[BAND_COUNT] = maxOf(it[BAND_COUNT] ?: 10, index.coerceIn(0, MAX_BANDS - 1) + 1)
-        it[ENABLED_BAND_KEYS[index.coerceIn(0, MAX_BANDS - 1)]] = enabled
+    suspend fun setGain(index: Int, gain: Float) = editBand(index) { it.copy(gain = gain) }
+    suspend fun setQ(index: Int, q: Float) = editBand(index) { it.copy(q = q) }
+    suspend fun setFrequency(index: Int, frequency: Float) = editBand(index) { it.copy(frequency = frequency) }
+    suspend fun setFilterType(index: Int, type: ParametricFilterType) = editBand(index) { it.copy(type = type) }
+    suspend fun setBandEnabled(index: Int, enabled: Boolean) = editBand(index) { it.copy(enabled = enabled) }
+    private suspend fun editBand(index: Int, change: (EditableEqBand) -> EditableEqBand) = context.eqDataStore.edit {
+        EqualizerBandBank.edit(it, selectedEngine(it), index, change)
     }
     suspend fun setPreamp(value: Float) = context.eqDataStore.edit { it[PREAMP_V2] = value.coerceIn(-12f, 6f) }
     suspend fun setBassBoost(value: Float) = context.eqDataStore.edit { it[BASS_BOOST] = value.coerceIn(0f, 6f) }
@@ -112,14 +98,9 @@ class EqualizerSettingsRepository(private val context: Context) {
         val ENGINE = stringPreferencesKey("audio_engine")
         val ANDROID_AUDIO_FX = booleanPreferencesKey("android_audio_fx")
         val PARAMETRIC = booleanPreferencesKey("parametric")
-        val PRESET = stringPreferencesKey("preset")
-        const val MAX_BANDS = 16
-        val BAND_COUNT = intPreferencesKey("band_count")
-        val GAIN_KEYS = List(MAX_BANDS) { floatPreferencesKey("gain_$it") }
-        val Q_KEYS = List(MAX_BANDS) { floatPreferencesKey("q_$it") }
-        val FREQUENCY_KEYS = List(MAX_BANDS) { floatPreferencesKey("frequency_$it") }
-        val FILTER_KEYS = List(MAX_BANDS) { stringPreferencesKey("filter_type_$it") }
-        val ENABLED_BAND_KEYS = List(MAX_BANDS) { booleanPreferencesKey("band_enabled_$it") }
+        fun selectedEngine(p: androidx.datastore.preferences.core.Preferences): AudioEngineType =
+            AudioEngineType.fromStorageKey(p[ENGINE])?.takeIf { it.implemented }
+                ?: AudioEngineType.fromLegacy(p[ANDROID_AUDIO_FX] ?: false)
         val PREAMP_V2 = floatPreferencesKey("preamp_db_v2")
         val BASS_BOOST = floatPreferencesKey("bass_boost_db")
         val LOUDNESS_ENABLED = booleanPreferencesKey("loudness_enabled")

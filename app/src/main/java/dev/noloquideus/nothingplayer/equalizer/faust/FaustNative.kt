@@ -18,7 +18,7 @@ object FaustNative {
             bands[base + 1] = settings.gains[index] * 12f
             bands[base + 2] = settings.q.getOrElse(index) { 1f }
             bands[base + 3] = settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
-            bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true }) 1f else 0f
+            bands[base + 4] = if (settings.bandEnabled.getOrElse(index) { true } && (settings.gains[index] != 0f || settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL } != ParametricFilterType.BELL)) 1f else 0f
         }
         return runCatching {
             nativeSetChain(

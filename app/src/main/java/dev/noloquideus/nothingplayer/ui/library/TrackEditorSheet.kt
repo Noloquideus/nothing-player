@@ -52,7 +52,7 @@ import dev.noloquideus.nothingplayer.model.TrackPersonalSettings
 import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
-import dev.noloquideus.nothingplayer.equalizer.defaultGains
+import dev.noloquideus.nothingplayer.equalizer.withPreset
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.download.MusicSource
@@ -241,7 +241,7 @@ fun TrackEditorSheet(
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         EqualizerPreset.entries.forEach { preset ->
                             FilterChip(selected = eq.preset == preset, onClick = {
-                                trackEqualizer = eq.copy(preset = preset, gains = if (preset == EqualizerPreset.CUSTOM) eq.gains else preset.defaultGains())
+                                trackEqualizer = eq.withPreset(preset)
                             }, label = { Text(preset.name) })
                         }
                     }

@@ -435,6 +435,34 @@ class RustAudioIntegrationTest {
         }
     }
 
+    @Test fun sotfAppliesTheSixtyFourthEqBand() {
+        fun process(boostLast: Boolean): Double {
+            val handle = SotfRustNative.create(48_000, 2)
+            assertTrue(handle != 0L)
+            try {
+                // All 64 filters are enabled, including 63 nonzero, disjoint
+                // low gains; the last filter must reach the fourth Rust stage.
+                val bands = FloatArray(64 * 5) { offset ->
+                    val band = offset / 5
+                    when (offset % 5) {
+                        0 -> if (band == 63) 1_000f else 40f + band * 130f
+                        1 -> if (band == 63) (if (boostLast) 6f else 0f) else .05f
+                        2 -> 2f
+                        3 -> 0f
+                        else -> 1f
+                    }
+                }
+                assertTrue("SotF rejected 64 filters", SotfRustNative.setEq(handle, bands))
+                val input = FloatArray(24_000) { i -> (.1 * kotlin.math.sin(2.0 * Math.PI * 1_000.0 * (i / 2) / 48_000.0)).toFloat() }
+                val output = SotfRustNative.process(handle, input)
+                assertNotNull(output)
+                assertTrue(output!!.all { it.isFinite() })
+                return output.takeLast(4_800).map { it * it }.average()
+            } finally { SotfRustNative.release(handle) }
+        }
+        assertTrue("SotF ignored filter 64", process(true) > process(false) * 2.0)
+    }
+
     @Test fun sotfRouterKeepsProfileAfterFlush() {
         val router = NativeRealtimeDspRouter()
         try {

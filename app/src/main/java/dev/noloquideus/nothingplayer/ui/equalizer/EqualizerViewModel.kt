@@ -37,6 +37,7 @@ class EqualizerViewModel(
         val gains = if (preset == EqualizerPreset.CUSTOM) settings.value.gains else preset.defaultGains()
         repository.setPreset(preset, gains)
     }
+    fun setBandCount(count: Int) = scope.launch { repository.setBandCount(count) }
     fun setGain(index: Int, gain: Float) = scope.launch {
         repository.setGain(index, gain)
     }

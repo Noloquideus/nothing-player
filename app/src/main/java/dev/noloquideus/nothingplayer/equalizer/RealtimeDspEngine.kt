@@ -2476,7 +2476,7 @@ private class SotfNativeDspEngine : RealtimeDspEngine {
             bands[base + 1] = source.gains[index] * 12f
             bands[base + 2] = source.q.getOrElse(index) { 1f }
             bands[base + 3] = source.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.ordinal.toFloat()
-            bands[base + 4] = if (source.bandEnabled.getOrElse(index) { true }) 1f else 0f
+            bands[base + 4] = if (source.bandEnabled.getOrElse(index) { true } && (source.gains[index] != 0f || source.filterTypes.getOrElse(index) { ParametricFilterType.BELL } != ParametricFilterType.BELL)) 1f else 0f
         }
         return SotfRustNative.setEq(rustHandle, bands, source.bassBoostDb, source.clarityEnabled)
     }

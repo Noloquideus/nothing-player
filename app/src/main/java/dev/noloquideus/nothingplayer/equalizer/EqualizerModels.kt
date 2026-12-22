@@ -124,3 +124,11 @@ fun EqualizerPreset.defaultGains(): List<Float> = when (this) {
     EqualizerPreset.USB_DAC -> List(10) { 0f }
     EqualizerPreset.CUSTOM -> List(10) { 0f }
 }
+
+/** Compact only truly inert bands; a zero-gain notch/pass filter is still audible. */
+internal fun EqualizerSettings.withoutNeutralBands(): EqualizerSettings {
+    if (listOf(frequenciesHz.size, q.size, filterTypes.size, bandEnabled.size).any { it != gains.size }) return this
+    val keep = gains.indices.filter { bandEnabled[it] && (filterTypes[it] != ParametricFilterType.BELL || gains[it] != 0f) }
+    return copy(gains = keep.map(gains::get), frequenciesHz = keep.map(frequenciesHz::get),
+        q = keep.map(q::get), filterTypes = keep.map(filterTypes::get), bandEnabled = keep.map(bandEnabled::get))
+}

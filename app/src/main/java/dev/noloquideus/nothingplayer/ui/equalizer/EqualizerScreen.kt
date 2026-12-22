@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch as Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +53,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.rotate
@@ -58,6 +63,7 @@ import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.AndroidAudioFxController
 import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
+import dev.noloquideus.nothingplayer.equalizer.editableBandLimit
 import dev.noloquideus.nothingplayer.equalizer.FrequencyResponseCalculator
 import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
 import dev.noloquideus.nothingplayer.equalizer.DspRuntimeState
@@ -83,6 +89,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     var effectsTab by remember { mutableStateOf(false) }
     var presetMenu by remember { mutableStateOf(false) }
     var selectedBand by remember { mutableStateOf(0) }
+    LaunchedEffect(settings.engine, settings.gains.size) { selectedBand = selectedBand.coerceIn(0, settings.gains.lastIndex.coerceAtLeast(0)) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ScreenChrome(tr("EQUALIZER"), "${settings.gains.size}/${settings.engine.maxFilters} bands · Player audio", onBack) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -220,21 +227,50 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
                         AndroidAudioFxPanel(settings, viewModel)
                     } else {
+                        if (settings.engine == AudioEngineType.FAUST_DSP_ENGINE || settings.engine == AudioEngineType.SOTF_DSP_ENGINE) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr("Filters") + " " + settings.gains.size + "/" + settings.engine.editableBandLimit, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { viewModel.setBandCount(settings.gains.size - 1) }, enabled = settings.gains.size > 1) { Text("−") }
+                                TextButton(onClick = { viewModel.setBandCount(settings.gains.size + 1) }, enabled = settings.gains.size < settings.engine.editableBandLimit) { Text("+") }
+                                TextButton(onClick = { viewModel.setBandCount(settings.engine.editableBandLimit) }, enabled = settings.gains.size < settings.engine.editableBandLimit) { Text(tr("Max")) }
+                            }
+                            Text(tr("Each filter can be edited independently. Device correction shares the active filter budget."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
                         Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(20.dp)) {
                             ParametricEqGraph(settings, selectedBand, { selectedBand = it }) { index, frequency, gain ->
                                 viewModel.setFrequency(index, frequency)
                                 viewModel.setGain(index, (gain / 12f).coerceIn(-1f, 1f))
                             }
                         }
-                        ParametricBandControls(settings, selectedBand, viewModel)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            settings.gains.forEachIndexed { index, gain ->
-                                VerticalBand(
-                                    value = gain,
-                                    label = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k").getOrElse(index) { "$index" },
-                                    onChange = { viewModel.setGain(index, it) },
-                                    modifier = Modifier.weight(1f),
-                                )
+                        ParametricBandControls(settings, selectedBand, viewModel, { selectedBand = it })
+                        if (settings.gains.size > 10) {
+                            val bandList = rememberLazyListState()
+                            LaunchedEffect(selectedBand, settings.gains.size) {
+                                if (settings.gains.isNotEmpty()) bandList.scrollToItem(selectedBand.coerceIn(settings.gains.indices))
+                            }
+                            LazyRow(state = bandList, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(settings.gains.size, key = { it }) { index ->
+                                    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        TextButton(onClick = { selectedBand = index }) { Text("#" + (index + 1), color = if (index == selectedBand) NothingRed else MaterialTheme.colorScheme.onSurface) }
+                                        VerticalBand(
+                                            value = settings.gains[index],
+                                            label = formatFrequency(settings.frequenciesHz[index].toInt()),
+                                            onChange = { viewModel.setGain(index, it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                settings.gains.forEachIndexed { index, gain ->
+                                    VerticalBand(
+                                        value = gain,
+                                        label = formatFrequency(settings.frequenciesHz[index].toInt()),
+                                        onChange = { viewModel.setGain(index, it) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -408,16 +444,31 @@ private fun nearestBand(settings: EqualizerSettings, x: Float, width: Float): In
 }
 
 @Composable
-private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: Int, viewModel: EqualizerViewModel) {
+private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: Int, viewModel: EqualizerViewModel, onSelect: (Int) -> Unit) {
     val index = selectedBand.coerceIn(0, settings.gains.lastIndex.coerceAtLeast(0))
     var typeMenu by remember(index) { mutableStateOf(false) }
+    var bandMenu by remember { mutableStateOf(false) }
     val frequency = settings.frequenciesHz.getOrElse(index) { 1_000f }
     val gain = settings.gains.getOrElse(index) { 0f } * 12f
     val q = settings.q.getOrElse(index) { 1f }
     Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Band ${index + 1}", fontWeight = FontWeight.Bold)
+                TextButton(onClick = { onSelect((index - 1).coerceAtLeast(0)) }, enabled = index > 0) { Text("‹") }
+                Box(Modifier.weight(1f)) {
+                    TextButton(onClick = { bandMenu = true }) { Text(tr("Band") + " " + (index + 1) + "/" + settings.gains.size, fontWeight = FontWeight.Bold) }
+                    DropdownMenu(expanded = bandMenu, onDismissRequest = { bandMenu = false }) {
+                        settings.gains.indices.forEach { band ->
+                            DropdownMenuItem(text = { Text(tr("Band") + " " + (band + 1) + " · " + formatFrequency(settings.frequenciesHz[band].toInt()) + " Hz") },
+                                onClick = { onSelect(band); bandMenu = false })
+                        }
+                    }
+                }
+                TextButton(onClick = { onSelect((index + 1).coerceAtMost(settings.gains.lastIndex)) }, enabled = index < settings.gains.lastIndex) { Text("›") }
+                TextButton(onClick = { onSelect(settings.gains.lastIndex) }, enabled = index < settings.gains.lastIndex, modifier = Modifier.semantics { contentDescription = "Last filter" }) { Text("»") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(tr("Filter enabled"), style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = settings.bandEnabled.getOrElse(index) { true }, onCheckedChange = { viewModel.setBandEnabled(index, it) })
             }
             AudioFxSlider(tr("Frequency"), "${frequency.toInt()} Hz", frequency, 20f..20_000f) { viewModel.setFrequency(index, it) }

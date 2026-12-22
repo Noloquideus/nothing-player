@@ -80,7 +80,7 @@ import dev.noloquideus.nothingplayer.data.AlbumTrackEntity
 import dev.noloquideus.nothingplayer.data.AlbumEntity
 import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
-import dev.noloquideus.nothingplayer.equalizer.defaultGains
+import dev.noloquideus.nothingplayer.equalizer.withPreset
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.model.Track
@@ -419,7 +419,7 @@ private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, glob
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(tr("Parametric")); Switch(eq.parametric, { settings = settings.copy(equalizer = eq.copy(parametric = it)) }) }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     EqualizerPreset.entries.forEach { preset -> FilterChip(eq.preset == preset, {
-                        settings = settings.copy(equalizer = eq.copy(preset = preset, gains = if (preset == EqualizerPreset.CUSTOM) eq.gains else preset.defaultGains()))
+                        settings = settings.copy(equalizer = eq.withPreset(preset))
                     }, label = { Text(preset.name) }) }
                 }
                 eq.gains.forEachIndexed { index, gain ->

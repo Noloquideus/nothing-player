@@ -126,6 +126,7 @@ internal object FrequencyResponseCalculator {
         var responseDb = settings.preampDb
         val base = minOf(settings.gains.size, settings.frequenciesHz.size, settings.q.size)
         for (index in 0 until base) {
+            if (!settings.bandEnabled.getOrElse(index) { true } || (settings.gains[index] == 0f && settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL } == ParametricFilterType.BELL)) continue
             val filter = if (settings.bandEnabled.getOrElse(index) { true }) {
                 val frequency = settings.frequenciesHz[index].coerceIn(20f, (sampleRateHz / 2f - 20f).coerceAtLeast(20f))
                 val gainDb = settings.gains[index].coerceIn(-1f, 1f) * 12f
