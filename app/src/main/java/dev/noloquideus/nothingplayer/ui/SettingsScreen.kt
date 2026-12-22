@@ -122,11 +122,11 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
-private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
+private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT, EXPERIMENTAL }
 
 private val tileShape = RoundedCornerShape(18.dp)
 
@@ -197,6 +197,7 @@ fun SettingsScreen(
                     page == SettingsPage.PERFORMANCE -> "DIAGNOSTICS"
                     page == SettingsPage.PRIVACY -> "PRIVACY"
                     page == SettingsPage.PERMISSIONS -> "PERMISSIONS"
+                    page == SettingsPage.EXPERIMENTAL -> "EXPERIMENTAL"
                     else -> "SETTINGS"
                 },
                 alignStart = page == SettingsPage.ABOUT,
@@ -229,6 +230,7 @@ fun SettingsScreen(
                     SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
                     SettingsPage.PERMISSIONS -> PermissionsPage()
                     SettingsPage.ABOUT -> AboutPage(aboutSection) { openAbout(it) }
+                    SettingsPage.EXPERIMENTAL -> ExperimentalPage()
                     SettingsPage.HUB -> Unit
                 }
             }
@@ -352,6 +354,9 @@ private fun ColumnScope.SettingsHub(
             connectedServices,
             tile,
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+            SettingsTile(tr("EXPERIMENTAL"), SettingsGlyph.EXPERIMENTAL, Modifier.size(tile), tr("Experimental functions"), barStyle, connectedServices) { onOpen(SettingsPage.EXPERIMENTAL) }
+        }
         }
     }
 }
@@ -410,6 +415,7 @@ private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier, barStyle:
             SettingsGlyph.PERFORMANCE -> drawPerformanceChip()
             SettingsGlyph.PRIVACY -> drawPrivacyLock()
             SettingsGlyph.ABOUT -> drawVinyl()
+            SettingsGlyph.EXPERIMENTAL -> drawExperimentalMark()
         }
     }
 }
@@ -575,6 +581,28 @@ private fun DrawScope.drawPrivacyLock() {
 
 private fun DrawScope.drawVinyl() {
     drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.38f)
+}
+
+
+private fun DrawScope.drawExperimentalMark() {
+    val stroke = 2.dp.toPx()
+    val left = size.width * 0.28f
+    val right = size.width * 0.72f
+    val top = size.height * 0.16f
+    val neck = size.height * 0.42f
+    val bottom = size.height * 0.84f
+    val path = Path().apply {
+        moveTo(left + size.width * 0.08f, top)
+        lineTo(right - size.width * 0.08f, top)
+        lineTo(right - size.width * 0.08f, neck)
+        lineTo(right, bottom)
+        lineTo(left, bottom)
+        lineTo(left + size.width * 0.08f, neck)
+        close()
+    }
+    drawPath(path, NothingWhite, style = Stroke(stroke, cap = StrokeCap.Round))
+    drawLine(NothingRed, Offset(left + size.width * 0.1f, size.height * 0.62f), Offset(right - size.width * 0.1f, size.height * 0.62f), stroke, StrokeCap.Round)
+    drawCircle(NothingRed, 3.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
 }
 
 
@@ -945,6 +973,14 @@ private class PersistableTree : ActivityResultContracts.OpenDocumentTree() {
         return super.createIntent(context, input).addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
         )
+    }
+}
+
+
+@Composable
+private fun ExperimentalPage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsNote(tr("Unfinished work is placed here. Nothing on this page is active yet."))
     }
 }
 

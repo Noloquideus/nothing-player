@@ -7,6 +7,7 @@ All notable changes to Nothing Player are documented here.
 ### Changed
 
 - Add library transfer and personal design to the roadmap.
+- Add an Experimental settings page for unfinished work.
 
 ## [0.10.42] - 2026-12-22
 
