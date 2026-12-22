@@ -14,6 +14,7 @@ All notable changes to Nothing Player are documented here.
 - Lay the settings tiles out as equal squares, two per row, and rebuild About with the project page. Keep the planned services on Roadmap.
 - Show the installed build, audio engines, libraries and integrations on Build Information, and open Roadmap from the former Report Issue tile.
 - Draw a route mark on the Roadmap tile.
+- Turn the Updates tile into a scan that checks GitHub, then downloads and installs a newer release.
 
 ## [0.10.40] - 2026-12-21
 

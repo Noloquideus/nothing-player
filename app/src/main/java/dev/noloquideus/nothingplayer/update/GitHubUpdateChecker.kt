@@ -41,6 +41,34 @@ object GitHubUpdateChecker {
         }.getOrNull()
     }
 
+    suspend fun lookup(): UpdateLookup = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder().url(API).header("Accept", "application/vnd.github+json").build()
+            val body = SharedHttpClient.metadata.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching UpdateLookup.Offline
+                response.body?.string().orEmpty()
+            }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name").trim()
+            if (tag.isBlank()) return@runCatching UpdateLookup.Offline
+            if (!isNewer(tag, BuildConfig.VERSION_NAME)) return@runCatching UpdateLookup.Current
+            val assets = json.optJSONArray("assets")
+            var url = ""
+            var digest: String? = null
+            if (assets != null) {
+                for (index in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(index) ?: continue
+                    val name = asset.optString("name")
+                    if (!name.endsWith(".apk", ignoreCase = true)) continue
+                    url = asset.optString("browser_download_url")
+                    digest = asset.optString("digest").ifBlank { null }
+                    break
+                }
+            }
+            if (url.isBlank()) UpdateLookup.Offline else UpdateLookup.Available(tag.removePrefix("v"), url, digest)
+        }.getOrDefault(UpdateLookup.Offline)
+    }
+
     private fun isNewer(remote: String, local: String): Boolean {
         fun parse(value: String) = value.trim().removePrefix("v").substringBefore('-')
             .split('.').map { it.toIntOrNull() ?: 0 }.let { it + List((3 - it.size).coerceAtLeast(0)) { 0 } }
@@ -60,4 +88,12 @@ object GitHubUpdateChecker {
             .setContentText("Release $tag is available on GitHub")
             .setContentIntent(open).setAutoCancel(true).build())
     }
+}
+
+
+
+sealed interface UpdateLookup {
+    data class Available(val version: String, val url: String, val digest: String?) : UpdateLookup
+    data object Current : UpdateLookup
+    data object Offline : UpdateLookup
 }

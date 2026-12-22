@@ -9,6 +9,12 @@ import android.os.StatFs
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,8 +75,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.noloquideus.nothingplayer.update.AppUpdateController
+import dev.noloquideus.nothingplayer.update.UpdateTilePhase
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.BuildConfig
@@ -87,7 +98,6 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
-import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -542,6 +552,48 @@ private fun DrawScope.drawUpdateArrows() {
 }
 
 
+private enum class UpdateMatrixKind { SCAN, ARROW, CHECK, RING, OFFLINE, ALERT }
+
+
+private fun DrawScope.drawUpdateMatrix(kind: UpdateMatrixKind, scan: Float, color: Color) {
+    val count = 13
+    val gap = size.minDimension * 0.035f
+    val cell = (size.minDimension - gap * (count - 1)) / count
+    val span = cell * count + gap * (count - 1)
+    val left = (size.width - span) / 2f
+    val top = (size.height - span) / 2f
+    for (row in 0 until count) {
+        for (column in 0 until count) {
+            drawCircle(
+                if (matrixDot(kind, row, column, scan)) color else Color(0xFF303030),
+                cell / 2f,
+                Offset(left + column * (cell + gap) + cell / 2f, top + row * (cell + gap) + cell / 2f),
+            )
+        }
+    }
+}
+
+
+private fun matrixDot(kind: UpdateMatrixKind, row: Int, column: Int, scan: Float): Boolean {
+    val x = column - 6f
+    val y = row - 6f
+    val distance = hypot(x, y)
+    return when (kind) {
+        UpdateMatrixKind.SCAN -> abs(row - scan) <= 1.15f
+        UpdateMatrixKind.ARROW -> (column in 5..7 && row in 2..8) || (row in 7..10 && abs(column - 6) <= 10 - row) || (row == 11 && column in 2..10)
+        UpdateMatrixKind.CHECK -> (row in 5..9 && abs(column - (row - 3)) <= 1) || (column in 6..11 && abs(row - (12 - column)) <= 1)
+        UpdateMatrixKind.RING -> {
+            val angle = atan2(y, x)
+            val needle = (scan / 12f) * (PI.toFloat() * 2f) - PI.toFloat()
+            val delta = atan2(sin(angle - needle), cos(angle - needle))
+            distance in 4.2f..5.8f && abs(delta) < 1.05f
+        }
+        UpdateMatrixKind.OFFLINE -> distance in 4.2f..5.7f || (abs(x - y) < 0.85f && distance < 5.6f)
+        UpdateMatrixKind.ALERT -> (column == 6 && row in 2..8) || (column == 6 && row == 11)
+    }
+}
+
+
 private fun DrawScope.drawSheet() {
     drawRoundRect(NothingRed, Offset(size.width * 0.22f, size.height * 0.12f), Size(size.width * 0.56f, size.height * 0.76f), CornerRadius(3.dp.toPx()), style = Stroke(2.dp.toPx()))
     repeat(3) { index ->
@@ -771,8 +823,6 @@ private fun AboutPage(section: AboutSection, onOpen: (AboutSection) -> Unit) {
 @Composable
 private fun AboutMain(onOpen: (AboutSection) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var updateStatus by remember { mutableStateOf("Check for updates") }
     val version = BuildConfig.VERSION_NAME.substringBefore('-')
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -792,13 +842,7 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AboutAction("UPDATES", updateStatus, Modifier.weight(1f), {
-                updateStatus = "Checking"
-                scope.launch {
-                    val tag = GitHubUpdateChecker.check(context, force = true)
-                    updateStatus = if (tag == null) "No newer release" else "Update $tag"
-                }
-            }) { drawUpdateArrows() }
+            UpdateScanTile(Modifier.weight(1f))
             AboutAction("CHANGELOG", "Version history", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player/releases") }) { drawSheet() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -808,6 +852,91 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
         AboutLink("OPEN-SOURCE LICENSES", { drawSheet() }) { onOpen(AboutSection.LICENSES) }
         AboutLink("BUILD INFORMATION", { drawPerformanceChip() }) { onOpen(AboutSection.BUILD) }
     }
+}
+
+
+@Composable
+private fun UpdateScanTile(modifier: Modifier) {
+    val context = LocalContext.current
+    val phase by AppUpdateController.phase.collectAsStateWithLifecycle()
+    val highlighted = phase is UpdateTilePhase.Available || phase is UpdateTilePhase.Ready
+    val downloading = phase as? UpdateTilePhase.Downloading
+    Column(
+        modifier.clip(tileShape).background(if (highlighted) Color(0xFF251316) else NothingSurface).border(1.dp, if (highlighted) NothingRed else Color.Transparent, tileShape).clickable { AppUpdateController.onClick(context) }.padding(14.dp).height(132.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            UpdateGlyph(phase)
+            if (downloading != null) Text("${downloading.percent}%", color = NothingRed, fontWeight = FontWeight.Black, fontSize = 22.sp)
+        }
+        Text(updateTitle(phase), color = if (highlighted) Color(0xFFFF4350) else NothingWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+        Text(updateDetail(phase), color = NothingGray, fontSize = 11.sp, maxLines = 1)
+        if (downloading != null) {
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF393939))) {
+                Box(Modifier.height(3.dp).fillMaxWidth(downloading.percent / 100f).background(NothingRed))
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun UpdateGlyph(phase: UpdateTilePhase) {
+    when (phase) {
+        UpdateTilePhase.Idle -> Canvas(Modifier.size(36.dp)) { drawUpdateArrows() }
+        UpdateTilePhase.Checking -> ScanningMatrix(UpdateMatrixKind.SCAN, NothingRed)
+        is UpdateTilePhase.Available -> MatrixArt(UpdateMatrixKind.ARROW, 0f, NothingRed)
+        is UpdateTilePhase.Downloading -> Unit
+        is UpdateTilePhase.Verifying -> ScanningMatrix(UpdateMatrixKind.RING, NothingRed)
+        is UpdateTilePhase.Ready, UpdateTilePhase.UpToDate -> MatrixArt(UpdateMatrixKind.CHECK, 0f, NothingWhite)
+        UpdateTilePhase.Offline -> MatrixArt(UpdateMatrixKind.OFFLINE, 0f, NothingRed)
+        is UpdateTilePhase.Failed -> MatrixArt(UpdateMatrixKind.ALERT, 0f, NothingRed)
+    }
+}
+
+
+@Composable
+private fun ScanningMatrix(kind: UpdateMatrixKind, color: Color) {
+    val paused = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    if (paused) {
+        MatrixArt(kind, 6f, color)
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "update-scan")
+    val scan by transition.animateFloat(0f, 12f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "scan")
+    MatrixArt(kind, scan, color)
+}
+
+
+@Composable
+private fun MatrixArt(kind: UpdateMatrixKind, scan: Float, color: Color) {
+    Canvas(Modifier.fillMaxSize()) { drawUpdateMatrix(kind, scan, color) }
+}
+
+
+private fun updateTitle(phase: UpdateTilePhase): String = when (phase) {
+    UpdateTilePhase.Idle -> "UPDATES"
+    UpdateTilePhase.Checking -> "CHECKING"
+    is UpdateTilePhase.Available -> "AVAILABLE"
+    is UpdateTilePhase.Downloading -> "DOWNLOADING"
+    is UpdateTilePhase.Verifying -> "VERIFYING"
+    is UpdateTilePhase.Ready -> "READY"
+    UpdateTilePhase.UpToDate -> "UP TO DATE"
+    UpdateTilePhase.Offline -> "OFFLINE"
+    is UpdateTilePhase.Failed -> "FAILED"
+}
+
+
+private fun updateDetail(phase: UpdateTilePhase): String = when (phase) {
+    UpdateTilePhase.Idle -> "Check for updates"
+    UpdateTilePhase.Checking -> "Searching releases"
+    is UpdateTilePhase.Available -> "${phase.version} · Install"
+    is UpdateTilePhase.Downloading -> "${phase.percent}% · ${phase.version}"
+    is UpdateTilePhase.Verifying -> "Checking package"
+    is UpdateTilePhase.Ready -> "Confirm install"
+    UpdateTilePhase.UpToDate -> "Latest release"
+    UpdateTilePhase.Offline -> "Tap to retry"
+    is UpdateTilePhase.Failed -> "Tap to retry"
 }
 
 
