@@ -83,11 +83,11 @@ private fun LiveCoverSurface(
     Box(modifier.clip(RoundedCornerShape(18.dp))) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             val b = levels().bass
-            val zoom = if (config.style == LiveCoverStyle.PULSE) b * .065f else b * .025f
+            val zoom = if (config.style == LiveCoverStyle.PULSE || !config.lightingEnabled) b * .065f else b * .025f
             scaleX = 1f + zoom
             scaleY = 1f + zoom
         }, content = artwork)
-        if (!active) return@Box
+        if (!active || !config.lightingEnabled) return@Box
         Canvas(Modifier.fillMaxSize()) {
             val (b, v, d) = levels()
             val energy = maxOf(b, v, d)

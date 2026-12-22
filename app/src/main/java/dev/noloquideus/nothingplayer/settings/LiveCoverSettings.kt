@@ -22,6 +22,7 @@ data class LiveCoverSettings(
     val sensitivity: Float = 1f,
     val color: Int = LIVE_COVER_RED,
     val syncProgress: Boolean = true,
+    val lightingEnabled: Boolean = true,
 )
 
 internal fun LiveCoverSettings.linkedTo(progress: ProgressBarSettings, accent: Int): LiveCoverSettings {
@@ -44,6 +45,7 @@ class LiveCoverRepository(context: Context) {
             sensitivity = cleanSensitivity(p[SENSITIVITY] ?: 1f),
             color = (p[COLOR] ?: LIVE_COVER_RED) or 0xFF000000.toInt(),
             syncProgress = p[SYNC] ?: true,
+            lightingEnabled = p[LIGHTING] ?: true,
         )
     }
 
@@ -51,13 +53,15 @@ class LiveCoverRepository(context: Context) {
     suspend fun setSensitivity(value: Float) = store.edit { it[SENSITIVITY] = cleanSensitivity(value) }
     suspend fun setColor(value: Int) = store.edit { it[COLOR] = value or 0xFF000000.toInt() }
     suspend fun setSyncProgress(value: Boolean) = store.edit { it[SYNC] = value }
-    suspend fun reset() = store.edit { it.remove(STYLE); it.remove(SENSITIVITY); it.remove(COLOR); it.remove(SYNC) }
+    suspend fun setLightingEnabled(value: Boolean) = store.edit { it[LIGHTING] = value }
+    suspend fun reset() = store.edit { it.remove(STYLE); it.remove(SENSITIVITY); it.remove(COLOR); it.remove(SYNC); it.remove(LIGHTING) }
 
     private companion object {
         val STYLE = stringPreferencesKey("style")
         val SENSITIVITY = floatPreferencesKey("sensitivity")
         val COLOR = intPreferencesKey("color")
         val SYNC = booleanPreferencesKey("sync_progress")
+        val LIGHTING = booleanPreferencesKey("lighting_enabled")
         fun cleanSensitivity(value: Float) = if (value.isFinite()) value.coerceIn(.25f, 2f) else 1f
     }
 }

@@ -26,6 +26,15 @@ class LiveCoverSyncTest {
         assertEquals(0xffabcdef.toInt(), own.linkedTo(ProgressBarSettings(colorArgb = PROGRESS_THEME_ACCENT), 0xffabcdef.toInt()).color)
     }
 
+    @Test fun lightingChoiceRemainsIndependentOfProgressLink() {
+        val noLighting = LiveCoverSettings(lightingEnabled = false)
+        val linked = noLighting.linkedTo(ProgressBarSettings(intensity = 1.5f), 0xff123456.toInt())
+        assertFalse(linked.lightingEnabled)
+        assertEquals(LiveCoverStyle.PULSE, linked.style)
+        assertEquals(1.5f, linked.sensitivity, 0f)
+        assertTrue(LiveCoverSettings().lightingEnabled)
+    }
+
     @Test fun sameProgressEnvelopeControlsCoverAndSilence() {
         val bands = LiveCoverBands(.9f, .4f, .2f)
         assertEquals(LiveCoverBands(), ProgressVisualFrame(FloatArray(48), bands).coverLevels(1f))

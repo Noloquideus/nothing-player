@@ -78,6 +78,9 @@ internal fun LiveCoverSettingsPage(progressRepo: ProgressBarSettingsRepository, 
     if (config.syncProgress && effective.style == LiveCoverStyle.OFF && config.style != LiveCoverStyle.OFF) {
         SettingsNote(tr("Select a reactive progress style and enable music reaction to animate both."))
     }
+    SettingsSwitch(tr("Cover RGB lighting"), tr("Turn off colored glow, lines and dots while keeping the artwork pulse."), config.lightingEnabled) {
+        scope.launch { repo.setLightingEnabled(it) }
+    }
     SettingsSectionLabel(tr("STYLE"))
     SettingsPanel {
         LiveCoverStyle.entries.chunked(2).forEach { styles ->
@@ -101,7 +104,7 @@ internal fun LiveCoverSettingsPage(progressRepo: ProgressBarSettingsRepository, 
                 }
             }
         }
-        Text(tr(when (config.style) {
+        Text(tr(if (!config.lightingEnabled && config.style != LiveCoverStyle.OFF) "Artwork pulse without lighting." else when (config.style) {
             LiveCoverStyle.OFF -> "Keep the original static artwork."
             LiveCoverStyle.PULSE -> "Bass zoom, vocal-range side lights, percussion flashes."
             LiveCoverStyle.HALO -> "A reactive ring and luminous radial strokes."
@@ -122,6 +125,7 @@ internal fun LiveCoverSettingsPage(progressRepo: ProgressBarSettingsRepository, 
             preview = { color -> LiveCoverPreview(preview.copy(color = color), Modifier.size(120.dp), if (config.syncProgress) shared else null) },
             onApply = { color -> scope.launch { if (config.syncProgress) progressRepo.setColor(color) else repo.setColor(color) } })
         if (config.syncProgress) SettingsNote(tr("Changes here also update player progress. Turn sync off for independent settings."))
+        if (!config.lightingEnabled) SettingsNote(tr("Cover lighting is off. Your color choice is saved for when you turn it back on."))
     }
     SettingsNote(tr("Requires audio visualization permission. Glyph uses its own selected pattern; both react to the same playback. Vocal-range and percussion activity are frequency estimates, not isolated stems."))
     if (!LocalMotionSettings.current.enabled(MotionEffect.PLAYING_ARTWORK)) SettingsNote(tr("Live Cover is paused by your Motion settings."))
