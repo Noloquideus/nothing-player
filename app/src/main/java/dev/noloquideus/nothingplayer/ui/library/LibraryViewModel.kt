@@ -118,6 +118,11 @@ class LibraryViewModel(
     val metadataResults = _metadataResults.asStateFlow()
     private val _metadataSearching = MutableStateFlow(false)
     val metadataSearching = _metadataSearching.asStateFlow()
+    private val _metadataSaving = MutableStateFlow(false)
+    val metadataSaving = _metadataSaving.asStateFlow()
+    private val _metadataError = MutableStateFlow<String?>(null)
+    val metadataError = _metadataError.asStateFlow()
+    private var metadataSearchJob: Job? = null
     private val _sourceUiState = MutableStateFlow(MusicSourceSearchUiState())
     val sourceUiState = _sourceUiState.asStateFlow()
     private var sourceSearchJob: Job? = null
@@ -225,8 +230,21 @@ class LibraryViewModel(
         _metadataResults.value = emptyList()
         _metadataSearchOpen.value = true
     }
-    fun openCreateSong() { _createSongOpen.value = true; _metadataResults.value = emptyList() }
-    fun closeCreateSong() { _createSongOpen.value = false }
+    fun openCreateSong() {
+        metadataSearchJob?.cancel()
+        metadataSearchJob = null
+        _metadataSearching.value = false
+        _metadataResults.value = emptyList()
+        _metadataError.value = null
+        _createSongOpen.value = true
+    }
+    fun closeCreateSong() {
+        if (_metadataSaving.value) return
+        metadataSearchJob?.cancel()
+        metadataSearchJob = null
+        _metadataSearching.value = false
+        _createSongOpen.value = false
+    }
     fun openSourceSearch(sources: Set<MusicSource>, query: String) {
         sourceSearchJob?.cancel()
         _sourceUiState.value = MusicSourceSearchUiState(open = true, initialQuery = query, selectedSources = sources)
@@ -274,21 +292,40 @@ class LibraryViewModel(
     }
     fun closeMetadataSearch() { _metadataSearchOpen.value = false }
     fun searchMetadata(value: String) {
-        if (value.isBlank()) return
-        scope.launch {
-            _metadataSearching.value = true
-            _metadataResults.value = runCatching { repository.searchMetadata(value.trim()) }
-                .onFailure { _message.value = it.message ?: trNow("Metadata search failed") }
-                .getOrDefault(emptyList())
-            _metadataSearching.value = false
+        if (value.isBlank() || _metadataSaving.value) return
+        metadataSearchJob?.cancel()
+        _metadataSearching.value = true
+        _metadataResults.value = emptyList()
+        _metadataError.value = null
+        metadataSearchJob = scope.launch {
+            try {
+                _metadataResults.value = repository.searchMetadata(value.trim())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _metadataError.value = error.message ?: trNow("Metadata search failed")
+            } finally {
+                if (metadataSearchJob == coroutineContext[Job]) _metadataSearching.value = false
+            }
         }
     }
     fun saveMetadata(result: MetadataResult) {
+        if (_metadataSaving.value) return
+        _metadataSaving.value = true
+        _metadataError.value = null
         scope.launch {
-            repository.saveMetadata(result)
-            _metadataSearchOpen.value = false
-            _createSongOpen.value = false
-            _message.value = trNow("Saved cover and lyrics. Attach an MP3 from the library later.")
+            try {
+                repository.saveMetadata(result)
+                _metadataSearchOpen.value = false
+                _createSongOpen.value = false
+                _message.value = trNow("Saved cover and lyrics. Attach an MP3 from the library later.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _metadataError.value = error.message ?: trNow("Could not save song details")
+            } finally {
+                _metadataSaving.value = false
+            }
         }
     }
 
@@ -493,14 +530,19 @@ class LibraryViewModel(
         downloadState.value.id?.takeUnless { downloadState.value.isActive }?.let { dismissedDownload.value = it }
         _downloadSheetOpen.value = false
     }
-    fun startDownload(url: String) {
-        runCatching { downloads.enqueue(url) }
-            .onSuccess {
-                dismissedDownload.value = null
-                _downloadSheetOpen.value = true
-            }
-            .onFailure { _message.value = it.message ?: trNow("Paste a supported music link") }
+    fun startDownload(url: String) { enqueueDownload(url) }
+    fun startDownloadFromCreate(url: String): Boolean {
+        val started = enqueueDownload(url)
+        if (started) closeCreateSong()
+        return started
     }
+    private fun enqueueDownload(url: String): Boolean = runCatching { downloads.enqueue(url) }
+        .onSuccess {
+            dismissedDownload.value = null
+            _downloadSheetOpen.value = true
+        }
+        .onFailure { _message.value = it.message ?: trNow("Paste a supported music link") }
+        .isSuccess
     fun cancelDownload() { downloadState.value.id?.let(downloads::cancel) }
     fun retryDownload() {
         downloadState.value.normalizedUrl.takeIf(String::isNotBlank)?.let(::startDownload)

@@ -55,16 +55,20 @@ fun DownloadTrackSheet(
     onRetry: () -> Unit,
 ) {
     var selectedLyricsEnabled by remember { mutableStateOf(lyricsEnabled) }
-    FullScreenOverlay(tr("IMPORT FROM LINK"), tr("Step 1 of 2 · Audio source"), onDismiss) {
+    FullScreenOverlay(
+        tr(if (state.isActive) "ADDING MUSIC" else if (state.stage == DownloadStage.COMPLETE) "IMPORT COMPLETE" else "IMPORT AUDIO"),
+        tr(if (state.isActive) "Downloading and validating the audio file" else if (state.stage == DownloadStage.COMPLETE) "Your song is ready in Library" else "Add an authorized audio file to your library"),
+        onDismiss,
+    ) {
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when {
                 state.isActive -> ActiveDownload(state, onCancel)
-                state.stage == DownloadStage.COMPLETE -> ResultDownload(state, success = true, onRetry = null)
+                state.stage == DownloadStage.COMPLETE -> ResultDownload(state, success = true, onRetry = null, onDone = onDismiss)
                 state.stage == DownloadStage.FAILED || state.stage == DownloadStage.CANCELLED -> {
-                    ResultDownload(state, success = false, onRetry = onRetry.takeIf { state.replacementTrackUri == null })
+                    ResultDownload(state, success = false, onRetry = onRetry.takeIf { state.replacementTrackUri == null }, onDone = onDismiss)
                 }
                 else -> DownloadForm(onStart, selectedLyricsEnabled) { selectedLyricsEnabled = it; onLyricsEnabledChange(it) }
             }
@@ -130,14 +134,14 @@ private fun ActiveDownload(state: DownloadUiState, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun ResultDownload(state: DownloadUiState, success: Boolean, onRetry: (() -> Unit)?) {
+private fun ResultDownload(state: DownloadUiState, success: Boolean, onRetry: (() -> Unit)?, onDone: () -> Unit) {
     Icon(
         if (success) Icons.Default.CheckCircle else Icons.Default.Error,
         null,
         tint = if (success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
     )
     Text(
-        if (success) "ADDED TO LIBRARY" else if (state.stage == DownloadStage.CANCELLED) "DOWNLOAD CANCELLED" else "COULDN'T DOWNLOAD",
+        tr(if (success) "ADDED TO LIBRARY" else if (state.stage == DownloadStage.CANCELLED) "DOWNLOAD CANCELLED" else "COULDN'T DOWNLOAD"),
         style = MaterialTheme.typography.titleLarge,
     )
     if (state.title.isNotBlank()) Text(state.title)
@@ -146,6 +150,8 @@ private fun ResultDownload(state: DownloadUiState, success: Boolean, onRetry: ((
     if (onRetry != null && state.normalizedUrl.isNotBlank()) {
         Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(tr("TRY AGAIN")) }
     }
+    if (success) Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(tr("DONE")) }
+    else OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(tr("Back to library")) }
 }
 
 private val DownloadStage.displayName: String

@@ -6,6 +6,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Changed
 
+- Simplify Add Music into clear local-file, folder, catalog-search, link and metadata-only routes. Keep cancelled document selection in the chooser, validate links before importing, confirm metadata-only additions, show search source selection on demand and provide a clear import completion action.
+
 - Match Acoustic Lab to Studio with a real device-correction response preview, active output/profile status and consistent theme-aware navigation cards.
 
 - Retire favorites throughout the player: remove track hearts, favorite filters and artist sorting, favorite-based radio recommendations and Motion Lab's retired heart effect. Preserve legacy database and backup fields plus user-created custom radio stations.

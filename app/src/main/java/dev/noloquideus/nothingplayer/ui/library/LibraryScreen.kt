@@ -138,6 +138,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     val createSongOpen by viewModel.createSongOpen.collectAsStateWithLifecycle()
     val metadataResults by viewModel.metadataResults.collectAsStateWithLifecycle()
     val metadataSearching by viewModel.metadataSearching.collectAsStateWithLifecycle()
+    val metadataSaving by viewModel.metadataSaving.collectAsStateWithLifecycle()
+    val metadataError by viewModel.metadataError.collectAsStateWithLifecycle()
     val sourceSearch by viewModel.sourceUiState.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val artistSheetOpen by viewModel.artistSheetOpen.collectAsStateWithLifecycle()
@@ -158,10 +160,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     val dragSwapThreshold = with(LocalDensity.current) { 42.dp.toPx() }
     val folderProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
     val mp3Folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) viewModel.importMp3Folder(uri)
+        if (uri != null) { viewModel.closeCreateSong(); viewModel.importMp3Folder(uri) }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) viewModel.import(uris)
+        if (uris.isNotEmpty()) { viewModel.closeCreateSong(); viewModel.import(uris) }
     }
     var pendingAttach by remember { mutableStateOf<Track?>(null) }
     var filterMenuOpen by remember { mutableStateOf(false) }
@@ -383,20 +385,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
         CreateSongSheet(
             results = metadataResults,
             searching = metadataSearching,
+            saving = metadataSaving,
+            error = metadataError,
             onSearch = viewModel::searchMetadata,
             onSaveMetadata = viewModel::saveMetadata,
-            onPickMp3 = {
-                viewModel.closeCreateSong()
-                importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*"))
-            },
-            onPickFolder = {
-                viewModel.closeCreateSong()
-                mp3Folder.launch(null)
-            },
-            onYouTube = { url ->
-                viewModel.closeCreateSong()
-                viewModel.startDownload(url)
-            },
+            onPickMp3 = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+            onPickFolder = { mp3Folder.launch(null) },
+            onImportLink = viewModel::startDownloadFromCreate,
+            lyricsEnabled = viewModel.lyricsDownloadEnabled,
+            onLyricsEnabledChange = viewModel::setLyricsDownloadEnabled,
             onOpenSources = viewModel::openSourceSearch,
             onDismiss = viewModel::closeCreateSong,
         )
