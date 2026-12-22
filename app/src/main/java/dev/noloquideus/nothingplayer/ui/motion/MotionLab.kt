@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +56,13 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import kotlin.math.PI
+import kotlin.math.abs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionButton
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionStage
+import dev.noloquideus.nothingplayer.ui.recognition.rememberRecognitionAppearance
+import dev.noloquideus.nothingplayer.recognition.RecognitionButtonStyle
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -204,7 +214,66 @@ private fun MotionEditor(
 }
 
 @Composable
+internal fun MotionSettingsExample(effect: MotionEffect, title: String) {
+    val settings = LocalMotionSettings.current
+    var replay by remember { mutableIntStateOf(1) }
+    val progress = remember(effect) { Animatable(0f) }
+    val override = settings.overrideFor(effect)
+    val enabled = settings.enabled(effect)
+    LaunchedEffect(replay, override, settings.style, enabled) {
+        progress.snapTo(0f)
+        if (enabled) progress.animateTo(1f, settings.tween(effect, defaultEasing = effect.previewDefaultEasing())) else progress.snapTo(1f)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = NothingWhite, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { replay++ }) { Text(dev.noloquideus.nothingplayer.settings.tr("Play preview")) }
+        }
+        MotionPreview(effect, { progress.value })
+    }
+}
+
+@Composable
+internal fun VisualizationFpsExample() {
+    val fps = LocalMotionSettings.current.visualizationFps
+    var replay by remember { mutableIntStateOf(1) }
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(fps, replay) {
+        val started = System.nanoTime()
+        val tick = (1000L + fps - 1) / fps
+        do {
+            val age = (System.nanoTime() - started) / 1_000_000f
+            phase = age / 220f
+            kotlinx.coroutines.delay(tick)
+        } while (age < 3000f)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("${dev.noloquideus.nothingplayer.settings.tr("Visualization preview")} · $fps FPS", color = NothingWhite, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { replay++ }) { Text(dev.noloquideus.nothingplayer.settings.tr("Play preview")) }
+        }
+        Canvas(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(12.dp)).background(NothingSurface)) {
+            val count = 24
+            val spacing = size.width / (count + 1)
+            repeat(count) { i ->
+                val height = size.height * (.10f + .78f * abs(sin(phase + i * .42f)))
+                drawRoundRect(if (i % 5 == 0) NothingRed else NothingWhite.copy(alpha = .65f), Offset((i + 1) * spacing - spacing * .26f, (size.height - height) / 2f), Size(spacing * .52f, height), CornerRadius(spacing * .25f))
+            }
+        }
+    }
+}
+@Composable
 private fun MotionPreview(effect: MotionEffect, progress: () -> Float) {
+    if (effect == MotionEffect.RECOGNITION_BUTTON || effect == MotionEffect.RECOGNITION_WAVE || effect == MotionEffect.RECOGNITION_PROGRESS) {
+        val repository = rememberRecognitionAppearance()
+        val style by repository.buttonStyle.collectAsStateWithLifecycle(initialValue = RecognitionButtonStyle.DEFAULT)
+        Box(Modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(12.dp)).background(NothingSurface), contentAlignment = Alignment.Center) {
+            RecognitionButton(style, RecognitionStage.LISTENING, Modifier.size(130.dp).graphicsLayer {
+                if (effect == MotionEffect.RECOGNITION_BUTTON) { val value = .92f + .12f * progress(); scaleX = value; scaleY = value }
+            }, demo = true, animate = false, showLabels = false, previewPhase = { if (effect == MotionEffect.RECOGNITION_BUTTON) 1.4f else progress() * 2f * PI.toFloat() })
+        }
+        return
+    }
     Canvas(Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)).background(NothingSurface)) {
         val p = progress().coerceIn(0f, 1f)
         val dim = NothingWhite.copy(alpha = .16f)

@@ -6,6 +6,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Add six selectable recognition button designs with real listening animation, capture progress, matching state, live simulated preview and settings access from Recognize or Appearance. Expand UI previews across visual settings.
+
 - Add a shared RGB color picker with full color spectrum, exact RGB/HEX controls and a persistent palette across Theme Studio and player progress; add Off, Played and Full track audio reaction modes.
 
 - Expose the full 32-filter FAUST and 64-filter SotF banks with their own saved bands, adjustable counts, and scrollable editors. Retain neutral slots for safe editing and reserve capacity for compatible device correction.

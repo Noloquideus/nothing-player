@@ -66,6 +66,14 @@ import dev.noloquideus.nothingplayer.lyrics.LyricsMatch
 import dev.noloquideus.nothingplayer.lyrics.LyricsSource
 import dev.noloquideus.nothingplayer.ui.player.LyricsSearchSheet
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
+import dev.noloquideus.nothingplayer.ui.components.rememberGlyphDemoFrame
+import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
+import dev.noloquideus.nothingplayer.glyph.GlyphSettings
+import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettings
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
@@ -114,6 +122,10 @@ fun TrackEditorSheet(
     var lyricsError by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val globalGlyphFlow = remember(context) { GlyphSettingsRepository(context.applicationContext).settings }
+    val globalGlyph by globalGlyphFlow.collectAsStateWithLifecycle(initialValue = GlyphSettings())
+    val globalProgressFlow = remember(context) { ProgressBarSettingsRepository(context.applicationContext).settings }
+    val globalProgress by globalProgressFlow.collectAsStateWithLifecycle(initialValue = ProgressBarSettings())
     val lyricsLookup = remember(context) { LyricsLookupRepository(context = context) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) cropUri = uri
@@ -222,6 +234,16 @@ fun TrackEditorSheet(
                 Text("Intensity ${((glyphIntensity ?: 0.75f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
                 Slider(value = glyphIntensity ?: 0.75f, onValueChange = { glyphIntensity = it }, valueRange = 0f..1f)
             }
+            // Resolve the inherited configuration exactly as GlyphCoordinator does.
+            val demoGlyphMode = glyphMode ?: globalGlyph.mode
+            val demoGlyphPresetId = glyphCustomPresetId ?: if (glyphMode != null) null else globalGlyph.customPresetId
+            val demoGlyphPreset = glyphPresets.firstOrNull { it.id == demoGlyphPresetId }
+            Text(tr("PATTERN PREVIEW"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            MatrixPreview(
+                rememberGlyphDemoFrame(demoGlyphMode, demoGlyphPreset),
+                Modifier.fillMaxWidth().height(126.dp),
+                glyphIntensity ?: globalGlyph.intensity,
+            )
             Text(tr("TRACK EQUALIZER"), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = trackEqualizer == null, onClick = { trackEqualizer = null; eqExpanded = false }, label = { Text("USE GLOBAL") })
@@ -278,6 +300,18 @@ fun TrackEditorSheet(
                     FilterChip(selected = progressBarStyle == item, onClick = { progressBarStyle = item }, label = { Text(item.name) })
                 }
             }
+            val effectiveStyle = progressBarStyle ?: globalProgress.barStyle
+            val effectiveSegments = progressSegmentStyle ?: globalProgress.segmentStyle
+            val previewDuration = track.durationMs.takeIf { it > 0L } ?: 198_000L
+            Text(tr("LIVE PREVIEW"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            StyledProgressBar(
+                trackKey = "edit-preview-${track.uri}", positionMs = (previewDuration * .42f).toLong(),
+                durationMs = previewDuration, enabled = false, style = effectiveStyle, segments = effectiveSegments,
+                animatePreview = true, intensity = globalProgress.intensity, colorArgb = globalProgress.colorArgb,
+                reactionMode = globalProgress.reactionMode,
+                height = if (effectiveStyle == ProgressBarStyle.RADIAL) 120.dp else 66.dp,
+                onSeekFinished = {},
+            )
             } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!editingSynced, onClick = { editingSynced = false }, label = { Text(tr("PLAIN TEXT")) })

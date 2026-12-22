@@ -76,6 +76,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.recognition.RecognitionButtonStyle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.core.content.ContextCompat
 import dev.noloquideus.nothingplayer.recognition.AudioSample
@@ -105,6 +107,8 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
             RecognitionViewModel(app.recognitionRepository, app.glyphCoordinator) as T
     } })
     val state by vm.state.collectAsState()
+    val appearance = rememberRecognitionAppearance()
+    val buttonStyle by appearance.buttonStyle.collectAsStateWithLifecycle(initialValue = RecognitionButtonStyle.DEFAULT)
     LaunchedEffect(Unit) { vm.refreshSelection() }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm) {
@@ -125,9 +129,10 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
         ScreenChrome(LocalDesignState.current.active.headerTitle(DesignHeader.IDENTIFY, tr("RECOGNIZE")), tr("Recognize nearby music or an audio file"), { vm.cancel(); onBack() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth().height(410.dp), contentAlignment = Alignment.Center) {
-                    IdentifyButton(
-                        enabled = !state.busy,
-                        listening = state.busy,
+                    RecognitionButton(
+                        style = buttonStyle,
+                        stage = state.stage,
+                        modifier = Modifier.size(300.dp),
                         levels = state.levels,
                         progress = state.progress,
                         onClick = {
@@ -149,15 +154,18 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                         Modifier.fillMaxWidth().blur(controlsBlur),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
-                            Text(tr("SHAZAM SETTINGS"))
+                        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f).height(52.dp)) {
+                            Text(tr("SHAZAM SETTINGS"), textAlign = TextAlign.Center)
                         }
-                        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f).height(52.dp)) {
                             Text(tr("FROM FILE"))
                         }
                     }
                 }
-                if (!state.busy && state.status.isNotBlank()) Text(state.status, color = NothingRed)
+                if (state.busy) {
+                    if (state.status.isNotBlank()) Text(tr(state.status), color = NothingGray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    TextButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) { Text(tr("CANCEL")) }
+                } else if (state.status.isNotBlank()) Text(state.status, color = NothingRed)
                 state.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 state.results.forEachIndexed { index, match ->
                     val visibility = remember(match) { MutableTransitionState(!motion.enabled(result) && !state.busy) }
@@ -196,133 +204,3 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
     // RecognitionListeningOverlay.kt, but the Shazam flow now stays on the
     // animated Nothing button screen.
 }
-
-@Composable
-private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Float>, progress: Float, onClick: () -> Unit) {
-    val motion = LocalMotionSettings.current
-    val scale by animateFloatAsState(
-        if (listening) 1.08f else 1f,
-        motion.tween(MotionEffect.RECOGNITION_BUTTON, 500),
-        label = "identify-scale",
-    )
-    val captureProgress by animateFloatAsState(
-        progress.coerceIn(0f, 1f), motion.tween(MotionEffect.RECOGNITION_PROGRESS, 120),
-        label = "identify-capture-progress",
-    )
-    val wave = MotionEffect.RECOGNITION_WAVE
-    val waveEnabled = listening && motion.enabled(wave) && motion.duration(wave, 2600) > 0 && motion.duration(wave, 900) > 0
-    val (phase, pulse) = if (waveEnabled) {
-        val transition = rememberInfiniteTransition(label = "identify-animation")
-        val phase by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(motion.tween(wave, 2600, defaultEasing = LinearEasing)),
-            label = "identify-phase",
-        )
-        val pulse by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(motion.tween(wave, 900, defaultEasing = LinearEasing), RepeatMode.Reverse),
-            label = "identify-pulse",
-        )
-        phase to pulse
-    } else 0f to 0f
-    Box(
-        modifier = Modifier
-            .size(300.dp)
-            .clip(CircleShape)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension / 2f
-            drawCircle(NothingBlack, radius, center)
-            drawCircle(NothingSurface, radius * .76f, center)
-            if (listening && captureProgress > 0f) {
-                val inset = radius * .16f
-                drawArc(
-                    color = NothingRed.copy(alpha = .8f),
-                    startAngle = -90f,
-                    sweepAngle = captureProgress * 360f,
-                    useCenter = false,
-                    topLeft = center - androidx.compose.ui.geometry.Offset(radius - inset, radius - inset),
-                    size = androidx.compose.ui.geometry.Size((radius - inset) * 2f, (radius - inset) * 2f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                )
-            }
-            listOf(.86f to 54, .91f to 64, .96f to 72).forEachIndexed { ringIndex, (ring, count) ->
-                repeat(count) { index ->
-                    val angle = (index.toFloat() / count) * (2f * Math.PI.toFloat())
-                    val ringPulse = if (listening) pulse * .012f * (ringIndex + 1) else 0f
-                    val animatedRing = ring + ringPulse
-                    val point = androidx.compose.ui.geometry.Offset(
-                        center.x + kotlin.math.cos(angle) * radius * animatedRing,
-                        center.y + kotlin.math.sin(angle) * radius * animatedRing,
-                    )
-                    val distance = kotlin.math.abs(kotlin.math.sin((angle - phase) * 1.5f))
-                    val baseAlpha = when (ring) { .86f -> .30f; .91f -> .20f; else -> .12f }
-                    val highlight = if (listening) (1f - distance) * .55f else 0f
-                    drawCircle(NothingWhite.copy(alpha = (baseAlpha + highlight).coerceIn(0f, .9f)), radius * .012f, point)
-                }
-            }
-            if (listening) {
-                val accentAngle = phase * .85f - Math.PI.toFloat() / 2f
-                drawCircle(
-                    NothingRed,
-                    radius * .024f,
-                    androidx.compose.ui.geometry.Offset(
-                        center.x + kotlin.math.cos(accentAngle) * radius * .91f,
-                        center.y + kotlin.math.sin(accentAngle) * radius * .91f,
-                    ),
-                )
-            }
-            val mark = radius * .10f
-            drawLine(NothingWhite.copy(alpha = .8f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f + mark), strokeWidth = 2f)
-            drawLine(NothingWhite.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(radius * .08f, center.y), androidx.compose.ui.geometry.Offset(radius * .08f + mark, center.y), strokeWidth = 2f)
-            drawLine(NothingWhite.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(size.width - radius * .08f - mark, center.y), androidx.compose.ui.geometry.Offset(size.width - radius * .08f, center.y), strokeWidth = 2f)
-            drawLine(NothingWhite.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f - mark), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f), strokeWidth = 2f)
-
-            val columns = 10
-            val dotSpacing = radius * .045f
-            for (x in -columns..columns) {
-                val envelope = (1f - kotlin.math.abs(x) / columns.toFloat()).pow(.72f)
-                val live = levels.getOrNull((x + columns).coerceAtMost(levels.lastIndex)) ?: 0f
-                val wave = if (waveEnabled) (kotlin.math.sin(phase * 2.2f + x * .8f) + 1f) * .8f else 0f
-                val height = (envelope * (4f + live * 3f + wave) + 1f).toInt()
-                for (y in -height..height) {
-                    val distance = kotlin.math.abs(y) / height.coerceAtLeast(1).toFloat()
-                    if (distance < .95f) {
-                        drawCircle(
-                            NothingWhite.copy(alpha = (.55f + (1f - distance) * .45f).coerceIn(0f, 1f)),
-                            radius * .018f,
-                            androidx.compose.ui.geometry.Offset(center.x + x * dotSpacing, center.y - radius * .18f + y * dotSpacing),
-                        )
-                    }
-                }
-            }
-            drawCircle(NothingRed, radius * .024f, androidx.compose.ui.geometry.Offset(center.x, center.y - radius * .53f))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(230.dp).offset(y = 50.dp)) {
-            Text(
-                tr("IDENTIFY"),
-                modifier = Modifier.fillMaxWidth(),
-                color = NothingWhite,
-                fontSize = 18.sp,
-                letterSpacing = 4.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                tr("TAP TO START"),
-                modifier = Modifier.fillMaxWidth(),
-                color = NothingGray,
-                fontSize = 12.sp,
-                letterSpacing = 2.5.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-

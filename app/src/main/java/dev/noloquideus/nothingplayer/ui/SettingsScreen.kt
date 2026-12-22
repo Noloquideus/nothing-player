@@ -128,6 +128,8 @@ import dev.noloquideus.nothingplayer.ui.components.RgbColorField
 import androidx.compose.ui.graphics.toArgb
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionStyleLink
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionStyleSettings
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
 import dev.noloquideus.nothingplayer.settings.AppLanguage
 import dev.noloquideus.nothingplayer.settings.AppLanguageStore
@@ -143,6 +145,8 @@ import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.LocalUpdateMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.MotionLabPage
+import dev.noloquideus.nothingplayer.ui.motion.MotionSettingsExample
+import dev.noloquideus.nothingplayer.ui.motion.VisualizationFpsExample
 import dev.noloquideus.nothingplayer.ui.motion.MotionResetAllButton
 import dev.noloquideus.nothingplayer.ui.motion.MotionStyle
 import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch
@@ -171,7 +175,7 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, RECOGNITION_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -227,7 +231,7 @@ fun SettingsScreen(
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
             page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
             page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
-            page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE -> openPage(SettingsPage.APPEARANCE)
+            page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.HUB -> onBack()
             else -> {
@@ -248,6 +252,7 @@ fun SettingsScreen(
                     page == SettingsPage.LANGUAGE -> "LANGUAGE"
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
                     page == SettingsPage.PROGRESS_STYLE -> tr("PLAYER PROGRESS")
+                    page == SettingsPage.RECOGNITION_STYLE -> tr("RECOGNITION BUTTON")
                     page == SettingsPage.THEME_STUDIO -> motionLabel("THEME STUDIO", "СТУДИЯ ТЕМ")
                     page == SettingsPage.MOTION_LAB -> motionLabel("MOTION LAB", "ЛАБОРАТОРИЯ АНИМАЦИЙ")
                     page == SettingsPage.MOTION -> motionLabel("MOTION", "АНИМАЦИИ")
@@ -266,7 +271,7 @@ fun SettingsScreen(
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
                         page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
                         page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
-                        page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE -> openPage(SettingsPage.APPEARANCE)
+                        page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
@@ -299,10 +304,12 @@ fun SettingsScreen(
                                 SettingsPage.APPEARANCE -> AppearancePage(
                                     progress,
                                     onOpenProgress = { openPage(SettingsPage.PROGRESS_STYLE) },
+                                    onOpenRecognitionStyle = { openPage(SettingsPage.RECOGNITION_STYLE) },
                                     onOpenMotion = { openPage(SettingsPage.MOTION) },
                                     onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
                                 )
                                 SettingsPage.PROGRESS_STYLE -> ProgressStylePage(progressBarSettings, progress)
+                                SettingsPage.RECOGNITION_STYLE -> RecognitionStyleSettings()
                                 SettingsPage.MOTION -> MotionPage { openPage(SettingsPage.MOTION_LAB) }
                                 SettingsPage.MOTION_LAB -> MotionLabPage()
                                 SettingsPage.PLAYBACK -> PlaybackPage(playback)
@@ -856,8 +863,8 @@ private fun LanguagePage() {
             Text(tr("Settings · Playback · Library"), color = NothingGray, fontSize = 13.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LanguageChoice("EN", "English", tr("Settings"), language == AppLanguage.ENGLISH, Modifier.weight(1f)) { AppLanguageStore.set(context, AppLanguage.ENGLISH) }
-            LanguageChoice("RU", "Русский", tr("Settings"), language == AppLanguage.RUSSIAN, Modifier.weight(1f)) { AppLanguageStore.set(context, AppLanguage.RUSSIAN) }
+            LanguageChoice("EN", "English", "Settings · Library · Now playing", language == AppLanguage.ENGLISH, Modifier.weight(1f)) { AppLanguageStore.set(context, AppLanguage.ENGLISH) }
+            LanguageChoice("RU", "Русский", "Настройки · Библиотека · Сейчас играет", language == AppLanguage.RUSSIAN, Modifier.weight(1f)) { AppLanguageStore.set(context, AppLanguage.RUSSIAN) }
         }
     }
 }
@@ -874,7 +881,9 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
             Text(if (selected) "●" else "○", color = if (selected) NothingRed else NothingGray, fontSize = 18.sp)
         }
         Text(label, color = NothingWhite, fontWeight = FontWeight.Bold)
-        Text(preview, color = NothingGray, fontSize = 12.sp)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(NothingBlack).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            preview.split(" · ").forEachIndexed { index, text -> Text(text, color = if (index == 0) NothingRed else NothingWhite, fontSize = 12.sp) }
+        }
     }
 }
 
@@ -883,6 +892,7 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 private fun AppearancePage(
     progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings,
     onOpenProgress: () -> Unit,
+    onOpenRecognitionStyle: () -> Unit,
     onOpenMotion: () -> Unit,
     onOpenThemeStudio: () -> Unit,
 ) {
@@ -924,6 +934,8 @@ private fun AppearancePage(
         StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
             height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 44.dp, intensity = progress.intensity, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode, onSeekFinished = {})
     }
+    SettingsSectionLabel(tr("RECOGNIZE"))
+    RecognitionStyleLink(onOpenRecognitionStyle)
 }
 
 @Composable
@@ -971,7 +983,7 @@ private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository
             modifier = Modifier.semantics { contentDescription = trNow("Music sensitivity") })
         if (!supportsSegments) Text(tr("Select a reactive style to adjust sensitivity."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(color = NothingDarkGray)
-        ProgressColorControl(progress.colorArgb) { scope.launch { progressBarSettings.setColor(it) } }
+        ProgressColorControl(progress.colorArgb, progress, intensityDraft) { scope.launch { progressBarSettings.setColor(it) } }
     }
     SettingsSectionLabel(tr("PROGRESS BAR STYLE"))
     ProgressBarStyle.entries.chunked(2).forEach { row ->
@@ -1019,7 +1031,7 @@ private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository
 }
 
 @Composable
-private fun ProgressColorControl(colorArgb: Int, onColor: (Int) -> Unit) {
+private fun ProgressColorControl(colorArgb: Int, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, intensity: Float, onColor: (Int) -> Unit) {
     val theme = LocalDesignState.current.active
     val current = if (colorArgb == PROGRESS_THEME_ACCENT) theme.accent else Color(colorArgb)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1042,7 +1054,11 @@ private fun ProgressColorControl(colorArgb: Int, onColor: (Int) -> Unit) {
         }
     }
     SettingsChoice(tr("Use theme accent"), colorArgb == PROGRESS_THEME_ACCENT, Modifier.fillMaxWidth()) { onColor(PROGRESS_THEME_ACCENT) }
-    RgbColorField("Custom RGB color", current.toArgb(), onApply = onColor)
+    RgbColorField("Custom RGB color", current.toArgb(), preview = { draft ->
+        StyledProgressBar("rgb-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
+            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 52.dp, animatePreview = true,
+            intensity = intensity, colorArgb = draft, reactionMode = progress.reactionMode, onSeekFinished = {})
+    }, onApply = onColor)
 }
 
 @Composable
@@ -2078,11 +2094,20 @@ private fun clearTemporaryCache(root: File) {
 
 @Composable
 fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) {
+    var styleOpen by rememberSaveable { mutableStateOf(false) }
+    val back = { if (styleOpen) styleOpen = false else onBack() }
+    BackHandler(enabled = styleOpen) { styleOpen = false }
+    val scroll = rememberScrollState()
+    LaunchedEffect(styleOpen) { scroll.scrollTo(0) }
     Surface(Modifier.fillMaxSize(), color = NothingBlack) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)) {
-            SettingsHeader("MUSIC RECOGNITION", onBack)
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 168.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ShazamSettingsContent(repository)
+            SettingsHeader(if (styleOpen) "RECOGNITION BUTTON" else "MUSIC RECOGNITION", back)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 168.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (styleOpen) RecognitionStyleSettings() else {
+                    RecognitionStyleLink { styleOpen = true }
+                    SettingsSectionLabel(tr("RECOGNITION SOURCES"))
+                    ShazamSettingsContent(repository)
+                }
             }
         }
     }
@@ -2167,6 +2192,7 @@ private fun MotionPage(onOpenLab: () -> Unit) {
             if (styles.size == 1) Spacer(Modifier.weight(1f))
         }
     }
+    SettingsPanel { MotionSettingsExample(MotionEffect.NAV_TABS, tr("Navigation preview")) }
     if (!settings.systemAllowsMotion) {
         Text(motionLabel("Android has disabled animations.", "Анимации отключены в настройках Android."), color = NothingGray)
     }
@@ -2175,10 +2201,12 @@ private fun MotionPage(onOpenLab: () -> Unit) {
         SettingsSwitch(motionLabel("Shared transitions", "Связанные переходы"), motionLabel("Continuous screen transformations", "Плавная трансформация экранов"), settings.sharedTransitions) {
         update(settings.copy(sharedTransitions = it))
     }
+        MotionSettingsExample(MotionEffect.ARTIST_ENTER, tr("Shared transition preview"))
         HorizontalDivider(color = LocalDesignState.current.active.border.copy(alpha = .35f))
         SettingsSwitch(motionLabel("Animated artwork", "Анимация обложек"), motionLabel("Now Playing and library", "Плеер и библиотека"), settings.animatedArtwork) {
         update(settings.copy(animatedArtwork = it))
     }
+        MotionSettingsExample(MotionEffect.ARTWORK, tr("Artwork preview"))
         HorizontalDivider(color = LocalDesignState.current.active.border.copy(alpha = .35f))
         SettingsSwitch(motionLabel("Haptic feedback", "Виброотклик"), motionLabel("Touch and gesture response", "Отклик на нажатия и жесты"), settings.hapticFeedback) {
         update(settings.copy(hapticFeedback = it))
@@ -2190,6 +2218,7 @@ private fun MotionPage(onOpenLab: () -> Unit) {
             SettingsChoice("$fps FPS", settings.visualizationFps == fps, Modifier.weight(1f)) { update(settings.copy(visualizationFps = fps)) }
         }
     }
+    SettingsPanel { VisualizationFpsExample() }
     SettingsSectionLabel(tr("RESET"))
     MotionResetAllButton()
 }

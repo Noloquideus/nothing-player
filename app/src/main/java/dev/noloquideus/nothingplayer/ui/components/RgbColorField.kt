@@ -55,7 +55,8 @@ private val rgbPresets = listOf(
 @Composable
 internal fun RgbColorField(
     label: String, color: Int, modifier: Modifier = Modifier,
-    onReset: (() -> Unit)? = null, onApply: (Int) -> Unit,
+    onReset: (() -> Unit)? = null,
+    preview: (@Composable (Int) -> Unit)? = null, onApply: (Int) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
@@ -75,12 +76,12 @@ internal fun RgbColorField(
         }
         if (onReset != null) TextButton(onClick = onReset) { Text(tr("Inherit")) }
     }
-    if (open) RgbColorDialog(label, color, onDismiss = { open = false }, onApply = { onApply(it); open = false })
+    if (open) RgbColorDialog(label, color, preview = preview, onDismiss = { open = false }, onApply = { onApply(it); open = false })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RgbColorDialog(label: String, initial: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
+private fun RgbColorDialog(label: String, initial: Int, preview: (@Composable (Int) -> Unit)?, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
     val context = LocalContext.current
     val repository = remember(context) { ColorPaletteRepository(context) }
     val saved by repository.colors.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -108,6 +109,7 @@ private fun RgbColorDialog(label: String, initial: Int, onDismiss: () -> Unit, o
                     Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)))
                     Text(RgbColors.hex(color), style = MaterialTheme.typography.labelLarge)
                 }
+                preview?.invoke(color)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(!showPalette, { showPalette = false }, label = { Text("RGB") })
                     FilterChip(showPalette, { showPalette = true }, label = { Text(tr("Palette")) })

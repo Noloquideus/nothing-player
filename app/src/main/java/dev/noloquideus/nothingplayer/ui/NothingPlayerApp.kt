@@ -372,7 +372,7 @@ fun NothingPlayerApp(
         composable(Routes.Hub) {
             HubScreen(
                 onBack = navController::popBackStack,
-                onOpenSettings = { navController.navigate(Routes.Settings) },
+                onOpenSettings = { navController.navigate(Routes.Shazam) },
                 onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenLibrary = { navController.navigate(Routes.Library) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
@@ -425,7 +425,7 @@ fun NothingPlayerApp(
         composable(Routes.Identify) {
             RecognitionScreen(
                 onBack = navController::popBackStack,
-                onOpenSettings = { navController.navigate(Routes.Settings) },
+                onOpenSettings = { navController.navigate(Routes.Shazam) },
                 onSaveMatch = { title, artist ->
                     libraryViewModel.saveRecognized(title, artist)
                     navController.popBackStack()

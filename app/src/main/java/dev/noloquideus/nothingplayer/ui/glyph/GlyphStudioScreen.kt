@@ -55,8 +55,8 @@ import dev.noloquideus.nothingplayer.glyph.AudioAnalysisStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
-import dev.noloquideus.nothingplayer.glyph.GlyphFrame
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
+import dev.noloquideus.nothingplayer.ui.components.rememberGlyphDemoFrame
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.components.SectionCard
@@ -107,14 +107,12 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     ScreenChrome("GLYPH.", "LIGHT ENGINE / ${statusLabel(glyphStatus)}", onBack) {
     Column(Modifier.fillMaxWidth().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        val hasLiveFrame = frame.brightness.any { it > 0.02f }
+        // An actual captured silent frame is still live; only use the synthetic example without capture.
+        val hasLiveFrame = analysisStatus is AudioAnalysisStatus.Active
         val selectedPreset = presets.firstOrNull { it.id == settings.customPresetId }
-        val staticFrame = remember(settings.mode, selectedPreset) {
-            selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
-                ?: demoFrame(settings.mode)
-        }
+        val displayFrame = if (hasLiveFrame) frame else rememberGlyphDemoFrame(settings.mode, selectedPreset)
         Text(if (hasLiveFrame) tr("LIVE PREVIEW") else tr("PATTERN PREVIEW"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        MatrixPreview(if (hasLiveFrame) frame else staticFrame, Modifier.fillMaxWidth(), if (hasLiveFrame) settings.intensity else 1f)
+        MatrixPreview(displayFrame, Modifier.fillMaxWidth(), settings.intensity)
         Text(tr("CUSTOM PRESETS"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (presets.isEmpty()) {
             Text(
@@ -159,6 +157,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             Text("${(settings.intensity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
         }
         Slider(value = settings.intensity, onValueChange = viewModel::setIntensity, valueRange = 0f..1f)
+        MatrixPreview(displayFrame, Modifier.fillMaxWidth().height(116.dp), settings.intensity)
         }
         SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -281,10 +280,6 @@ private fun CustomPresetTile(
         ) { Text(tr("EDIT"), fontSize = 10.sp) }
     }
 }
-
-private fun demoFrame(mode: GlyphMode): GlyphFrame = GlyphFrame(13, 13, List(169) { index ->
-    patternBrightness(mode, index % 13, index / 13, 13)
-})
 
 private fun patternBrightness(mode: GlyphMode, x: Int, y: Int, count: Int): Float {
     val center = (count - 1) / 2f

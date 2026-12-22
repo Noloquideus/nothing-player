@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.res.painterResource
+import dev.noloquideus.nothingplayer.R
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,14 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.RgbColorField
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,33 +133,35 @@ fun ThemeStudioScreen() {
                 }
             }
             StudioSection.COLORS -> ThemeSection("Palette") {
-                ThemeHex("Accent", theme.accentArgb) { apply(latestTheme.copy(accentArgb = it)) }
-                ThemeHex("Background", theme.backgroundArgb) { apply(latestTheme.copy(backgroundArgb = it)) }
-                ThemeHex("Surface", theme.surfaceArgb) { apply(latestTheme.copy(surfaceArgb = it)) }
-                ThemeHex("Elevated", theme.elevatedArgb) { apply(latestTheme.copy(elevatedArgb = it)) }
-                ThemeHex("Text", theme.textArgb) { apply(latestTheme.copy(textArgb = it)) }
-                ThemeHex("Muted text", theme.mutedArgb) { apply(latestTheme.copy(mutedArgb = it)) }
-                ThemeHex("Border", theme.borderArgb) { apply(latestTheme.copy(borderArgb = it)) }
+                ThemeHex("Accent", theme.accentArgb, preview = { draft -> ThemeColorSample(theme.copy(accentArgb = draft)) }) { apply(latestTheme.copy(accentArgb = it)) }
+                ThemeHex("Background", theme.backgroundArgb, preview = { draft -> ThemeColorSample(theme.copy(backgroundArgb = draft)) }) { apply(latestTheme.copy(backgroundArgb = it)) }
+                ThemeHex("Surface", theme.surfaceArgb, preview = { draft -> ThemeColorSample(theme.copy(surfaceArgb = draft)) }) { apply(latestTheme.copy(surfaceArgb = it)) }
+                ThemeHex("Elevated", theme.elevatedArgb, preview = { draft -> ThemeColorSample(theme.copy(elevatedArgb = draft)) }) { apply(latestTheme.copy(elevatedArgb = it)) }
+                ThemeHex("Text", theme.textArgb, preview = { draft -> ThemeColorSample(theme.copy(textArgb = draft)) }) { apply(latestTheme.copy(textArgb = it)) }
+                ThemeHex("Muted text", theme.mutedArgb, preview = { draft -> ThemeColorSample(theme.copy(mutedArgb = draft)) }) { apply(latestTheme.copy(mutedArgb = it)) }
+                ThemeHex("Border", theme.borderArgb, preview = { draft -> ThemeColorSample(theme.copy(borderArgb = draft)) }) { apply(latestTheme.copy(borderArgb = it)) }
             }
             StudioSection.LAYOUT -> ThemeSection("Layout & typography") {
-                ThemeSlider("Tile radius", theme.tileRadius, 0f..48f, " dp") { apply(latestTheme.copy(tileRadius = it)) }
-                ThemeSlider("Tile opacity", theme.tileAlpha, .15f..1f, percent = true) { apply(latestTheme.copy(tileAlpha = it)) }
-                ThemeSlider("Dock radius", theme.dockRadius, 0f..48f, " dp") { apply(latestTheme.copy(dockRadius = it)) }
-                ThemeSlider("Dock opacity", theme.dockAlpha, .15f..1f, percent = true) { apply(latestTheme.copy(dockAlpha = it)) }
-                ThemeSlider("Spacing", theme.spacing, 4f..24f, " dp") { apply(latestTheme.copy(spacing = it)) }
-                ThemeSlider("Tile padding", theme.tilePadding, 6f..24f, " dp") { apply(latestTheme.copy(tilePadding = it)) }
+                ThemeSlider("Tile radius", theme.tileRadius, 0f..48f, " dp", preview = { draft -> ThemeTileSample(theme.copy(tileRadius = draft)) }) { apply(latestTheme.copy(tileRadius = it)) }
+                ThemeSlider("Tile opacity", theme.tileAlpha, .15f..1f, percent = true, preview = { draft -> ThemeTileSample(theme.copy(tileAlpha = draft)) }) { apply(latestTheme.copy(tileAlpha = it)) }
+                ThemeSlider("Dock radius", theme.dockRadius, 0f..48f, " dp", preview = { draft -> ThemeDockSample(theme.copy(dockRadius = draft)) }) { apply(latestTheme.copy(dockRadius = it)) }
+                ThemeSlider("Dock opacity", theme.dockAlpha, .15f..1f, percent = true, preview = { draft -> ThemeDockSample(theme.copy(dockAlpha = draft)) }) { apply(latestTheme.copy(dockAlpha = it)) }
+                ThemeSlider("Spacing", theme.spacing, 4f..24f, " dp", preview = { draft -> ThemeTileSample(theme.copy(spacing = draft)) }) { apply(latestTheme.copy(spacing = it)) }
+                ThemeSlider("Tile padding", theme.tilePadding, 6f..24f, " dp", preview = { draft -> ThemeTileSample(theme.copy(tilePadding = draft)) }) { apply(latestTheme.copy(tilePadding = it)) }
                 Text(tr("Columns"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..3).forEach { n -> FilterChip(theme.columns == n, { apply(latestTheme.copy(columns = n)) }, label = { Text(n.toString()) }) }
                 }
-                ThemeSlider("Heading scale", theme.headingScale, .75f..1.5f, percent = true) { apply(latestTheme.copy(headingScale = it)) }
-                ThemeSlider("Body scale", theme.bodyScale, .85f..1.3f, percent = true) { apply(latestTheme.copy(bodyScale = it)) }
+                ThemeTileSample(theme)
+                ThemeSlider("Heading scale", theme.headingScale, .75f..1.5f, percent = true, preview = { draft -> ThemeTypographySample(theme.copy(headingScale = draft)) }) { apply(latestTheme.copy(headingScale = it)) }
+                ThemeSlider("Body scale", theme.bodyScale, .85f..1.3f, percent = true, preview = { draft -> ThemeTypographySample(theme.copy(bodyScale = draft)) }) { apply(latestTheme.copy(bodyScale = it)) }
                 Text(tr("Heading font"))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DesignFont.entries.forEach { font ->
                         FilterChip(theme.headingFont == font, { apply(latestTheme.copy(headingFont = font)) }, label = { Text(tr(font.name.lowercase().replaceFirstChar { it.uppercase() })) })
                     }
                 }
+                ThemeTypographySample(theme)
             }
             StudioSection.TITLES -> ThemeSection("Screen headings") {
                 Text(tr("Choose a heading to preview the screen."), color = theme.muted, style = MaterialTheme.typography.bodySmall)
@@ -165,7 +171,7 @@ fun ThemeStudioScreen() {
                     }
                 }
                 DesignHeader.entries.forEach { header ->
-                    ThemeName(header.title, theme.headerTitles[header].orEmpty()) { name ->
+                    ThemeName(header.title, theme.headerTitles[header].orEmpty(), preview = { draft -> ThemeTypographySample(theme, if (draft.isBlank()) tr(header.title) else draft, headingOnly = true) }) { name ->
                         previewHeader = header
                         val current = latestTheme
                         apply(current.copy(headerTitles = if (name.isBlank()) current.headerTitles - header else current.headerTitles + (header to name)))
@@ -192,11 +198,12 @@ fun ThemeStudioScreen() {
                         Text(tr(if (selectedTile.canHide) "Visible" else "Always visible (recovery)"), Modifier.weight(1f))
                         dev.noloquideus.nothingplayer.ui.motion.MotionSwitch(tile.visible, { visible -> change { it.copy(visible = visible) } }, enabled = selectedTile.canHide)
                     }
-                    ThemeName(selectedTile.title, tile.title.orEmpty()) { name -> change { it.copy(title = name.ifBlank { null }) } }
-                    ThemeHex("Tile surface", tile.surfaceArgb ?: theme.surfaceArgb, if (tile.surfaceArgb != null) ({ change { it.copy(surfaceArgb = null) } }) else null) { color -> change { it.copy(surfaceArgb = color) } }
-                    ThemeHex("Tile accent", tile.accentArgb ?: theme.accentArgb, if (tile.accentArgb != null) ({ change { it.copy(accentArgb = null) } }) else null) { color -> change { it.copy(accentArgb = color) } }
-                    ThemeSlider("Tile radius", tile.radius ?: theme.tileRadius, 0f..48f, " dp") { value -> change { it.copy(radius = value) } }
-                    ThemeSlider("Tile opacity", tile.alpha ?: theme.tileAlpha, .15f..1f, percent = true) { value -> change { it.copy(alpha = value) } }
+                    ThemeTileSample(theme, selectedTile)
+                    ThemeName(selectedTile.title, tile.title.orEmpty(), preview = { draft -> ThemeTileSample(theme.withTile(selectedTile, tile.copy(title = draft.ifBlank { null })), selectedTile) }) { name -> change { it.copy(title = name.ifBlank { null }) } }
+                    ThemeHex("Tile surface", tile.surfaceArgb ?: theme.surfaceArgb, if (tile.surfaceArgb != null) ({ change { it.copy(surfaceArgb = null) } }) else null, preview = { draft -> ThemeTileSample(theme.withTile(selectedTile, tile.copy(surfaceArgb = draft)), selectedTile) }) { color -> change { it.copy(surfaceArgb = color) } }
+                    ThemeHex("Tile accent", tile.accentArgb ?: theme.accentArgb, if (tile.accentArgb != null) ({ change { it.copy(accentArgb = null) } }) else null, preview = { draft -> ThemeTileSample(theme.withTile(selectedTile, tile.copy(accentArgb = draft)), selectedTile) }) { color -> change { it.copy(accentArgb = color) } }
+                    ThemeSlider("Tile radius", tile.radius ?: theme.tileRadius, 0f..48f, " dp", preview = { draft -> ThemeTileSample(theme.withTile(selectedTile, tile.copy(radius = draft)), selectedTile) }) { value -> change { it.copy(radius = value) } }
+                    ThemeSlider("Tile opacity", tile.alpha ?: theme.tileAlpha, .15f..1f, percent = true, preview = { draft -> ThemeTileSample(theme.withTile(selectedTile, tile.copy(alpha = draft)), selectedTile) }) { value -> change { it.copy(alpha = value) } }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = { apply(latestTheme.moveTile(selectedTile, -1)) }) { Text(tr("Move earlier")) }
                         OutlinedButton(onClick = { apply(latestTheme.moveTile(selectedTile, 1)) }) { Text(tr("Move later")) }
@@ -238,7 +245,7 @@ private fun ThemeSection(title: String, content: @Composable ColumnScope.() -> U
 @Composable
 private fun ThemeSlider(
     label: String, value: Float, range: ClosedFloatingPointRange<Float>, suffix: String = "",
-    percent: Boolean = false, apply: (Float) -> Unit,
+    percent: Boolean = false, preview: (@Composable (Float) -> Unit)? = null, apply: (Float) -> Unit,
 ) {
     var draft by remember(value) { mutableFloatStateOf(value.coerceIn(range)) }
     val display = if (percent) "${(draft * 100).roundToInt()}%" else "${draft.roundToInt()}$suffix"
@@ -246,11 +253,12 @@ private fun ThemeSlider(
         Text(tr(label), style = MaterialTheme.typography.bodyMedium)
         Text(display, style = MaterialTheme.typography.labelLarge)
     }
+    preview?.invoke(draft)
     Slider(draft, { draft = it }, valueRange = range, onValueChangeFinished = { apply(draft) }, modifier = Modifier.semantics { contentDescription = label })
 }
 
 @Composable
-private fun ThemeName(label: String, value: String, apply: (String) -> Unit) {
+private fun ThemeName(label: String, value: String, preview: (@Composable (String) -> Unit)? = null, apply: (String) -> Unit) {
     var draft by remember(value) { mutableStateOf(value) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
@@ -259,23 +267,124 @@ private fun ThemeName(label: String, value: String, apply: (String) -> Unit) {
         )
         TextButton(onClick = { apply(draft.trim()) }, enabled = draft != value) { Text(tr("Apply")) }
     }
+    if (draft != value) preview?.invoke(draft)
 }
 
 @Composable
-private fun ThemeHex(label: String, color: Long, reset: (() -> Unit)? = null, apply: (Long) -> Unit) {
-    RgbColorField(label, color.toInt(), onReset = reset) { apply(it.toLong() and 0xFFFFFFFFL) }
+private fun ThemeHex(label: String, color: Long, reset: (() -> Unit)? = null, preview: (@Composable (Long) -> Unit)? = null, apply: (Long) -> Unit) {
+    val renderColor: (@Composable (Int) -> Unit)? = if (preview == null) null else { draft -> preview(draft.toLong() and 0xFFFFFFFFL) }
+    RgbColorField(label, color.toInt(), onReset = reset, preview = renderColor) { apply(it.toLong() and 0xFFFFFFFFL) }
 }
 
+/** Compact samples are placed beside their controls, so changes remain visible while scrolling or dragging.
+ * They render a draft theme without writing it to the real design provider. */
+@Composable
+private fun ThemeTileSample(theme: DesignTheme, focused: DesignTile? = null) {
+    val columnCount = theme.columns.coerceIn(1, 3)
+    val ids = if (focused == null) theme.orderedTiles(DesignTile.entries.filter { it.group == "Library" }).take(columnCount) else
+        theme.orderedTiles(DesignTile.entries.filter { it.group == focused.group }).let { visible ->
+            val index = visible.indexOf(focused)
+            if (index < 0) emptyList() else visible.drop(index / columnCount * columnCount).take(columnCount)
+        }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(theme.background).border(1.dp, theme.border, shape).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(tr("LIVE PREVIEW"), color = theme.muted, style = designTypography(theme).labelSmall)
+        if (ids.isEmpty()) {
+            Text(tr("This tile is hidden"), color = theme.muted, style = designTypography(theme).bodySmall)
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
+            ids.take(columnCount).forEach { id ->
+                val resolved = theme.resolveTile(id, tr(id.title))
+                val tileShape = RoundedCornerShape(resolved.radius.dp)
+                val wholeTileAlpha = id.group == "Library" || id.group == "Hub"
+                Box(
+                    Modifier.weight(1f).then(if (wholeTileAlpha) Modifier.alpha(resolved.alpha) else Modifier)
+                        .clip(tileShape).background(resolved.surface.copy(alpha = if (wholeTileAlpha) 1f else resolved.alpha))
+                        .border(1.dp, theme.border, tileShape)
+                        .padding(resolved.padding.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(resolved.accent))
+                        Text(resolved.title, color = theme.text, style = designTypography(theme).bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeDockSample(theme: DesignTheme) {
+    val shape = RoundedCornerShape(theme.dockRadius.dp)
+    Column(Modifier.fillMaxWidth().background(theme.background, RoundedCornerShape(12.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("LIVE PREVIEW"), color = theme.muted, style = designTypography(theme).labelSmall)
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(theme.elevated.copy(alpha = theme.dockAlpha))
+                .border(1.dp, theme.border, shape).padding(vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            listOf(Icons.Default.MusicNote, Icons.Default.Hub, null, Icons.Default.Tune, Icons.Default.Settings).forEachIndexed { index, icon ->
+                Box(
+                    Modifier.size(31.dp).clip(RoundedCornerShape((theme.dockRadius - 2f).coerceAtLeast(0f).dp))
+                        .background(if (index == 0) theme.accent else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val tint = if (index == 0) (if (theme.originalPalette) Color.Black else theme.accentText) else theme.muted
+                    if (icon == null) Icon(painterResource(R.drawable.ic_shazam_bars), contentDescription = null, modifier = Modifier.size(19.dp), tint = tint)
+                    else Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = tint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeTypographySample(theme: DesignTheme, title: String = tr("Library"), headingOnly: Boolean = false) {
+    val typography = designTypography(theme)
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(theme.background).border(1.dp, theme.border, shape).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(tr("LIVE PREVIEW"), color = theme.muted, style = typography.labelSmall)
+        Text(title, color = theme.text, style = typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!headingOnly) Text(tr("Preview track"), color = theme.muted, style = typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun ThemeColorSample(theme: DesignTheme) {
+    val typography = designTypography(theme)
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(theme.background).border(1.dp, theme.border, shape).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(tr("LIVE PREVIEW"), color = theme.muted, style = typography.labelSmall)
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(theme.surface).border(1.dp, theme.border, shape).padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Now playing"), color = theme.text, style = typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Preview track"), color = theme.muted, style = typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(34.dp).clip(CircleShape).background(theme.accent), contentAlignment = Alignment.Center) {
+                Text("▶", color = theme.accentText, style = typography.labelLarge)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(5.dp)).background(theme.elevated)) {
+            Box(Modifier.fillMaxWidth(.42f).fillMaxHeight().background(theme.accent))
+        }
+    }
+}
 @Composable
 private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?, focusedHeader: DesignHeader?) {
-    val family = when (theme.headingFont) {
-        DesignFont.NOTHING -> MaterialTheme.typography.titleLarge.fontFamily
-        DesignFont.MONO -> FontFamily.Monospace
-        DesignFont.SANS -> FontFamily.SansSerif
-        DesignFont.SERIF -> FontFamily.Serif
-    }
-    val heading = MaterialTheme.typography.titleLarge.copy(fontFamily = family, fontSize = (21f * theme.headingScale).sp)
-    val body = MaterialTheme.typography.bodyMedium.copy(fontSize = (12f * theme.bodyScale).sp)
+    val typography = designTypography(theme)
+    val heading = typography.titleLarge
+    val body = typography.bodyMedium
     val columns = theme.columns.coerceIn(1, 3)
     val groupName = focusedTile?.group ?: focusedHeader?.title ?: "Library"
     val header = focusedHeader ?: DesignHeader.entries.firstOrNull { it.title == groupName } ?: DesignHeader.SETTINGS
