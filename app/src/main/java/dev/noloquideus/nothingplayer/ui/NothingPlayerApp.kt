@@ -462,7 +462,6 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
-                onOpenStudio = { navController.navigate(Routes.Studio) },
                 progressBarSettings = progressBarSettings,
                 playback = playback,
                 recognitionRepository = recognitionRepository,

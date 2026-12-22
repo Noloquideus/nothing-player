@@ -15,6 +15,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +49,7 @@ fun ThemeStudioScreen() {
     val scope = rememberCoroutineScope()
     var section by rememberSaveable { mutableStateOf(StudioSection.PRESETS) }
     var selectedTile by rememberSaveable { mutableStateOf(DesignTile.entries.first()) }
+    var previewHeader by rememberSaveable { mutableStateOf(DesignHeader.LIBRARY) }
     var pending by remember { mutableStateOf<ThemePrompt?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     val apply: (DesignTheme) -> Unit = { actions.apply(it) }
@@ -76,23 +80,35 @@ fun ThemeStudioScreen() {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ThemePreview(theme, selectedTile.takeIf { section == StudioSection.TILES })
+        Text(tr("Make it yours"), style = MaterialTheme.typography.titleLarge)
+        Text(tr("Changes apply immediately. Save a preset to return to this design later."), color = theme.muted, style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StudioSection.entries.forEach { tab ->
-                FilterChip(section == tab, { section = tab }, label = { Text(tr(tab.label)) })
+                FilterChip(section == tab, { section = tab }, label = { Text(tr(tab.label)) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = theme.accent, selectedLabelColor = theme.accentText))
             }
         }
+        ThemePreview(theme, selectedTile.takeIf { section == StudioSection.TILES }, previewHeader.takeIf { section == StudioSection.TITLES })
         status?.let { Text(tr(it), style = MaterialTheme.typography.bodySmall) }
         when (section) {
             StudioSection.PRESETS -> {
                 ThemeSection("Theme presets") {
+                    Button(enabled = state.presets.count { !it.builtIn } < 50, onClick = { pending = ThemePrompt("Save current theme", "", true) { actions.save(it) } }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save preset")) }
                     state.presets.forEach { preset ->
                         var menu by remember(preset.id) { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = state.selectedPresetId == preset.id, onClick = { actions.select(preset.id) })
-                            Column(Modifier.weight(1f).clickable { actions.select(preset.id) }) {
+                        val selected = state.selectedPresetId == preset.id
+                        val shape = RoundedCornerShape(14.dp)
+                        Row(Modifier.fillMaxWidth().clip(shape).background(if (selected) theme.accent.copy(alpha = .10f) else theme.surface)
+                            .border(if (selected) 2.dp else 1.dp, if (selected) theme.accent else theme.border.copy(alpha = .45f), shape)
+                            .selectable(selected, role = Role.RadioButton, onClick = { actions.select(preset.id) }).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(12.dp))
+                            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
                                 Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(tr(if (preset.builtIn) "Built-in" else "Custom"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                listOf(preset.theme.background, preset.theme.surface, preset.theme.accent).forEach { color ->
+                                    Box(Modifier.size(13.dp).clip(CircleShape).background(color).border(1.dp, theme.border, CircleShape))
+                                }
                             }
                             if (!preset.builtIn) Box {
                                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.semantics { contentDescription = "Preset actions" }) }
@@ -105,7 +121,6 @@ fun ThemeStudioScreen() {
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalButton(enabled = state.presets.count { !it.builtIn } < 50, onClick = { pending = ThemePrompt("Save current theme", "", true) { actions.save(it) } }) { Text(tr("Save preset")) }
                         OutlinedButton(onClick = { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text(tr("Import JSON")) }
                         OutlinedButton(onClick = { exportFile.launch("nothing-player-theme.json") }) { Text(tr("Export JSON")) }
                         TextButton(onClick = { pending = ThemePrompt("Restore default theme?", "Saved presets will not be deleted.", false) { actions.reset() } }) { Text(tr("Reset theme")) }
@@ -142,8 +157,15 @@ fun ThemeStudioScreen() {
                 }
             }
             StudioSection.TITLES -> ThemeSection("Screen headings") {
+                Text(tr("Choose a heading to preview the screen."), color = theme.muted, style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DesignHeader.entries.forEach { header ->
+                        FilterChip(previewHeader == header, { previewHeader = header }, label = { Text(tr(header.title)) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = theme.accent, selectedLabelColor = theme.accentText))
+                    }
+                }
                 DesignHeader.entries.forEach { header ->
                     ThemeName(header.title, theme.headerTitles[header].orEmpty()) { name ->
+                        previewHeader = header
                         val current = latestTheme
                         apply(current.copy(headerTitles = if (name.isBlank()) current.headerTitles - header else current.headerTitles + (header to name)))
                     }
@@ -275,7 +297,7 @@ private fun ThemeHex(label: String, color: Long, reset: (() -> Unit)? = null, ap
 }
 
 @Composable
-private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?) {
+private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?, focusedHeader: DesignHeader?) {
     val family = when (theme.headingFont) {
         DesignFont.NOTHING -> MaterialTheme.typography.titleLarge.fontFamily
         DesignFont.MONO -> FontFamily.Monospace
@@ -285,29 +307,33 @@ private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?) {
     val heading = MaterialTheme.typography.titleLarge.copy(fontFamily = family, fontSize = (21f * theme.headingScale).sp)
     val body = MaterialTheme.typography.bodyMedium.copy(fontSize = (12f * theme.bodyScale).sp)
     val columns = theme.columns.coerceIn(1, 3)
-    val first = focusedTile ?: DesignTile.entries.first()
-    val group = DesignTile.entries.filter { it.group == first.group }
+    val groupName = focusedTile?.group ?: focusedHeader?.title ?: "Library"
+    val header = focusedHeader ?: DesignHeader.entries.firstOrNull { it.title == groupName } ?: DesignHeader.SETTINGS
+    val group = DesignTile.entries.filter { it.group == groupName }
+    val wholeTileAlpha = groupName == "Hub" || groupName == "Library"
     val ordered = theme.orderedTiles(group)
     val focusedIndex = focusedTile?.let(ordered::indexOf) ?: -1
     val preview = ordered.drop(if (focusedIndex < 0) 0 else focusedIndex / columns * columns).take(columns)
-    val tileSpace = theme.spacing.coerceIn(4f, 18f).dp
+    val tileSpace = theme.spacing.dp
     val outerShape = RoundedCornerShape(24.dp)
     Column(
         Modifier.fillMaxWidth().clip(outerShape).background(theme.background).border(1.dp, theme.border, outerShape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(tr("LIVE PREVIEW"), color = theme.accent, style = MaterialTheme.typography.labelSmall)
-        val header = DesignHeader.entries.first()
-        Text(theme.headerTitle(header, header.title), color = theme.text, style = heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(theme.headerTitle(header, tr(if (focusedHeader == null && focusedTile != null && groupName != header.title) groupName else header.title)), color = theme.text, style = heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (focusedTile != null && focusedTile !in ordered) Text(tr("This tile is hidden"), color = theme.muted, style = MaterialTheme.typography.bodySmall)
         if (preview.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tileSpace)) {
             preview.forEach { id ->
                 val tile = theme.tile(id)
-                val shape = RoundedCornerShape((tile.radius ?: theme.tileRadius).coerceIn(0f, 36f).dp)
+                val shape = RoundedCornerShape((tile.radius ?: theme.tileRadius).coerceIn(0f, 48f).dp)
                 val surface = tile.surfaceArgb?.let { Color(it.toInt()) } ?: theme.surface
                 val accent = tile.accentArgb?.let { Color(it.toInt()) } ?: theme.accent
+                val opacity = (tile.alpha ?: theme.tileAlpha).coerceIn(0f, 1f)
                 Column(
-                    Modifier.weight(1f).heightIn(min = 60.dp).clip(shape).background(surface.copy(alpha = surface.alpha * (tile.alpha ?: theme.tileAlpha).coerceIn(0f, 1f)))
-                        .border(1.dp, theme.border, shape).padding(theme.tilePadding.coerceIn(4f, 16f).dp),
+                    Modifier.weight(1f).heightIn(min = 60.dp).then(if (wholeTileAlpha) Modifier.alpha(opacity) else Modifier)
+                        .clip(shape).background(surface.copy(alpha = if (wholeTileAlpha) 1f else opacity))
+                        .border(1.dp, theme.border, shape).padding(theme.tilePadding.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(accent))
@@ -315,6 +341,7 @@ private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?) {
                 }
             }
         }
+        if (focusedTile == null && (focusedHeader == null || focusedHeader == DesignHeader.PLAYER)) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(theme.elevated).padding(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(theme.accent), contentAlignment = Alignment.Center) {
@@ -331,7 +358,7 @@ private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?) {
                 Box(Modifier.fillMaxWidth(.42f).fillMaxHeight().background(theme.accent))
             }
         }
-        val dockShape = RoundedCornerShape(theme.dockRadius.coerceIn(0f, 40f).dp)
+        val dockShape = RoundedCornerShape(theme.dockRadius.coerceIn(0f, 48f).dp)
         Row(
             Modifier.fillMaxWidth().clip(dockShape).background(theme.elevated.copy(alpha = theme.dockAlpha.coerceIn(0f, 1f)))
                 .border(1.dp, theme.border, dockShape).padding(vertical = 8.dp),
@@ -340,6 +367,7 @@ private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?) {
             listOf("▦", "◈", "◉", "♫", "⚙").forEachIndexed { index, icon ->
                 Text(icon, color = if (index == 0) theme.accent else theme.muted, style = body)
             }
+        }
         }
     }
 }

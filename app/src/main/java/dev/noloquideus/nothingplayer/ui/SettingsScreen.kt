@@ -27,6 +27,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -48,6 +51,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -76,6 +86,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
@@ -112,6 +125,7 @@ import dev.noloquideus.nothingplayer.settings.AppLanguageStore
 import dev.noloquideus.nothingplayer.settings.LocalAppLanguage
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.settings.PlaybackPreferences
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
@@ -147,7 +161,7 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -161,7 +175,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenWrapped: () -> Unit,
     onOpenBackup: () -> Unit,
-    onOpenStudio: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
     playback: PlaybackConnection,
     recognitionRepository: RecognitionRepository,
@@ -204,7 +217,7 @@ fun SettingsScreen(
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
             page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
             page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
-            page == SettingsPage.THEME_STUDIO -> openPage(SettingsPage.APPEARANCE)
+            page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.HUB -> onBack()
             else -> {
@@ -224,6 +237,7 @@ fun SettingsScreen(
                     page == SettingsPage.ABOUT -> "ABOUT"
                     page == SettingsPage.LANGUAGE -> "LANGUAGE"
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
+                    page == SettingsPage.PROGRESS_STYLE -> tr("PLAYER PROGRESS")
                     page == SettingsPage.THEME_STUDIO -> motionLabel("THEME STUDIO", "СТУДИЯ ТЕМ")
                     page == SettingsPage.MOTION_LAB -> motionLabel("MOTION LAB", "ЛАБОРАТОРИЯ АНИМАЦИЙ")
                     page == SettingsPage.MOTION -> motionLabel("MOTION", "АНИМАЦИИ")
@@ -242,7 +256,7 @@ fun SettingsScreen(
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
                         page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
                         page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
-                        page == SettingsPage.THEME_STUDIO -> openPage(SettingsPage.APPEARANCE)
+                        page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
@@ -268,19 +282,20 @@ fun SettingsScreen(
                     } else {
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 168.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             when (shownPage) {
                                 SettingsPage.LANGUAGE -> LanguagePage()
                                 SettingsPage.APPEARANCE -> AppearancePage(
-                                    progressBarSettings,
                                     progress,
+                                    onOpenProgress = { openPage(SettingsPage.PROGRESS_STYLE) },
                                     onOpenMotion = { openPage(SettingsPage.MOTION) },
                                     onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
                                 )
+                                SettingsPage.PROGRESS_STYLE -> ProgressStylePage(progressBarSettings, progress)
                                 SettingsPage.MOTION -> MotionPage { openPage(SettingsPage.MOTION_LAB) }
                                 SettingsPage.MOTION_LAB -> MotionLabPage()
-                                SettingsPage.PLAYBACK -> PlaybackPage(playback, onOpenStudio)
+                                SettingsPage.PLAYBACK -> PlaybackPage(playback)
                                 SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }, onOpenBackup) { protectionOpen = true }
                                 SettingsPage.PERFORMANCE -> PerformancePage()
                                 SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
@@ -373,13 +388,13 @@ private fun ColumnScope.SettingsHub(
 ) {
     val theme = LocalDesignState.current.active
     val tiles = listOf(
-        SettingsTileEntry(DesignTile.SET_APPEARANCE, "APPEARANCE", SettingsGlyph.APPEARANCE, barStyle.panelName()) { onOpen(SettingsPage.APPEARANCE) },
+        SettingsTileEntry(DesignTile.SET_APPEARANCE, "APPEARANCE", SettingsGlyph.APPEARANCE, "Themes & motion") { onOpen(SettingsPage.APPEARANCE) },
         SettingsTileEntry(DesignTile.SET_LANGUAGE, "LANGUAGE", SettingsGlyph.LANGUAGE, languageName) { onOpen(SettingsPage.LANGUAGE) },
         SettingsTileEntry(DesignTile.SET_INTEGRATIONS, "INTEGRATIONS", SettingsGlyph.INTEGRATIONS, serviceCountLabel(connectedServices), onOpenIntegrations),
-        SettingsTileEntry(DesignTile.SET_PLAYBACK, "PLAYBACK", SettingsGlyph.PLAYBACK) { onOpen(SettingsPage.PLAYBACK) },
+        SettingsTileEntry(DesignTile.SET_PLAYBACK, "PLAYBACK", SettingsGlyph.PLAYBACK, "Resume & queue") { onOpen(SettingsPage.PLAYBACK) },
         SettingsTileEntry(DesignTile.SET_STORAGE, "STORAGE", SettingsGlyph.STORAGE, storageUsed) { onOpen(SettingsPage.STORAGE) },
-        SettingsTileEntry(DesignTile.SET_DIAGNOSTICS, "DIAGNOSTICS", SettingsGlyph.PERFORMANCE) { onOpen(SettingsPage.PERFORMANCE) },
-        SettingsTileEntry(DesignTile.SET_PRIVACY, "PRIVACY", SettingsGlyph.PRIVACY) { onOpen(SettingsPage.PRIVACY) },
+        SettingsTileEntry(DesignTile.SET_DIAGNOSTICS, "DIAGNOSTICS", SettingsGlyph.PERFORMANCE, "System report") { onOpen(SettingsPage.PERFORMANCE) },
+        SettingsTileEntry(DesignTile.SET_PRIVACY, "PRIVACY", SettingsGlyph.PRIVACY, "Data & permissions") { onOpen(SettingsPage.PRIVACY) },
         SettingsTileEntry(DesignTile.SET_ABOUT, "ABOUT", SettingsGlyph.ABOUT, BuildConfig.VERSION_NAME.substringBefore('-')) { onOpen(SettingsPage.ABOUT) },
         SettingsTileEntry(DesignTile.SET_EXPERIMENTAL, "EXPERIMENTAL", SettingsGlyph.EXPERIMENTAL, "Experimental functions") { onOpen(SettingsPage.EXPERIMENTAL) },
     ).associateBy { it.id }
@@ -447,14 +462,17 @@ private fun SettingsTile(
     val rest = tile.surface.copy(alpha = tile.alpha)
     val pressedSurface = androidx.compose.ui.graphics.lerp(tile.surface, tile.accent, .10f).copy(alpha = tile.alpha)
     val color by animateColorAsState(if (pressed) pressedSurface else rest, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-surface")
-    val border by animateColorAsState(if (pressed) tile.accent.copy(alpha = .30f) else Color.Transparent, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-border")
+    val border by animateColorAsState(if (pressed) tile.accent.copy(alpha = .30f) else theme.border.copy(alpha = .48f), tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-border")
     Column(
         modifier.motionPress(source).clip(shape).background(color).border(1.dp, border, shape)
             .clickable(interactionSource = source, indication = null, onClick = onClick).padding(tile.padding.dp),
     ) {
-        Text(tile.title, color = theme.text, fontFamily = theme.headingFont.settingsFont(), fontWeight = FontWeight.Bold, fontSize = (12f * theme.headingScale).sp, letterSpacing = 0.2.sp, maxLines = 1)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tile.title, color = theme.text, fontFamily = theme.headingFont.settingsFont(), fontWeight = FontWeight.Bold, fontSize = (12f * theme.headingScale).sp, letterSpacing = 0.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tile.accent, modifier = Modifier.size(16.dp))
+        }
         if (subtitle != null) {
-            Text(tr(subtitle), color = tile.accent, fontSize = (11f * theme.bodyScale).sp, modifier = Modifier.padding(top = 2.dp), maxLines = 1)
+            Text(tr(subtitle), color = tile.accent, fontSize = (11f * theme.bodyScale).sp, modifier = Modifier.padding(top = 2.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         SettingsGlyphArt(glyph, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), barStyle, links, tile.accent)
     }
@@ -821,7 +839,8 @@ private fun LanguagePage() {
     val context = LocalContext.current
     val language = LocalAppLanguage.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsIntro(tr("App language"), tr("Choose the language used by the interface."))
+        SettingsPanel(accent = true) {
             Text(tr("CURRENT LANGUAGE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(if (language == AppLanguage.RUSSIAN) "Русский / RU" else "English / EN", color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 22.sp)
             Text(tr("Settings · Playback · Library"), color = NothingGray, fontSize = 13.sp)
@@ -837,11 +856,11 @@ private fun LanguagePage() {
 @Composable
 private fun LanguageChoice(code: String, label: String, preview: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(tileShape).background(if (selected) NothingSurfaceHigh else NothingSurface).border(1.dp, if (selected) NothingRed else NothingSurface, tileShape).clickable(onClick = onClick).padding(16.dp),
+        modifier.clip(tileShape).background(if (selected) NothingRed.copy(alpha = .12f) else NothingSurface).border(if (selected) 2.dp else 1.dp, if (selected) NothingRed else LocalDesignState.current.active.border, tileShape).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(code, color = NothingWhite, fontWeight = FontWeight.Bold)
+            Text(code, color = if (selected) NothingRed else NothingWhite, fontWeight = FontWeight.Bold)
             Text(if (selected) "●" else "○", color = if (selected) NothingRed else NothingGray, fontSize = 18.sp)
         }
         Text(label, color = NothingWhite, fontWeight = FontWeight.Bold)
@@ -851,101 +870,154 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 
 
 @Composable
-private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, onOpenMotion: () -> Unit, onOpenThemeStudio: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var resetOpen by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsAction(motionLabel("Theme Studio", "Студия тем"), motionLabel("Customize colors, layout and tiles", "Цвета, раскладка и плитки"), onClick = onOpenThemeStudio)
-        SettingsAction(motionLabel("Motion", "Анимации"), motionLabel("Transitions, artwork and haptics", "Переходы, обложки и виброотклик"), onClick = onOpenMotion)
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr("PLAYER PREVIEW"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(tr("Example track"), color = NothingWhite, fontWeight = FontWeight.Bold)
-            Text(tr("Example artist"), color = NothingGray, fontSize = 13.sp)
-            Canvas(Modifier.fillMaxWidth().height(42.dp)) { drawAppearancePreview(progress.barStyle) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("0:42", color = NothingGray, fontSize = 12.sp)
-                Text("3:18", color = NothingGray, fontSize = 12.sp)
+private fun AppearancePage(
+    progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings,
+    onOpenProgress: () -> Unit,
+    onOpenMotion: () -> Unit,
+    onOpenThemeStudio: () -> Unit,
+) {
+    val design = LocalDesignState.current
+    val theme = design.active
+    val selectedName = design.presets.firstOrNull { it.id == design.selectedPresetId }?.name ?: tr("Custom theme")
+    SettingsIntro(tr("Make it yours"), tr("Choose how the player looks, moves and displays playback progress."))
+    SettingsSectionLabel(tr("THEME"))
+    SettingsPanel(accent = true) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(tr("CURRENT THEME"), color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                Text(selectedName, color = NothingWhite, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(tr("Colors, tiles, layout and typography"), color = NothingGray, style = MaterialTheme.typography.bodySmall)
             }
-        }
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("GLOBAL PROGRESS STYLE"), color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                MotionSwitch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
-            }
-            ProgressBarStyle.entries.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { item ->
-                        SettingsChoice(tr(item.panelName()), progress.barStyle == item, Modifier.weight(1f)) { scope.launch { progressBarSettings.setBarStyle(item) } }
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(theme.background, theme.surface, theme.accent).forEach { color ->
+                    Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(color).border(1.dp, theme.border, RoundedCornerShape(6.dp)))
                 }
             }
-            Text(tr("SEGMENTS"), color = NothingGray, fontSize = 12.sp)
+        }
+        Button(onClick = onOpenThemeStudio, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Palette, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(motionLabel("Theme Studio", "Студия тем"))
+        }
+    }
+    SettingsSectionLabel(tr("MOTION"))
+    SettingsAction(motionLabel("Motion", "Анимации"), tr("Transitions, artwork and haptics"), icon = Icons.Default.Tune, onClick = onOpenMotion)
+    SettingsSectionLabel(tr("PLAYER"))
+    SettingsPanel(onClick = onOpenProgress) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Player progress"), color = NothingWhite, style = MaterialTheme.typography.titleMedium)
+                Text(progress.barStyle.panelName() + " · " + tr(progress.segmentStyle.name), color = NothingRed, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = NothingRed)
+        }
+        StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
+            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 44.dp, onSeekFinished = {})
+    }
+}
+
+@Composable
+private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
+    val scope = rememberCoroutineScope()
+    var resetOpen by remember { mutableStateOf(false) }
+    val supportsSegments = progress.barStyle in listOf(ProgressBarStyle.EQUALIZER, ProgressBarStyle.WAVEFORM, ProgressBarStyle.RADIAL)
+    SettingsIntro(tr("Playback progress"), tr("Choose the default progress bar. Individual tracks and playlists can still override it."))
+    SettingsPanel(accent = true) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("LIVE PREVIEW"), color = NothingRed, style = MaterialTheme.typography.labelSmall)
+            Text(progress.barStyle.panelName(), color = NothingWhite, style = MaterialTheme.typography.labelLarge)
+        }
+        Text(tr("Example track"), color = NothingWhite, style = MaterialTheme.typography.titleMedium)
+        StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
+            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 136.dp else 54.dp, onSeekFinished = {})
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("0:42", color = NothingGray, style = MaterialTheme.typography.bodySmall)
+            Text("3:18", color = NothingGray, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    SettingsSectionLabel(tr("PROGRESS BAR STYLE"))
+    ProgressBarStyle.entries.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { style ->
+                val selected = progress.barStyle == style
+                val theme = LocalDesignState.current.active
+                val shape = RoundedCornerShape(16.dp)
+                Column(Modifier.weight(1f).clip(shape).background(if (selected) theme.accent.copy(alpha = .12f) else theme.surface)
+                    .border(if (selected) 2.dp else 1.dp, if (selected) theme.accent else theme.border.copy(alpha = .65f), shape)
+                    .selectable(selected, role = Role.RadioButton, onClick = { scope.launch { progressBarSettings.setBarStyle(style) } })
+                    .padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(style.panelName(), color = NothingWhite, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        if (selected) Icon(Icons.Default.Check, null, tint = NothingRed, modifier = Modifier.size(18.dp))
+                    }
+                    StyledProgressBar("style-" + style.name, 42_000L, 198_000L, false, style, progress.segmentStyle,
+                        height = 50.dp, onSeekFinished = {})
+                }
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    SettingsSectionLabel(tr("SEGMENTS"))
+    if (supportsSegments) {
+        SettingsPanel {
+            Text(tr("Choose how the bars or dots are drawn."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProgressSegmentStyle.entries.forEach { item ->
                     SettingsChoice(tr(item.name), progress.segmentStyle == item, Modifier.weight(1f)) { scope.launch { progressBarSettings.setSegmentStyle(item) } }
                 }
             }
-            SettingsNote(tr("The global style is used unless a track or playlist overrides it."))
         }
-
-        SettingsAction(tr("Reset appearance"), tr("Restore the progress bar defaults"), onClick = { resetOpen = true })
+    } else {
+        SettingsNote(tr("Segment shapes are available for Equalizer, Waveform and Radial."))
     }
+    SettingsSectionLabel(tr("RESET"))
+    SettingsAction(tr("Reset progress style"), tr("Restore the progress bar defaults"), icon = Icons.Default.Refresh, onClick = { resetOpen = true })
     if (resetOpen) {
-        AlertDialog(
-            onDismissRequest = { resetOpen = false },
-            title = { Text(tr("Reset appearance?")) },
+        AlertDialog(onDismissRequest = { resetOpen = false }, title = { Text(tr("Reset progress style?")) },
             text = { Text(tr("This restores the progress bar style. Language, sound and library stay unchanged.")) },
             confirmButton = { Button(onClick = { scope.launch { progressBarSettings.reset() }; resetOpen = false }) { Text(tr("RESET")) } },
-            dismissButton = { Button(onClick = { resetOpen = false }) { Text(tr("CANCEL")) } },
-        )
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { resetOpen = false }) { Text(tr("CANCEL")) } })
     }
 }
 
-
 @Composable
-private fun PlaybackPage(playback: PlaybackConnection, onOpenStudio: () -> Unit) {
+private fun PlaybackPage(playback: PlaybackConnection) {
     val context = LocalContext.current
     val preferences = remember(context) { PlaybackPreferences(context) }
     var rememberPosition by remember { mutableStateOf(preferences.rememberPosition()) }
     var pauseOnDisconnect by remember { mutableStateOf(preferences.pauseOnDisconnect()) }
     var resumeAfterRestart by remember { mutableStateOf(preferences.resumeAfterRestart()) }
     val playbackState by playback.state.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote(tr("Equalizer, crossfade, speed, pitch and DSP stay in Studio. These choices do not change the sound."))
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(tr("SESSION"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            SettingsSwitch(tr("Resume after restart"), tr("Starts only if playback was active before the restart."), resumeAfterRestart) {
-                resumeAfterRestart = it
-                preferences.setResumeAfterRestart(it)
-            }
-            SettingsSwitch(tr("Remember position"), tr("Restores the last position of the current track."), rememberPosition) {
-                rememberPosition = it
-                preferences.setRememberPosition(it)
-            }
+    SettingsIntro(tr("Playback behavior"), tr("Control how listening starts, stops and resumes. Sound effects remain in Studio."))
+    SettingsSectionLabel(tr("SESSION"))
+    SettingsPanel {
+        SettingsSwitch(tr("Resume after restart"), tr("Starts only if playback was active before the restart."), resumeAfterRestart) {
+            resumeAfterRestart = it; preferences.setResumeAfterRestart(it)
         }
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(tr("HEADPHONES"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            SettingsSwitch(tr("Pause when headphones disconnect"), tr("Uses the system noisy-audio pause."), pauseOnDisconnect) {
-                pauseOnDisconnect = it
-                preferences.setPauseOnDisconnect(it)
-            }
+        HorizontalDivider(color = LocalDesignState.current.active.border.copy(alpha = .35f))
+        SettingsSwitch(tr("Remember position"), tr("Restores the last position of the current track."), rememberPosition) {
+            rememberPosition = it; preferences.setRememberPosition(it)
         }
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr("HEADSET BUTTONS"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(tr("Play, pause, next and previous use the system media controls."), color = NothingWhite, fontSize = 14.sp)
+    }
+    SettingsSectionLabel(tr("HEADPHONES"))
+    SettingsPanel {
+        SettingsSwitch(tr("Pause when headphones disconnect"), tr("Pause music automatically to prevent sound from playing aloud."), pauseOnDisconnect) {
+            pauseOnDisconnect = it; preferences.setPauseOnDisconnect(it)
         }
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr("END OF QUEUE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsChoice(tr("Stop"), playbackState.repeatMode == Player.REPEAT_MODE_OFF, Modifier.weight(1f)) { playback.setRepeatMode(Player.REPEAT_MODE_OFF) }
-                SettingsChoice(tr("Repeat"), playbackState.repeatMode != Player.REPEAT_MODE_OFF, Modifier.weight(1f)) { playback.setRepeatMode(Player.REPEAT_MODE_ALL) }
-            }
+        SettingsNote(tr("Play, pause, next and previous use the system media controls."))
+    }
+    SettingsSectionLabel(tr("END OF QUEUE"))
+    SettingsPanel {
+        Text(tr("When the last track finishes"), color = NothingWhite, style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsChoice(tr("Stop"), playbackState.repeatMode == Player.REPEAT_MODE_OFF, Modifier.weight(1f)) { playback.setRepeatMode(Player.REPEAT_MODE_OFF) }
+            SettingsChoice(tr("Repeat"), playbackState.repeatMode == Player.REPEAT_MODE_ALL, Modifier.weight(1f)) { playback.setRepeatMode(Player.REPEAT_MODE_ALL) }
         }
-        SettingsAction(tr("Player notification"), tr("Open system notification settings")) {
-            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-        SettingsAction(tr("Studio"), tr("Audio settings"), onClick = onOpenStudio)
+        if (playbackState.repeatMode == Player.REPEAT_MODE_ONE) SettingsNote(tr("The current track is set to repeat. Choose an option to change queue behavior."))
+    }
+    SettingsSectionLabel(tr("NOTIFICATIONS"))
+    SettingsAction(tr("Player notification"), tr("Open system notification settings"), icon = Icons.Default.Notifications) {
+        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
@@ -972,7 +1044,8 @@ private fun StoragePage(
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { cacheBytes = withContext(Dispatchers.IO) { temporaryCacheSize(context.cacheDir) } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsIntro(tr("Storage and files"), tr("Manage folders, cache and backups without losing your music."))
+        SettingsPanel(accent = true) {
             Text(tr("DEVICE STORAGE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("${disk.usedLabel} / ${disk.totalLabel}", color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 28.sp)
             Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(NothingSurfaceHigh)) {
@@ -981,13 +1054,16 @@ private fun StoragePage(
             Text("${tr("Used on this device")}: $storageUsed · ${tr("Free")}: ${disk.freeLabel}", color = NothingGray, fontSize = 13.sp)
             Text("${tr("Temporary cache")}: ${cacheBytes?.let(::formatMoveSize) ?: "—"}", color = NothingGray, fontSize = 13.sp)
         }
+        SettingsSectionLabel(tr("FOLDERS"))
         SettingsAction(tr("Library folder"), locations.libraryPath(), enabled = !busy, onClick = onLibraryFolder)
         SettingsAction(tr("Saved files"), locations.downloadsPath(), enabled = !busy, onClick = onSavedFiles)
         SettingsAction(tr("Backup folder"), locations.backupPath(), enabled = !busy, onClick = onBackupFolder)
         SettingsNote(tr("Changing a folder moves the files that already belong to it."))
         if (!message.isNullOrBlank()) SettingsNote(message.orEmpty())
-        SettingsAction(tr("Cache"), cacheBytes?.let(::formatMoveSize) ?: "—", enabled = cacheBytes != null && !clearing, onClick = { clearOpen = true })
+        SettingsSectionLabel(tr("MAINTENANCE"))
+        SettingsAction(tr("Clear temporary cache"), cacheBytes?.let(::formatMoveSize) ?: "—", enabled = cacheBytes != null && !clearing, icon = Icons.Default.DeleteOutline, danger = true, onClick = { clearOpen = true })
         if (!cleared.isNullOrBlank()) SettingsNote(cleared.orEmpty())
+        SettingsSectionLabel(tr("BACKUP"))
         SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
         SettingsAction(tr("Backup and recovery"), tr("Open the existing backup flow"), onClick = onOpenBackup)
     }
@@ -1281,6 +1357,7 @@ private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea, accent: Color
 private fun PerformancePage() {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsIntro(tr("System diagnostics"), tr("Export basic device and build information to troubleshoot problems."))
         val exportTitle = tr("Export system diagnostics")
         SettingsAction(exportTitle, tr("Version, Android and ABI, without keys or track names")) {
             val report = buildString {
@@ -1305,9 +1382,12 @@ private fun PrivacyPage(
     val remoteState by remoteMusicViewModel.state.collectAsStateWithLifecycle()
     var clearOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsIntro(tr("Privacy and permissions"), tr("Review what the player stores and manages on this device."))
+        SettingsSectionLabel(tr("YOUR DATA"))
         SettingsAction(tr("Listening history"), tr("Open saved history, sessions and tracks"), onClick = onOpenHistory)
         SettingsAction(tr("Android permissions"), tr("Review current permission status"), onClick = onOpenPermissions)
-        SettingsAction(tr("Clear saved credentials"), tr("Remove recognition keys and saved source accounts")) { clearOpen = true }
+        SettingsSectionLabel(tr("ACCOUNT DATA"))
+        SettingsAction(tr("Clear saved credentials"), tr("Remove recognition keys and saved source accounts"), icon = Icons.Default.DeleteOutline, danger = true) { clearOpen = true }
     }
     if (clearOpen) {
         val accountCount = remoteState.accounts.size
@@ -1788,42 +1868,86 @@ private fun SettingsLines(lines: List<String>) {
 
 
 @Composable
-private fun SettingsChoice(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) NothingSurfaceHigh else NothingBlack).border(1.dp, if (selected) NothingRed else NothingGray, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = NothingWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+private fun SettingsIntro(title: String, description: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, color = NothingWhite, style = MaterialTheme.typography.titleLarge)
+        Text(description, color = NothingGray, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
+@Composable
+private fun SettingsSectionLabel(title: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(NothingRed))
+        Text(title, color = NothingRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        HorizontalDivider(Modifier.weight(1f), color = LocalDesignState.current.active.border.copy(alpha = .35f))
+    }
+}
+
+@Composable
+private fun SettingsPanel(accent: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val theme = LocalDesignState.current.active
+    val shape = RoundedCornerShape(theme.tileRadius.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(theme.surface.copy(alpha = theme.tileAlpha))
+        .border(1.dp, if (accent) theme.accent.copy(alpha = .75f) else theme.border.copy(alpha = .5f), shape)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        .padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+}
+
+@Composable
+private fun SettingsChoice(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val theme = LocalDesignState.current.active
+    val shape = RoundedCornerShape(12.dp)
+    Box(modifier.clip(shape).background(if (selected) theme.accent else theme.background)
+        .border(1.dp, if (selected) theme.accent else theme.border, shape)
+        .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 10.dp, vertical = 13.dp),
+        contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (selected) Icon(Icons.Default.Check, null, tint = theme.accentText, modifier = Modifier.size(14.dp))
+            Text(label, color = if (selected) theme.accentText else theme.text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
 
 @Composable
 private fun SettingsSwitch(title: String, detail: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = NothingWhite, fontWeight = FontWeight.Bold)
-            Text(detail, color = NothingGray, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+        .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = NothingWhite, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(detail, color = NothingGray, style = MaterialTheme.typography.bodySmall)
         }
-        MotionSwitch(checked, onCheckedChange)
+        MotionSwitch(checked, null)
     }
 }
-
 
 @Composable
 private fun SettingsNote(text: String) {
     Text(tr(text), color = NothingGray, style = MaterialTheme.typography.bodySmall)
 }
 
-
 @Composable
-private fun SettingsAction(title: String, detail: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(enabled = enabled, onClick = onClick).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(tr(title), color = if (enabled) NothingWhite else NothingGray, fontWeight = FontWeight.Bold)
-        if (!detail.isNullOrBlank()) Text(tr(detail), color = NothingGray, style = MaterialTheme.typography.bodySmall)
+private fun SettingsAction(title: String, detail: String? = null, enabled: Boolean = true, icon: ImageVector? = null, danger: Boolean = false, onClick: () -> Unit) {
+    val theme = LocalDesignState.current.active
+    val accent = if (danger) MaterialTheme.colorScheme.error else theme.accent
+    val shape = RoundedCornerShape(theme.tileRadius.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(theme.surface.copy(alpha = theme.tileAlpha))
+        .border(1.dp, if (danger) accent.copy(alpha = .65f) else theme.border.copy(alpha = .55f), shape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (icon != null) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = if (enabled) accent else theme.muted, modifier = Modifier.size(21.dp))
+            }
+        } else {
+            Box(Modifier.width(3.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(accent.copy(alpha = if (enabled) .85f else .25f)))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(tr(title), color = if (enabled) (if (danger) accent else theme.text) else theme.muted, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (!detail.isNullOrBlank()) Text(tr(detail), color = theme.muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (enabled) accent else theme.muted, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -1960,9 +2084,9 @@ private fun motionLabel(english: String, russian: String): String =
 private fun MotionPage(onOpenLab: () -> Unit) {
     val settings = LocalMotionSettings.current
     val update = LocalUpdateMotionSettings.current
-    SettingsAction(motionLabel("Motion Lab", "Лаборатория анимаций"), motionLabel("Preview and tune each animation", "Предпросмотр и настройка каждой анимации"), onClick = onOpenLab)
-    MotionResetAllButton()
-    Text(motionLabel("ANIMATION STYLE", "СТИЛЬ АНИМАЦИЙ"), color = NothingGray, fontWeight = FontWeight.Bold)
+    SettingsIntro(tr("Motion"), tr("Choose a motion style or fine-tune individual animations."))
+    SettingsAction(motionLabel("Motion Lab", "Лаборатория анимаций"), motionLabel("Preview and tune each animation", "Предпросмотр и настройка каждой анимации"), icon = Icons.Default.Tune, onClick = onOpenLab)
+    SettingsSectionLabel(motionLabel("ANIMATION STYLE", "СТИЛЬ АНИМАЦИЙ"))
     MotionStyle.entries.chunked(2).forEach { styles ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             styles.forEach { style ->
@@ -1973,27 +2097,34 @@ private fun MotionPage(onOpenLab: () -> Unit) {
                     MotionStyle.SMOOTH -> motionLabel(style.label, "Плавные")
                     MotionStyle.SYSTEM -> motionLabel(style.label, "Системные")
                 }
-                FilterChip(selected = settings.style == style, onClick = { update(settings.copy(style = style)) }, label = { Text(label) })
+                SettingsChoice(label, settings.style == style, Modifier.weight(1f)) { update(settings.copy(style = style)) }
             }
+            if (styles.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     if (!settings.systemAllowsMotion) {
         Text(motionLabel("Android has disabled animations.", "Анимации отключены в настройках Android."), color = NothingGray)
     }
-    Text(motionLabel("VISUAL EFFECTS", "ВИЗУАЛЬНЫЕ ЭФФЕКТЫ"), color = NothingGray, fontWeight = FontWeight.Bold)
-    SettingsSwitch(motionLabel("Shared transitions", "Связанные переходы"), motionLabel("Continuous screen transformations", "Плавная трансформация экранов"), settings.sharedTransitions) {
+    SettingsSectionLabel(motionLabel("VISUAL EFFECTS", "ВИЗУАЛЬНЫЕ ЭФФЕКТЫ"))
+    SettingsPanel {
+        SettingsSwitch(motionLabel("Shared transitions", "Связанные переходы"), motionLabel("Continuous screen transformations", "Плавная трансформация экранов"), settings.sharedTransitions) {
         update(settings.copy(sharedTransitions = it))
     }
-    SettingsSwitch(motionLabel("Animated artwork", "Анимация обложек"), motionLabel("Now Playing and library", "Плеер и библиотека"), settings.animatedArtwork) {
+        HorizontalDivider(color = LocalDesignState.current.active.border.copy(alpha = .35f))
+        SettingsSwitch(motionLabel("Animated artwork", "Анимация обложек"), motionLabel("Now Playing and library", "Плеер и библиотека"), settings.animatedArtwork) {
         update(settings.copy(animatedArtwork = it))
     }
-    SettingsSwitch(motionLabel("Haptic feedback", "Виброотклик"), motionLabel("Touch and gesture response", "Отклик на нажатия и жесты"), settings.hapticFeedback) {
+        HorizontalDivider(color = LocalDesignState.current.active.border.copy(alpha = .35f))
+        SettingsSwitch(motionLabel("Haptic feedback", "Виброотклик"), motionLabel("Touch and gesture response", "Отклик на нажатия и жесты"), settings.hapticFeedback) {
         update(settings.copy(hapticFeedback = it))
     }
-    Text(motionLabel("STUDIO VISUALIZATIONS", "ВИЗУАЛИЗАЦИИ STUDIO"), color = NothingGray, fontWeight = FontWeight.Bold)
+    }
+    SettingsSectionLabel(motionLabel("STUDIO VISUALIZATIONS", "ВИЗУАЛИЗАЦИИ STUDIO"))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(15, 30, 60).forEach { fps ->
-            FilterChip(selected = settings.visualizationFps == fps, onClick = { update(settings.copy(visualizationFps = fps)) }, label = { Text("$fps FPS") })
+            SettingsChoice("$fps FPS", settings.visualizationFps == fps, Modifier.weight(1f)) { update(settings.copy(visualizationFps = fps)) }
         }
     }
+    SettingsSectionLabel(tr("RESET"))
+    MotionResetAllButton()
 }

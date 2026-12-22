@@ -18,6 +18,7 @@ All notable changes to Nothing Player are documented here.
 
 ### Changed
 
+- Redesign Settings with distinct navigation, toggle and selected states; split Appearance into theme, motion and player progress, preview real progress styles, clarify Playback and remove the duplicate Studio shortcut. Improve Theme Studio preset cards and preview accuracy.
 - Add library transfer and personal design to the roadmap.
 - Add an Experimental settings page for unfinished work.
 - Show Online Listening and the planned ideas as separate Experimental tiles.
