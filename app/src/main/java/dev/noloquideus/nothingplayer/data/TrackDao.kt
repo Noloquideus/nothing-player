@@ -33,6 +33,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
     suspend fun getAll(): List<TrackEntity>
 
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 AND title = :title COLLATE NOCASE AND artist = :artist COLLATE NOCASE LIMIT 10")
+    suspend fun exactAvailable(title: String, artist: String): List<TrackEntity>
+
     @Query("SELECT * FROM tracks WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): TrackEntity?
 

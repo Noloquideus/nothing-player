@@ -49,6 +49,7 @@ data class RemoteTrack(
     val durationMs: Long = 0L,
     val artworkUrl: String? = null,
     val streamUrl: String,
+    val downloadAllowed: Boolean = false,
 )
 
 data class RemotePage(val tracks: List<RemoteTrack>, val hasMore: Boolean)
@@ -211,7 +212,7 @@ class RemoteMusicRepository(context: Context) {
             val artist = item.optJSONObject("user")?.optString("name").orEmpty().ifBlank { "Unknown artist" }
             val art = item.optJSONObject("artwork")?.optString("480x480")?.takeIf(String::isNotBlank)
             RemoteTrack(id, account.id, item.optString("title", "Unknown track"), artist, durationMs = item.optLong("duration") * 1000L,
-                artworkUrl = art, streamUrl = "${account.serverUrl}/tracks/$id/stream")
+                artworkUrl = art, streamUrl = "${account.serverUrl}/tracks/$id/stream", downloadAllowed = audiusDownloadAllowed(item))
         }
         return RemotePage(tracks, tracks.size == limit)
     }
@@ -226,9 +227,38 @@ class RemoteMusicRepository(context: Context) {
             val item = data?.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
             val stream = item.optString("audio").ifBlank { item.optString("audiodownload") }.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            RemoteTrack(id, account.id, item.optString("name", "Unknown track"), item.optString("artist_name", "Unknown artist"), item.optString("album_name"), item.optLong("duration") * 1000L, item.optString("album_image").takeIf(String::isNotBlank), stream)
+            RemoteTrack(id, account.id, item.optString("name", "Unknown track"), item.optString("artist_name", "Unknown artist"), item.optString("album_name"), item.optLong("duration") * 1000L, item.optString("album_image").takeIf(String::isNotBlank), stream, jamendoDownloadAllowed(item))
         }
         return RemotePage(tracks, tracks.size == limit)
+    }
+
+    /** Refresh creator permissions at download time, never use a streaming URL as a file. */
+    suspend fun authorizedDownload(accountId: String, id: String): AuthorizedRemoteDownload = withContext(Dispatchers.IO) {
+        val account = accounts.firstOrNull { it.id == accountId } ?: if (accountId == "audius") RemoteAccount("audius", RemoteService.AUDIUS, "Audius", "https://api.audius.co/v1") else error("Source is not connected")
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,80}"))) { "Invalid track ID" }
+        when (account.service) {
+            RemoteService.AUDIUS -> {
+                val base = "https://api.audius.co/v1/tracks/" + id
+                val item = requestJson(Request.Builder().url(base).apply {
+                    if (account.secret.isNotBlank()) header("x-api-key", account.secret)
+                }.build()).optJSONObject("data") ?: error("Track is no longer available")
+                require(audiusDownloadAllowed(item)) { "Artist has not enabled public downloads" }
+                // API key is only used for metadata. The public download endpoint handles redirects.
+                AuthorizedRemoteDownload(base, base + "/download", item.optString("title"), item.optJSONObject("user")?.optString("name").orEmpty(), item.optJSONObject("artwork")?.optString("480x480"))
+            }
+            RemoteService.JAMENDO -> {
+                val url = "https://api.jamendo.com/v3.0/tracks/".toHttpUrlOrNull()!!.newBuilder()
+                    .addQueryParameter("client_id", account.secret).addQueryParameter("id", id)
+                    .addQueryParameter("format", "json").addQueryParameter("audiodlformat", "mp32").build()
+                val item = requestJson(Request.Builder().url(url).build()).optJSONArray("results")?.optJSONObject(0)
+                    ?: error("Track is no longer available")
+                require(jamendoDownloadAllowed(item)) { "Artist has not enabled public downloads" }
+                val download = item.optString("audiodownload").toHttpUrlOrNull() ?: error("No authorized download available")
+                require(download.isHttps && (download.host == "jamendo.com" || download.host.endsWith(".jamendo.com")))
+                AuthorizedRemoteDownload("https://www.jamendo.com/track/" + id, download.toString(), item.optString("name"), item.optString("artist_name"), item.optString("album_image"))
+            }
+            else -> error("This source does not offer verified public downloads")
+        }
     }
 
     private fun plexTracks(account: RemoteAccount, query: String, offset: Int, limit: Int): RemotePage {
@@ -376,3 +406,14 @@ class RemoteMusicRepository(context: Context) {
         prefs.edit().putString("device_id", it).apply()
     }
 }
+
+internal fun audiusDownloadAllowed(item: JSONObject): Boolean =
+    item.optBoolean("is_downloadable", false) && item.has("is_download_gated") &&
+        !item.optBoolean("is_download_gated", true) &&
+        item.optJSONObject("access")?.optBoolean("download", false) == true &&
+        item.isNull("download_conditions")
+
+internal fun jamendoDownloadAllowed(item: JSONObject): Boolean =
+    item.optBoolean("audiodownload_allowed", false) && item.optString("audiodownload").isNotBlank()
+
+data class AuthorizedRemoteDownload(val sourceUrl: String, val downloadUrl: String, val title: String, val artist: String, val artworkUrl: String? = null)

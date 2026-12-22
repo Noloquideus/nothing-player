@@ -47,6 +47,7 @@ class AppContainer(context: Context, runtime: PlaybackRuntime) {
     val radioFavorites by lazy { RadioFavoritesRepository(appContext) }
     val remoteMusic by lazy { RemoteMusicRepository(appContext) }
     val importedLibrary by lazy { dev.noloquideus.nothingplayer.remote.ImportedLibraryStore(appContext) }
+    val importedAssets by lazy { dev.noloquideus.nothingplayer.remote.ImportedAssetStore(appContext, trackRepositoryDependencies, trackRepository) }
     val libraryImportClient by lazy { dev.noloquideus.nothingplayer.remote.LibraryImportClient() }
     val recognitionRepository by lazy { RecognitionRepository(appContext) }
     val progressBarSettings by lazy { ProgressBarSettingsRepository(appContext) }

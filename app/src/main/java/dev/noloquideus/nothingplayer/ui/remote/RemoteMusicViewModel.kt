@@ -1,6 +1,9 @@
 package dev.noloquideus.nothingplayer.ui.remote
 
 import android.net.Uri
+import dev.noloquideus.nothingplayer.remote.ImportedAssetStore
+import dev.noloquideus.nothingplayer.remote.ImportedTrackContent
+import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.remote.ImportProvider
 import dev.noloquideus.nothingplayer.remote.ImportedLibraryStore
@@ -75,6 +78,8 @@ class RemoteMusicViewModel(
     private val importClient: LibraryImportClient,
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
+    private val assets: ImportedAssetStore,
+    private val downloads: DownloadCoordinator,
 ) {
     private val _state = MutableStateFlow(RemoteMusicState(accounts = repository.accounts))
     val state: StateFlow<RemoteMusicState> = _state.asStateFlow()
@@ -309,15 +314,23 @@ class RemoteMusicViewModel(
     }
 
     fun dismissPreview() { if (!_library.value.busy) _library.update { it.copy(preview = emptyList(), status = null) } }
-    fun saveImport() = runLibraryWork {
+    fun saveImport(autoEnrich: Boolean = true) = runLibraryWork {
         val preview = _library.value.preview
         if (preview.isEmpty()) return@runLibraryWork
         val saved = importedLibrary.add(preview)
         _library.update { old -> old.copy(playlists = saved, preview = emptyList(), selectedId = preview.first().id, status = "Library imported.") }
+        if (autoEnrich) {
+            var remaining = 25
+            for (item in preview) {
+                if (remaining <= 0) break
+                remaining -= enrich(item.id, remaining)
+            }
+        }
     }
     fun selectPlaylist(id: String?) { _library.update { it.copy(selectedId = id, matchResult = null, error = null, status = null) } }
     fun deletePlaylist(id: String) = runLibraryWork {
         val saved = importedLibrary.remove(id)
+        assets.remove(id)
         attemptedMatches.keys.removeAll { it.first == id }
         _library.update { it.copy(playlists = saved, selectedId = if (it.selectedId == id) null else it.selectedId) }
     }
@@ -348,6 +361,78 @@ class RemoteMusicViewModel(
     fun clearMatch(playlistId: String, index: Int) = runLibraryWork {
         val saved = importedLibrary.setMatch(playlistId, index, null)
         _library.update { it.copy(playlists = saved) }
+    }
+
+    fun enrichNext(playlistId: String) = runLibraryWork { enrich(playlistId, 25) }
+    internal suspend fun readContent(playlistId: String, index: Int): ImportedTrackContent? = assets.read(playlistId, index)
+
+    private suspend fun enrich(playlistId: String, limit: Int): Int {
+        val playlist = _library.value.playlists.firstOrNull { it.id == playlistId } ?: return 0
+        val pending = playlist.songs.withIndex().filter { it.value.assets == null && it.value.title.isNotBlank() && it.value.artist.isNotBlank() }.take(limit)
+        if (pending.isEmpty()) {
+            _library.update { it.copy(status = "All identifiable tracks have been checked. Use manual matching for the rest.") }
+            return 0
+        }
+        // Selected source first; other enabled providers are fallbacks. Downloads have independent eligibility.
+        val accountIds = (listOf(_state.value.selectedAccount, "audius") + repository.accounts.map { it.id }).distinct()
+        val failedAccounts = mutableSetOf<String>()
+        val completed = mutableMapOf<Int, dev.noloquideus.nothingplayer.remote.ImportedSong>()
+        var checked = 0
+        try {
+            for ((progress, entry) in pending.withIndex()) {
+                coroutineContext.ensureActive()
+                _library.update { it.copy(batchProgress = progress to pending.size) }
+                val original = entry.value
+                val local = assets.findLocal(original)
+                var match = original.match
+                var downloadable = original.downloadMatch
+                var publicArtworkUrl: String? = null
+                for (account in accountIds) {
+                    if (account in failedAccounts || (match != null && (downloadable != null || local != null))) continue
+                    // Only sources with an official public download endpoint need a secondary search.
+                    if (match != null && account != "audius" && repository.accounts.firstOrNull { it.id == account }?.service !in
+                        listOf(dev.noloquideus.nothingplayer.remote.RemoteService.AUDIUS, dev.noloquideus.nothingplayer.remote.RemoteService.JAMENDO)) continue
+                    val candidates = try { repository.tracks(account, original.searchQuery, 0, 25).tracks }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failedAccounts += account; continue }
+                    val exact = exactMatch(original, candidates)
+                    if (match == null && exact != null) match = exact.toMatch()
+                    if (publicArtworkUrl == null && (account == "audius" || repository.accounts.firstOrNull { it.id == account }?.service in
+                        listOf(dev.noloquideus.nothingplayer.remote.RemoteService.AUDIUS, dev.noloquideus.nothingplayer.remote.RemoteService.JAMENDO))) publicArtworkUrl = exact?.artworkUrl
+                    if (downloadable == null && exact?.downloadAllowed == true) downloadable = exact.toMatch()
+                    delay(150)
+                }
+                val content = assets.enrich(playlistId, entry.index, original, local, publicArtworkUrl)
+                completed[entry.index] = original.copy(match = match, downloadMatch = downloadable, assets = content)
+                checked++
+                // Checkpoint small batches so cancelling retains already completed songs.
+                if (completed.size >= 5) {
+                    val saved = importedLibrary.setEnriched(playlistId, completed)
+                    _library.update { it.copy(playlists = saved) }
+                    completed.clear()
+                }
+            }
+        } finally {
+            if (completed.isNotEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                val saved = importedLibrary.setEnriched(playlistId, completed)
+                _library.update { it.copy(playlists = saved) }
+            }
+        }
+        _library.update { it.copy(status = "Track audio, covers and lyrics checked: " + checked + "/" + pending.size,
+            error = if (failedAccounts.isNotEmpty()) "Some sources did not respond. Manual matching remains available." else null) }
+        return checked
+    }
+
+    fun saveOffline(playlistId: String, index: Int) = runLibraryWork {
+        val song = _library.value.playlists.firstOrNull { it.id == playlistId }?.songs?.getOrNull(index) ?: return@runLibraryWork
+        if (assets.findLocal(song) != null) {
+            _library.update { it.copy(status = "Audio is already in your library.") }
+            return@runLibraryWork
+        }
+        val match = song.downloadMatch ?: error("No authorized downloadable version was found.")
+        val track = resolve(match)?.takeIf { it.downloadAllowed } ?: error("The artist has not enabled public downloads.")
+        downloads.enqueueAuthorizedRemote(track)
+        _library.update { it.copy(status = "Download queued. See Downloads for progress.") }
     }
 
     /** Explicit bounded batch; never substitutes a similarly named song by a different artist. */
@@ -392,8 +477,17 @@ class RemoteMusicViewModel(
     fun playImported(playlistId: String, index: Int) {
         val item = _library.value.playlists.firstOrNull { it.id == playlistId }?.songs?.getOrNull(index) ?: return
         val match = item.match
-        if (match == null) { openMatch(playlistId, index); return }
+        if (match == null && item.assets?.localUri == null) { openMatch(playlistId, index); return }
         runLibraryWork {
+            val local = assets.findLocal(item)
+            if (local != null) {
+                playback.playTrack(local, listOf(local))
+                return@runLibraryWork
+            }
+            if (match == null) {
+                _library.update { it.copy(error = "The local file is no longer available. Search for another source.") }
+                return@runLibraryWork
+            }
             val track = resolve(match)
             if (track != null) playQueue(track, listOf(track))
             else _library.update { it.copy(error = "The saved online match is no longer available. Search for another source.") }

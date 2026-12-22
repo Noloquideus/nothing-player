@@ -34,6 +34,8 @@ class DownloadTrackWorker(
     private var lastProgress = -2
 
     override suspend fun doWork(): Result {
+        val remote = inputData.getString(KEY_REMOTE_ACCOUNT)
+        if (!remote.isNullOrBlank()) return authorizedRemoteWork(remote, inputData.getString(KEY_REMOTE_TRACK).orEmpty())
         val rawUrl = inputData.getString(KEY_URL).orEmpty()
         val parsedVideoId = YoutubeUrl.parse(rawUrl).getOrNull()
         if (parsedVideoId == null) {
@@ -82,6 +84,39 @@ class DownloadTrackWorker(
             return failure(DownloadFailure.Runtime(error.message ?: "Unexpected downloader error"), title, normalizedUrl)
         } finally {
             EmbeddedYtDlp.cancel(id.toString())
+            workingDir.deleteRecursively()
+        }
+    }
+
+    private suspend fun authorizedRemoteWork(account: String, trackId: String): Result {
+        val workingDir = File(applicationContext.cacheDir, "download-staging/$id")
+        var title = ""
+        var source = ""
+        try {
+            publish(DownloadStage.PREPARING)
+            val allowed = dev.noloquideus.nothingplayer.remote.RemoteMusicRepository(applicationContext).authorizedDownload(account, trackId)
+            title = allowed.title
+            source = allowed.sourceUrl
+            repository.findBySourceUrl(source)?.let {
+                if (repository.isTrackAudioAvailable(it)) return success(it.title, source, "Already in your library")
+            }
+            workingDir.deleteRecursively()
+            check(workingDir.mkdirs())
+            publish(DownloadStage.DOWNLOADING, 0, title, source)
+            val staged = AuthorizedAudioDownloader().download(allowed.downloadUrl, workingDir) {
+                reportProgress(DownloadStage.DOWNLOADING, it, title, source)
+            }
+            validateAudio(staged)
+            publish(DownloadStage.IMPORTING, title = title, normalizedUrl = source)
+            val artwork = repository.normalizeArtwork(AuthorizedAudioDownloader().artwork(allowed.artworkUrl))
+            importAtomically(staged, source, title, allowed.artist, artwork, shouldDownloadLyrics())
+            return success(title, source, "Saved to your library")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A signed content-node URL or API key must never be shown in diagnostics.
+            return failure(DownloadFailure.Runtime("Authorized download unavailable or invalid audio"), title, source)
+        } finally {
             workingDir.deleteRecursively()
         }
     }
@@ -267,6 +302,8 @@ class DownloadTrackWorker(
     )
 
     companion object {
+        const val KEY_REMOTE_ACCOUNT = "remote_account"
+        const val KEY_REMOTE_TRACK = "remote_track"
         const val KEY_URL = "url"
         const val KEY_SOURCE = "source"
         const val KEY_DIRECT_AUDIO = "direct_audio"

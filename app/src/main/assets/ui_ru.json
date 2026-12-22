@@ -1481,5 +1481,20 @@
   "Continue in your browser and approve read-only library access.": "Продолжите в браузере и разрешите чтение библиотеки.",
   "Some video titles could not be fetched; the original IDs are preserved.": "Не удалось получить некоторые названия видео; исходные ID сохранены.",
   "Cancelled": "Отменено",
-  "Online player & imported library": "Онлайн-плеер и импорт библиотеки"
+  "Online player & imported library": "Онлайн-плеер и импорт библиотеки",
+  "Find audio & metadata": "Найти аудио и метаданные",
+  "checked": "проверено",
+  "downloadable": "доступно для скачивания",
+  "Local audio": "Локальный файл",
+  "Download available": "Можно скачать",
+  "Track details": "Информация о треке",
+  "Creator-enabled download": "Автор разрешил скачивание",
+  "No authorized download found": "Разрешённая версия для скачивания не найдена",
+  "Save offline": "Сохранить офлайн",
+  "Find audio, covers and lyrics automatically": "Автоматически искать аудио, обложки и тексты",
+  "Searches the first 25 songs by title and artist across connected services and metadata providers. No audio is downloaded without your action.": "Ищет первые 25 песен по названию и исполнителю в подключённых сервисах и источниках метаданных. Аудио не скачивается без вашего действия.",
+  "All identifiable tracks have been checked. Use manual matching for the rest.": "Все треки с названием и исполнителем проверены. Остальные можно сопоставить вручную.",
+  "Audio is already in your library.": "Аудио уже есть в вашей библиотеке.",
+  "Download queued. See Downloads for progress.": "Загрузка в очереди. Следите за прогрессом в Downloads.",
+  "Some sources did not respond. Manual matching remains available.": "Некоторые источники не ответили. Ручной поиск доступен."
 }

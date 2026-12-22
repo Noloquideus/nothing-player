@@ -39,6 +39,8 @@ data class ImportedSong(
     val durationMs: Long = 0,
     val externalId: String? = null,
     val match: ImportedMatch? = null,
+    val assets: ImportedAssets? = null,
+    val downloadMatch: ImportedMatch? = null,
 ) {
     val searchQuery: String get() = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
     fun originalUrl(provider: ImportProvider): String? = when (provider) {
@@ -47,6 +49,9 @@ data class ImportedSong(
         else -> null
     }
 }
+
+@Serializable
+data class ImportedAssets(val localUri: String? = null, val hasCover: Boolean = false, val hasLyrics: Boolean = false)
 
 @Serializable
 data class ImportedPlaylist(val id: String, val name: String, val provider: ImportProvider, val songs: List<ImportedSong>)
@@ -329,6 +334,13 @@ class ImportedLibraryStore(context: Context) {
         current.map { playlist ->
             if (playlist.id != playlistId) playlist else playlist.copy(songs = playlist.songs.mapIndexed { index, song ->
                 matches[index]?.let { song.copy(match = it) } ?: song
+            })
+        }
+    }
+    suspend fun setEnriched(playlistId: String, updates: Map<Int, ImportedSong>): List<ImportedPlaylist> = mutate { current ->
+        current.map { playlist ->
+            if (playlist.id != playlistId) playlist else playlist.copy(songs = playlist.songs.mapIndexed { index, song ->
+                updates[index] ?: song
             })
         }
     }

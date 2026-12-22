@@ -39,3 +39,22 @@ Original Spotify and YouTube links remain available.
 Metadata accounts do not create streaming entitlements. Playback uses Audius or
 another connected supported source (OpenSubsonic, Jellyfin, Plex, Jamendo,
 WebDAV, Internet Archive, SoundCloud). Availability varies per catalog.
+
+## Automatic enrichment and offline audio
+
+Enable automatic lookup in the import preview. The first 25 identifiable tracks
+are checked immediately; **Find audio & metadata** checks the next 25. Each
+completed group is saved, and cancellation retains completed results. The
+selected source is preferred, followed by Audius and connected providers.
+Local audio is checked by title, artist and duration; remote matching is
+conservative. Playback and public-download matches are tracked separately.
+Cover thumbnails and plain/LRC lyrics are stored locally per imported track
+and displayed in the track-details dialog. Missing results are left blank.
+
+**Save offline** is offered only for Audius and Jamendo items with explicit
+public download permission. The worker checks permissions again at download
+time, uses the official download endpoint (not the stream URL), validates
+the media, preserves the actual audio format and imports via the existing
+library pipeline with artwork and lyrics. No account password, DRM bypass,
+signed content URL, or third-party module is stored in the playlist.
+The original playlist can still be searched manually.

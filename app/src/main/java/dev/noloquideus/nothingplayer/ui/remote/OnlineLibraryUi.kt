@@ -46,6 +46,7 @@ internal fun OnlineImportedLibrary(
     val context = LocalContext.current
     var delete by remember { mutableStateOf<ImportedPlaylist?>(null) }
     var query by remember(playlist?.id) { mutableStateOf("") }
+    var details by remember { mutableStateOf<Int?>(null) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.busy || state.spotifyPending) {
@@ -93,10 +94,13 @@ internal fun OnlineImportedLibrary(
                 IconButton({ delete = playlist }, enabled = !state.busy) { Icon(Icons.Default.Delete, tr("Remove playlist")) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ vm.matchNext(playlist.id) }, Modifier.weight(1f), enabled = !state.busy) { Text(tr("Match next 25"), style = MaterialTheme.typography.labelMedium) }
+                OutlinedButton({ vm.enrichNext(playlist.id) }, Modifier.weight(1f), enabled = !state.busy) { Text(tr("Find audio & metadata"), style = MaterialTheme.typography.labelMedium) }
                 Button({ vm.playMatchedPlaylist(playlist.id) }, Modifier.weight(1f), enabled = !state.busy && playlist.songs.any { it.match != null }) { Text(tr("Play matched"), style = MaterialTheme.typography.labelMedium) }
             }
+            TextButton({ vm.matchNext(playlist.id) }, enabled = !state.busy) { Text(tr("Match next 25")) }
             Text("$source · ${tr("Exact matches only in batches")}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Text(playlist.songs.count { it.assets != null }.toString() + "/" + playlist.songs.size + " " + tr("checked") + " • " + playlist.songs.count { it.downloadMatch != null } + " " + tr("downloadable"),
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("Filter playlist")) }, leadingIcon = { Icon(Icons.Default.Search, null) })
             val filtered = remember(playlist, query) { playlist.songs.withIndex().filter { query.isBlank() || "${it.value.title} ${it.value.artist}".contains(query, ignoreCase = true) } }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -106,18 +110,55 @@ internal fun OnlineImportedLibrary(
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).clickable(enabled = !state.busy) {
                         vm.playImported(playlist.id, item.index)
                     }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (song.match != null) Icons.Default.PlayArrow else Icons.Default.Search, null, tint = colors.primary, modifier = Modifier.size(28.dp))
+                        val content by produceState<dev.noloquideus.nothingplayer.remote.ImportedTrackContent?>(null, playlist.id, item.index, song.assets) {
+                            value = if (song.assets?.hasCover == true) vm.readContent(playlist.id, item.index) else null
+                        }
+                        val cover = remember(content) { content?.artwork() }
+                        if (cover != null) dev.noloquideus.nothingplayer.ui.components.ArtworkImage(cover, null, size = 42.dp)
+                        else Icon(if (song.match != null || song.assets?.localUri != null) Icons.Default.PlayArrow else Icons.Default.Search, null, tint = colors.primary, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(song.title.ifBlank { song.externalId ?: tr("Unknown track") }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(song.match?.let { "${tr("Matched")}: ${it.artist}" } ?: song.artist.ifBlank { tr("Not matched") }, color = if (song.match != null) colors.primary else colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (song.assets != null) {
+                                val labels = listOfNotNull(
+                                    if (song.assets.localUri != null) tr("Local audio") else null,
+                                    if (song.downloadMatch != null) tr("Download available") else null,
+                                    if (song.assets.hasCover) tr("Cover") else null,
+                                    if (song.assets.hasLyrics) tr("Lyrics") else null,
+                                )
+                                if (labels.isNotEmpty()) Text(labels.joinToString(" • "), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                            }
                         }
+                        if (song.assets != null) IconButton({ details = item.index }) { Icon(Icons.Default.Info, tr("Track details")) }
                         if (link != null) IconButton({ openBrowser(context, link) }) { Icon(Icons.Default.OpenInNew, tr("Open original")) }
                         if (song.match != null) IconButton({ vm.openMatch(playlist.id, item.index) }, enabled = !state.busy) { Icon(Icons.Default.MoreVert, tr("Change match")) }
                     }
                 }
             }
+        }
+    }
+    details?.let { index ->
+        val song = playlist?.songs?.getOrNull(index)
+        if (song != null && playlist != null) {
+            val content by produceState<dev.noloquideus.nothingplayer.remote.ImportedTrackContent?>(null, playlist.id, index) {
+                value = vm.readContent(playlist.id, index)
+            }
+            val cover = remember(content) { content?.artwork() }
+            AlertDialog(onDismissRequest = { details = null }, title = { Text(song.title) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (cover != null) dev.noloquideus.nothingplayer.ui.components.ArtworkImage(cover, null, size = 120.dp)
+                        Text(song.artist, fontWeight = FontWeight.Bold)
+                        if (song.assets?.localUri != null) Text(tr("Local audio"))
+                        Text(if (song.downloadMatch != null) tr("Creator-enabled download") else tr("No authorized download found"))
+                        val lyrics = content?.plain.orEmpty().ifBlank { content?.lrc.orEmpty() }
+                        Text(lyrics.ifBlank { tr("No lyrics found") }, style = MaterialTheme.typography.bodyMedium)
+                        if (song.downloadMatch != null && song.assets?.localUri == null) Button({ vm.saveOffline(playlist.id, index); details = null }, enabled = !state.busy) { Text(tr("Save offline")) }
+                        OutlinedButton({ details = null; vm.openMatch(playlist.id, index) }, enabled = !state.busy) { Text(tr("Change match")) }
+                    }
+                }, confirmButton = { TextButton({ details = null }) { Text(tr("CLOSE")) } })
         }
     }
     if (importOpen) ImportSourceDialog(vm, onClose = { importOpen = false })
@@ -243,13 +284,18 @@ internal fun OnlineLibraryDialogs(state: OnlineLibraryState, sourceName: String,
 
 @Composable
 private fun ImportPreviewDialog(state: OnlineLibraryState, vm: RemoteMusicViewModel) {
+    var autoEnrich by rememberSaveable { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = { if (!state.busy) vm.dismissPreview() },
         title = { Text(tr("Review library import")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${state.preview.size} ${tr("playlists")} · ${state.preview.sumOf { it.songs.size }} ${tr("tracks")}", fontWeight = FontWeight.Bold)
-                Text(tr("Only metadata is saved locally. Match songs against available online sources after importing."), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(autoEnrich, { autoEnrich = it })
+                    Text(tr("Find audio, covers and lyrics automatically"), fontWeight = FontWeight.Bold)
+                }
+                Text(tr("Searches the first 25 songs by title and artist across connected services and metadata providers. No audio is downloaded without your action."), style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.heightIn(max = 200.dp)) {
                     items(state.preview, key = { it.id }) { item ->
                         Text("${item.name} · ${item.songs.size}", modifier = Modifier.padding(vertical = 5.dp))
@@ -259,7 +305,7 @@ private fun ImportPreviewDialog(state: OnlineLibraryState, vm: RemoteMusicViewMo
                 state.error?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { Button(vm::saveImport, enabled = !state.busy) { Text(tr("IMPORT")) } },
+        confirmButton = { Button({ vm.saveImport(autoEnrich) }, enabled = !state.busy) { Text(tr("IMPORT")) } },
         dismissButton = { TextButton(vm::dismissPreview, enabled = !state.busy) { Text(tr("CANCEL")) } },
     )
 }

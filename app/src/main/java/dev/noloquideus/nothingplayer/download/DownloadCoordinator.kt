@@ -80,6 +80,15 @@ class DownloadCoordinator(context: Context) {
         ))
     }
 
+    fun enqueueAuthorizedRemote(track: dev.noloquideus.nothingplayer.remote.RemoteTrack): UUID {
+        require(track.downloadAllowed) { "No public download permission" }
+        return enqueueWork(workDataOf(
+            DownloadTrackWorker.KEY_REMOTE_ACCOUNT to track.accountId,
+            DownloadTrackWorker.KEY_REMOTE_TRACK to track.id,
+            DownloadTrackWorker.KEY_DOWNLOAD_LYRICS to lyricsDownloadEnabled(),
+        ))
+    }
+
     private fun enqueueWork(data: androidx.work.Data): UUID {
         val request = OneTimeWorkRequestBuilder<DownloadTrackWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
