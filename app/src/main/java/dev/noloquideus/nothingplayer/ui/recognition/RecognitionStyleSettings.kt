@@ -72,7 +72,7 @@ internal fun RecognitionStyleSettings() {
                         Text(tr(option.title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                         if (selected) Icon(Icons.Default.Check, null, tint = palette.primary, modifier = Modifier.size(18.dp))
                     }
-                    RecognitionButton(option, if (selected) stage else RecognitionStage.LISTENING, Modifier.size(108.dp), demo = true, animate = selected, showLabels = false)
+                    RecognitionButton(option, if (selected) stage else RecognitionStage.LISTENING, Modifier.size(108.dp), demo = true, animate = selected)
                     Text(tr(option.description), style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant, minLines = 2)
                 }
             }
@@ -90,7 +90,7 @@ internal fun RecognitionStyleLink(onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Surface(onClick = onClick, color = palette.surface, shape = shape, border = androidx.compose.foundation.BorderStroke(1.dp, palette.outline), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RecognitionButton(style, RecognitionStage.LISTENING, Modifier.size(82.dp), demo = true, animate = false, showLabels = false)
+            RecognitionButton(style, RecognitionStage.LISTENING, Modifier.size(82.dp), demo = true, animate = false)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(tr("Recognition button"), style = MaterialTheme.typography.titleMedium)
                 Text(tr(style.title), color = palette.primary, style = MaterialTheme.typography.bodySmall)

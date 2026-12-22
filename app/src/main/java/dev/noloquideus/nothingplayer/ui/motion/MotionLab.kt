@@ -270,7 +270,7 @@ private fun MotionPreview(effect: MotionEffect, progress: () -> Float) {
         Box(Modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(12.dp)).background(NothingSurface), contentAlignment = Alignment.Center) {
             RecognitionButton(style, RecognitionStage.LISTENING, Modifier.size(130.dp).graphicsLayer {
                 if (effect == MotionEffect.RECOGNITION_BUTTON) { val value = .92f + .12f * progress(); scaleX = value; scaleY = value }
-            }, demo = true, animate = false, showLabels = false, previewPhase = { if (effect == MotionEffect.RECOGNITION_BUTTON) 1.4f else progress() * 2f * PI.toFloat() })
+            }, demo = true, animate = false, previewPhase = { if (effect == MotionEffect.RECOGNITION_BUTTON) 1.4f else progress() * 2f * PI.toFloat() })
         }
         return
     }
