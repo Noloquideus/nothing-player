@@ -32,6 +32,16 @@ class StorageLocations(private val context: Context) {
     fun backupLabel(): String = folderName(backupTree()) ?: "Not selected"
 
 
+    fun libraryPath(): String = treePath(libraryTree()) ?: privateLibrary().absolutePath
+
+
+    fun downloadsPath(): String = treePath(downloadsTree())
+        ?: File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nothing Player").absolutePath
+
+
+    fun backupPath(): String = treePath(backupTree()) ?: "Not selected"
+
+
     fun privateLibrary(): File = File(context.filesDir, "music").apply { mkdirs() }
 
 
@@ -94,6 +104,16 @@ class StorageLocations(private val context: Context) {
 
 
     private fun folderName(uri: Uri?): String? = uri?.let { DocumentFile.fromTreeUri(context, it)?.name?.takeIf(String::isNotBlank) }
+
+
+    private fun treePath(uri: Uri?): String? {
+        if (uri == null) return null
+        val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return folderName(uri)
+        val split = id.split(':', limit = 2)
+        if (split.size != 2) return folderName(uri) ?: uri.toString()
+        val root = if (split[0].equals("primary", true)) Environment.getExternalStorageDirectory() else File("/storage/${split[0]}")
+        return if (split[1].isBlank()) root.absolutePath else File(root, split[1]).absolutePath
+    }
 
 
     companion object {

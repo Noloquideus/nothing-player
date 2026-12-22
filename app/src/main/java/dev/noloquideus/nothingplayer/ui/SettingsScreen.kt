@@ -790,9 +790,9 @@ private fun StoragePage(
     val message by libraryViewModel.message.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     SettingsNote("${tr("Used on this device")}: $storageUsed")
-    SettingsAction(tr("Library folder"), tr(locations.libraryLabel()), enabled = !busy, onClick = onLibraryFolder)
-    SettingsAction(tr("Saved files"), tr(locations.downloadsLabel()), enabled = !busy, onClick = onSavedFiles)
-    SettingsAction(tr("Backup folder"), tr(locations.backupLabel()), enabled = !busy, onClick = onBackupFolder)
+    StoragePath(tr("Library folder"), locations.libraryPath(), enabled = !busy, onClick = onLibraryFolder)
+    StoragePath(tr("Saved files"), locations.downloadsPath(), enabled = !busy, onClick = onSavedFiles)
+    StoragePath(tr("Backup folder"), locations.backupPath(), enabled = !busy, onClick = onBackupFolder)
     SettingsNote(tr("Changing a folder moves the files that already belong to it."))
     if (!message.isNullOrBlank()) SettingsNote(message.orEmpty())
     SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
@@ -806,6 +806,18 @@ private fun StoragePage(
             tr("Automatic library scan"),
         ),
     )
+    }
+}
+
+
+@Composable
+private fun StoragePath(title: String, path: String, enabled: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, color = if (enabled) NothingWhite else NothingGray, fontWeight = FontWeight.Bold)
+        Text(if (path == "Not selected") tr(path) else path, color = NothingGray, style = MaterialTheme.typography.bodySmall)
     }
 }
 

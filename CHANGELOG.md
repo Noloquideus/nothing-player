@@ -24,6 +24,7 @@ All notable changes to Nothing Player are documented here.
 - Switch the whole interface between English and Russian from Language.
 - Add a fully customizable interface to the roadmap.
 - Let Storage choose the library, saved-files and backup folders, and move the existing files when a folder changes.
+- Show the library, saved-files and backup paths on Storage.
 
 ## [0.10.40] - 2026-12-21
 
