@@ -29,6 +29,7 @@ data class AudioAnalysisFrame(
     val beatPhase: Float? = null,
     val positionMs: Long = 0L,
     val timestampNs: Long = 0L,
+    val coverBands: LiveCoverBands = LiveCoverBands(),
 )
 
 class AudioReactiveEngine : AutoCloseable {
@@ -50,6 +51,7 @@ class AudioReactiveEngine : AutoCloseable {
     @Volatile private var generation = 0
     private var rawWaveform: ByteArray? = null
     private var fft: ByteArray? = null
+    private var coverBands = LiveCoverBands()
     private var smoothedFrame: GlyphFrame? = null
     private var lastEmittedFrame: GlyphFrame? = null
     @Volatile private var frameIntervalMs = FRAME_INTERVAL_MS
@@ -73,6 +75,7 @@ class AudioReactiveEngine : AutoCloseable {
         releaseVisualizer()
         rawWaveform = null
         fft = null
+        coverBands = LiveCoverBands()
         lastFrameAtMs = 0L
         lastBeatAtMs = 0L
         previousBass = 0f
@@ -94,7 +97,7 @@ class AudioReactiveEngine : AutoCloseable {
 
                     override fun onFftDataCapture(v: Visualizer?, data: ByteArray?, samplingRate: Int) {
                         if (callbackGeneration != generation) return
-                        captureFft(callbackGeneration, data)
+                        captureFft(callbackGeneration, data, samplingRate)
                     }
                 },
                 Visualizer.getMaxCaptureRate() / 2,
@@ -130,6 +133,7 @@ class AudioReactiveEngine : AutoCloseable {
         releaseVisualizer()
         rawWaveform = null
         fft = null
+        coverBands = LiveCoverBands()
         smoothedFrame = null
         lastEmittedFrame = null
         lastFrameAtMs = 0L
@@ -150,9 +154,10 @@ class AudioReactiveEngine : AutoCloseable {
     }
 
     @Synchronized
-    private fun captureFft(callbackGeneration: Int, data: ByteArray?) {
+    private fun captureFft(callbackGeneration: Int, data: ByteArray?, samplingRate: Int) {
         if (callbackGeneration != generation) return
         fft = copyInto(fft, data)
+        coverBands = LiveCoverSignal.fromFft(data, samplingRate, coverBands)
         _spectrum.value = spectrumFrom(data)
         publishAnalysis()
         emitFrame()
@@ -199,6 +204,7 @@ class AudioReactiveEngine : AutoCloseable {
             bpm = bpm,
             beatPhase = phase,
             timestampNs = System.nanoTime(),
+            coverBands = coverBands,
         )
     }
 
@@ -274,6 +280,7 @@ class AudioReactiveEngine : AutoCloseable {
         activeSessionId = 0
         rawWaveform = null
         fft = null
+        coverBands = LiveCoverBands()
         lastFrameAtMs = 0L
         smoothedFrame = null
         lastEmittedFrame = null

@@ -175,7 +175,7 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, RECOGNITION_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, LIVE_COVER, RECOGNITION_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -235,7 +235,7 @@ fun SettingsScreen(
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
             page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PERFORMANCE)
             page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
-            page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE -> openPage(SettingsPage.APPEARANCE)
+            page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE || page == SettingsPage.LIVE_COVER -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.HUB -> onBack()
             else -> {
@@ -256,6 +256,7 @@ fun SettingsScreen(
                     page == SettingsPage.LANGUAGE -> "LANGUAGE"
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
                     page == SettingsPage.PROGRESS_STYLE -> tr("PLAYER PROGRESS")
+                    page == SettingsPage.LIVE_COVER -> "LIVE COVER"
                     page == SettingsPage.RECOGNITION_STYLE -> tr("RECOGNITION BUTTON")
                     page == SettingsPage.THEME_STUDIO -> motionLabel("THEME STUDIO", "СТУДИЯ ТЕМ")
                     page == SettingsPage.MOTION_LAB -> motionLabel("MOTION LAB", "ЛАБОРАТОРИЯ АНИМАЦИЙ")
@@ -274,7 +275,7 @@ fun SettingsScreen(
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
                         page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PERFORMANCE)
                         page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
-                        page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE -> openPage(SettingsPage.APPEARANCE)
+                        page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE || page == SettingsPage.LIVE_COVER -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
@@ -307,11 +308,13 @@ fun SettingsScreen(
                                 SettingsPage.APPEARANCE -> AppearancePage(
                                     progress,
                                     onOpenProgress = { openPage(SettingsPage.PROGRESS_STYLE) },
+                                    onOpenLiveCover = { openPage(SettingsPage.LIVE_COVER) },
                                     onOpenRecognitionStyle = { openPage(SettingsPage.RECOGNITION_STYLE) },
                                     onOpenMotion = { openPage(SettingsPage.MOTION) },
                                     onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
                                 )
                                 SettingsPage.PROGRESS_STYLE -> ProgressStylePage(progressBarSettings, progress)
+                                SettingsPage.LIVE_COVER -> LiveCoverSettingsPage()
                                 SettingsPage.RECOGNITION_STYLE -> RecognitionStyleSettings()
                                 SettingsPage.MOTION -> MotionPage { openPage(SettingsPage.MOTION_LAB) }
                                 SettingsPage.MOTION_LAB -> MotionLabPage()
@@ -888,6 +891,7 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 private fun AppearancePage(
     progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings,
     onOpenProgress: () -> Unit,
+    onOpenLiveCover: () -> Unit,
     onOpenRecognitionStyle: () -> Unit,
     onOpenMotion: () -> Unit,
     onOpenThemeStudio: () -> Unit,
@@ -930,6 +934,7 @@ private fun AppearancePage(
         StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
             height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 44.dp, intensity = progress.intensity, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode, onSeekFinished = {})
     }
+    SettingsAction("Live Cover", tr("Music-reactive album artwork"), icon = Icons.Default.Palette, onClick = onOpenLiveCover)
     SettingsSectionLabel(tr("RECOGNIZE"))
     RecognitionStyleLink(onOpenRecognitionStyle)
 }

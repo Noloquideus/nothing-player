@@ -1511,5 +1511,20 @@
   "Choose a personal VK music export: JSON, CSV, TXT, M3U or a saved audio-list HTML file. The parser reads track metadata without signing in.": "Выберите личный список музыки VK: JSON, CSV, TXT, M3U или сохранённый HTML со списком аудио. Парсер читает метаданные без входа.",
   "Choose a personal Yandex Music playlist export (JSON, CSV, TXT or ZIP). You can request a data archive from Yandex ID; it may not contain complete playlists. Extract the music-list file if the archive is password-protected.": "Выберите личный экспорт плейлиста Яндекс Музыки (JSON, CSV, TXT или ZIP). Архив из Яндекс ID может не содержать все плейлисты. Если архив защищён паролем, извлеките музыкальный список.",
   "Choose a SoundCloud playlist or likes metadata export (JSON, CSV, TXT or ZIP). You can request your personal data from SoundCloud support; an export of all playlist songs is not guaranteed.": "Выберите выгрузку метаданных плейлиста или лайков SoundCloud (JSON, CSV, TXT или ZIP). Можно запросить личные данные в поддержке; наличие полного списка песен не гарантируется.",
-  "Bring playlists from supported services and match songs with an enabled streaming source.": "Переносите плейлисты из поддерживаемых сервисов и сопоставляйте треки с доступными онлайн-источниками."
+  "Bring playlists from supported services and match songs with an enabled streaming source.": "Переносите плейлисты из поддерживаемых сервисов и сопоставляйте треки с доступными онлайн-источниками.",
+  "Music-reactive album artwork": "Обложка реагирует на музыку",
+  "Bring album artwork to life with the same audio signal as Glyph.": "Оживите обложку альбома с помощью общего аудиосигнала Glyph.",
+  "Simulated beat for preview; real playback uses the audio session.": "Демо-ритм для превью. При воспроизведении используется реальный аудиосигнал.",
+  "Cover pulse": "Пульс",
+  "Cover halo": "Ореол",
+  "Cover matrix": "Матрица",
+  "Keep the original static artwork.": "Оставить исходную статичную обложку.",
+  "Bass zoom, vocal-range side lights, percussion flashes.": "Пульсация баса, боковая подсветка в диапазоне вокала и вспышки ударных.",
+  "A reactive ring and luminous radial strokes.": "Реактивное кольцо и светящиеся радиальные штрихи.",
+  "Glyph-inspired dots illuminate around the artwork.": "Светящиеся точки в стиле Glyph по периметру обложки.",
+  "Live Cover color": "Цвет Live Cover",
+  "Requires audio visualization permission. Glyph uses its own selected pattern; both react to the same playback. Vocal-range and percussion activity are frequency estimates, not isolated stems.": "Нужно разрешение визуализации аудио. Glyph сохраняет свой рисунок; обе визуализации реагируют на один сигнал. Вокальный диапазон и ударные оцениваются по частотам, а не выделяются из записи.",
+  "Live Cover is paused by your Motion settings.": "Live Cover отключён настройками анимаций.",
+  "Reset Live Cover": "Сбросить Live Cover",
+  "Restore the default style, sensitivity and color?": "Восстановить исходные стиль, чувствительность и цвет?"
 }

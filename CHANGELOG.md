@@ -6,6 +6,9 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Add Live Cover for local and online playback: Pulse, Halo and Matrix styles, shared Glyph audio analysis, frequency-based bass/presence/percussion reaction, adjustable sensitivity and RGB palette, simulated previews and reset in Appearance.
+- Remove the default Now Playing title to give the artwork a cleaner header; keep Back, Audio information and optional custom theme header titles.
+
 - Expand Online Listening into Browse, Library and Player tabs with playback controls and an online queue. Import Spotify JSON/ZIP, Apple Music XML/CSV, YouTube Music Takeout and VK CSV/M3U metadata; preview and save local playlists, match tracks against connected streaming sources, and play resolved matches. Add optional official Spotify PKCE read-only authorization and YouTube Data API public playlist import.
 
 - Automatically find exact local/online matches, artwork and lyrics at import; display track assets and queue creator-authorized Audius/Jamendo offline downloads through the local library pipeline.

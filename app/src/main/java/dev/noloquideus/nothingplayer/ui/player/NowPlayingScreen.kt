@@ -73,6 +73,9 @@ import dev.noloquideus.nothingplayer.playback.PlaybackState
 import dev.noloquideus.nothingplayer.playback.PlaybackFailure
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.LiveCover
+import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
+import kotlinx.coroutines.flow.StateFlow
 import dev.noloquideus.nothingplayer.ui.components.formatDuration
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingLabel
@@ -178,7 +181,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = if (panel == PlayerPanel.MAIN) 14.dp else 22.dp, vertical = if (panel == PlayerPanel.LYRICS) 8.dp else 18.dp)) {
             PlayerHeader(
-                if (panel == PlayerPanel.MAIN) LocalDesignState.current.active.headerTitle(DesignHeader.PLAYER, "NOW PLAYING") else panelTitle(panel),
+                if (panel == PlayerPanel.MAIN) LocalDesignState.current.active.headerTitle(DesignHeader.PLAYER, "") else panelTitle(panel),
                 { if (panel == PlayerPanel.MAIN || openAudioOnStart) onBack() else panel = PlayerPanel.MAIN },
                 showInfo = panel == PlayerPanel.MAIN,
                 onInfo = { showHiResInfo = true },
@@ -204,7 +207,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             }
             Spacer(Modifier.height(if (panel == PlayerPanel.LYRICS) 4.dp else 12.dp))
             when (panel) {
-                PlayerPanel.MAIN -> MainContent(track, globalProgress.barStyle == ProgressBarStyle.RADIAL || track?.progressBarStyle == ProgressBarStyle.RADIAL.name, Modifier.weight(1f).then(dragModifier), sharedArtworkModifier, sharedTitleModifier)
+                PlayerPanel.MAIN -> MainContent(track, globalProgress.barStyle == ProgressBarStyle.RADIAL || track?.progressBarStyle == ProgressBarStyle.RADIAL.name, Modifier.weight(1f).then(dragModifier), sharedArtworkModifier, sharedTitleModifier, analysis, playback.isPlaying)
                 PlayerPanel.LYRICS -> LyricsContent(
                     track = track,
                     positionMs = playback.positionMs,
@@ -306,7 +309,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         if (showInfo) IconButton(onClick = onInfo) { Icon(Icons.Default.Info, tr("Audio information")) }
-        Text(title, color = NothingWhite, style = MaterialTheme.typography.titleLarge)
+        if (title.isNotBlank()) Text(title, color = NothingWhite, style = MaterialTheme.typography.titleLarge)
     }
 }
 private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> trNow("LYRICS"); PlayerPanel.AUDIO -> trNow("SPEED / PITCH"); PlayerPanel.EQUALIZER -> trNow("EQUALIZER"); PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> trNow("NOW PLAYING") }
@@ -366,17 +369,19 @@ private fun MainContent(
     modifier: Modifier,
     sharedArtworkModifier: Modifier,
     sharedTitleModifier: Modifier,
+    analysis: StateFlow<AudioAnalysisFrame>,
+    playing: Boolean,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (radialProgress) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlayerCover(track, Modifier.weight(.62f).then(sharedArtworkModifier).aspectRatio(1f))
+                PlayerCover(track, Modifier.weight(.62f).then(sharedArtworkModifier).aspectRatio(1f), analysis, playing)
                 PlayerTrackMetadata(
                     track, Modifier.weight(1f).padding(start = 16.dp).then(sharedTitleModifier), compact = true,
                 )
             }
         } else {
-            PlayerCover(track, Modifier.fillMaxWidth().padding(horizontal = 10.dp).then(sharedArtworkModifier).aspectRatio(1f))
+            PlayerCover(track, Modifier.fillMaxWidth().padding(horizontal = 10.dp).then(sharedArtworkModifier).aspectRatio(1f), analysis, playing)
             PlayerTrackMetadata(track, Modifier.fillMaxWidth().then(sharedTitleModifier), compact = false)
         }
         Spacer(Modifier.weight(1f))
@@ -384,14 +389,11 @@ private fun MainContent(
 }
 
 @Composable
-private fun PlayerCover(track: Track?, modifier: Modifier) {
+private fun PlayerCover(track: Track?, modifier: Modifier, analysis: StateFlow<AudioAnalysisFrame>, playing: Boolean) {
     val motion = LocalMotionSettings.current
     val title = track?.title ?: tr("Artwork")
     val cover = track?.artwork
-    Box(
-        modifier.clip(RoundedCornerShape(18.dp)).background(NothingSurface),
-        contentAlignment = Alignment.Center,
-    ) {
+    LiveCover(analysis, playing && track != null, modifier.clip(RoundedCornerShape(18.dp)).background(NothingSurface)) {
         if (motion.enabled(MotionEffect.ARTWORK) && motion.animatedArtwork) {
             Crossfade(cover, modifier = Modifier.fillMaxSize(), animationSpec = motion.tween(MotionEffect.ARTWORK), label = "player artwork") {
                 ArtworkImage(it, title, Modifier.fillMaxSize())

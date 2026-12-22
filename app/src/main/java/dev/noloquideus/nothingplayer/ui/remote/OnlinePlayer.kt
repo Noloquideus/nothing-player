@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
+import dev.noloquideus.nothingplayer.ui.components.LiveCover
 import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
@@ -57,7 +58,9 @@ internal fun OnlinePlayer(state: RemoteMusicState, vm: RemoteMusicViewModel, pro
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             }
         }
-        ArtworkImage(art, tr("Album artwork"), size = if (progress.barStyle == ProgressBarStyle.RADIAL) 140.dp else 200.dp)
+        LiveCover(analysis, state.playing, Modifier.size(if (progress.barStyle == ProgressBarStyle.RADIAL) 140.dp else 200.dp)) {
+            ArtworkImage(art, tr("Album artwork"), Modifier.fillMaxSize())
+        }
         Text(current.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall, maxLines = 2, textAlign = TextAlign.Center)
         Text(current.artist, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         val duration = state.durationMs.coerceAtLeast(0)
