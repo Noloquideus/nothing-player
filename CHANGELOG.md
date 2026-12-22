@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Expand Online Listening into Browse, Library and Player tabs with playback controls and an online queue. Import Spotify JSON/ZIP, Apple Music XML/CSV, YouTube Music Takeout and VK CSV/M3U metadata; preview and save local playlists, match tracks against connected streaming sources, and play resolved matches. Add optional official Spotify PKCE read-only authorization and YouTube Data API public playlist import.
+
 ## [0.10.43] - 2026-12-22
 
 ### Added

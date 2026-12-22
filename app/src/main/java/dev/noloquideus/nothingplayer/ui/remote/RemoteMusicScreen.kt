@@ -1,5 +1,9 @@
 package dev.noloquideus.nothingplayer.ui.remote
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -54,6 +58,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
+import kotlinx.coroutines.flow.StateFlow
 import dev.noloquideus.nothingplayer.remote.RemoteAccount
 import dev.noloquideus.nothingplayer.remote.RemoteService
 import dev.noloquideus.nothingplayer.remote.RemoteTrack
@@ -63,9 +70,23 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.settings.tr
 
+private enum class OnlineTab { BROWSE, LIBRARY, PLAYER }
+
 @Composable
-fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
+fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, progressBarSettings: ProgressBarSettingsRepository, analysis: StateFlow<AudioAnalysisFrame>, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val library by viewModel.library.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(OnlineTab.BROWSE) }
+    val selected = library.playlists.firstOrNull { it.id == library.selectedId }
+    val back: () -> Unit = {
+        if (tab == OnlineTab.LIBRARY && selected != null) viewModel.selectPlaylist(null)
+        else if (tab == OnlineTab.PLAYER) tab = OnlineTab.BROWSE
+        else onBack()
+    }
+    BackHandler(onBack = back)
+    LaunchedEffect(library.preview.isNotEmpty(), library.spotifyPending) {
+        if (library.preview.isNotEmpty() || library.spotifyPending) tab = OnlineTab.LIBRARY
+    }
     var addService by remember { mutableStateOf<RemoteService?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var audiusKeyDialog by remember { mutableStateOf(false) }
@@ -73,10 +94,19 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
 
     val sourceName = state.accounts.firstOrNull { it.id == state.selectedAccount }?.name ?: "Audius"
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(tr("REMOTE."), tr("STREAMING LIBRARY"), onBack) {
+        ScreenChrome(tr("ONLINE."), tr("STREAMING LIBRARY"), back) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(OnlineTab.BROWSE to "Browse", OnlineTab.LIBRARY to "Library", OnlineTab.PLAYER to "Player").forEach { (value, label) ->
+                        FilterChip(selected = tab == value, onClick = { tab = value },
+                            label = { Text(tr(label), style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            modifier = Modifier.weight(1f),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary))
+                    }
+                }
+                if (tab != OnlineTab.PLAYER) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    NothingLabel("$sourceName · ONLINE ONLY", Modifier.weight(1f))
+                    NothingLabel(if (tab == OnlineTab.LIBRARY) "${tr("Match source")}: $sourceName" else "$sourceName · ONLINE ONLY", Modifier.weight(1f))
                     Box {
                         IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.Add, tr("Connect a service"), tint = NothingRed) }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -99,6 +129,12 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                         SourceChip(account.name, state.selectedAccount == account.id) { viewModel.selectAccount(account.id) }
                     }
                 }
+                }
+                if (tab == OnlineTab.LIBRARY) {
+                    OnlineImportedLibrary(library, selected, sourceName, viewModel, Modifier.weight(1f))
+                } else if (tab == OnlineTab.PLAYER) {
+                    OnlinePlayer(state, viewModel, progressBarSettings, analysis, Modifier.weight(1f))
+                } else {
                 if (state.selectedAccount != "audius") {
                     val account = state.accounts.firstOrNull { it.id == state.selectedAccount }
                     if (account != null && account.service != RemoteService.AUDIUS) {
@@ -120,8 +156,8 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                 if (state.loading && state.tracks.isEmpty()) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = NothingRed)
                 }
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 190.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    items(state.tracks, key = { "${it.accountId}:${it.id}" }) { track ->
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    items(state.tracks.distinctBy { it.accountId to it.id }, key = { "${it.accountId}:${it.id}" }) { track ->
                         RemoteTrackRow(track, state.nowPlayingId == "remote:${track.accountId}:${track.id}", viewModel::play)
                     }
                     if (state.tracks.isEmpty() && !state.loading && state.error == null) item {
@@ -131,20 +167,22 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
                         TextButton(onClick = viewModel::loadMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.loading) tr("LOADING…") else tr("LOAD MORE")) }
                     }
                 }
+                }
                 val current = state.nowPlayingTrack?.takeIf { state.nowPlayingId == "remote:${it.accountId}:${it.id}" }
-                if (current != null) {
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NothingSurfaceHigh).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (current != null && tab != OnlineTab.PLAYER) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NothingSurfaceHigh).clickable { tab = OnlineTab.PLAYER }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                             Text(current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = viewModel::togglePlayback) { Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Play or pause")) }
+                        IconButton(onClick = viewModel::togglePlayback) { Icon(if (state.playRequested) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Play or pause")) }
                         IconButton(onClick = viewModel::next) { Icon(Icons.Default.SkipNext, tr("Next")) }
                     }
                 }
             }
         }
     }
+    OnlineLibraryDialogs(library, sourceName, viewModel)
     addService?.let { service ->
         ConnectDialog(service, state.connecting, onDismiss = { if (!state.connecting) addService = null },
             onConnect = { server, user, secret, apiKey ->
@@ -171,12 +209,12 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun SourceChip(title: String, selected: Boolean, onClick: () -> Unit) {
-    Text(title, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) NothingRed else NothingSurfaceHigh)
-        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+    Text(title, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun RemoteTrackRow(track: RemoteTrack, active: Boolean, onPlay: (RemoteTrack) -> Unit) {
+internal fun RemoteTrackRow(track: RemoteTrack, active: Boolean, onPlay: (RemoteTrack) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .background(if (active) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
         .clickable { onPlay(track) }.padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

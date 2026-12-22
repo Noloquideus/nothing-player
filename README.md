@@ -48,6 +48,10 @@ The installable APK is generated at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## Online listening
+
+Browse connected streaming sources, import playlist metadata and resolve songs to available sources. See the [online library guide](docs/online-library.md) for supported exports, Spotify authorization and YouTube playlist import.
+
 ## Changelog and releases
 
 `CHANGELOG.md` is maintained continuously on `main`. Every user-visible change is added under `Unreleased` and grouped as **Added**, **Changed**, **Fixed**, or **Removed**. When a release is created, the `Unreleased` section is renamed to the release version and date, then a new empty `Unreleased` section is added above it. A release tag and GitHub release are created only when explicitly requested; ordinary pushes do not publish a release.

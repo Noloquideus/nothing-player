@@ -1,0 +1,297 @@
+package dev.noloquideus.nothingplayer.ui.remote
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.noloquideus.nothingplayer.remote.ImportProvider
+import dev.noloquideus.nothingplayer.remote.ImportedPlaylist
+import dev.noloquideus.nothingplayer.remote.LibraryImportClient
+import dev.noloquideus.nothingplayer.settings.tr
+
+private fun openBrowser(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+@Composable
+internal fun OnlineImportedLibrary(
+    state: OnlineLibraryState, playlist: ImportedPlaylist?, source: String, vm: RemoteMusicViewModel,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var delete by remember { mutableStateOf<ImportedPlaylist?>(null) }
+    var query by remember(playlist?.id) { mutableStateOf("") }
+    var importOpen by rememberSaveable { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.busy || state.spotifyPending) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.primary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val progress = state.batchProgress
+                Text(if (progress != null) "${progress.first} / ${progress.second}" else tr("Working…"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(vm::cancelLibraryWork) { Text(tr("CANCEL")) }
+            }
+        }
+        state.status?.let { Text(tr(it), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        state.error?.let { Text(tr(it), color = colors.error, style = MaterialTheme.typography.bodySmall) }
+        if (playlist == null) {
+            Button(onClick = { importOpen = true }, enabled = !state.busy && !state.spotifyPending, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("Import library"))
+            }
+            Text(tr("Imported playlists"), color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (state.playlists.isEmpty()) {
+                Text(tr("Bring your saved playlists from Spotify, Apple Music, YouTube Music or a VK export. Match songs with an enabled streaming source."), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.playlists, key = { it.id }) { item ->
+                    Surface(onClick = { vm.selectPlaylist(item.id) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(colors.primary.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.LibraryMusic, null, tint = colors.primary)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${item.provider.label} · ${item.songs.size} ${tr("tracks")}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { delete = item }, enabled = !state.busy) { Icon(Icons.Default.Delete, tr("Remove playlist")) }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ vm.selectPlaylist(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
+                Column(Modifier.weight(1f)) {
+                    Text(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${playlist.provider.label} · ${playlist.songs.count { it.match != null }}/${playlist.songs.size} ${tr("matched")}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton({ delete = playlist }, enabled = !state.busy) { Icon(Icons.Default.Delete, tr("Remove playlist")) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ vm.matchNext(playlist.id) }, Modifier.weight(1f), enabled = !state.busy) { Text(tr("Match next 25"), style = MaterialTheme.typography.labelMedium) }
+                Button({ vm.playMatchedPlaylist(playlist.id) }, Modifier.weight(1f), enabled = !state.busy && playlist.songs.any { it.match != null }) { Text(tr("Play matched"), style = MaterialTheme.typography.labelMedium) }
+            }
+            Text("$source · ${tr("Exact matches only in batches")}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(tr("Filter playlist")) }, leadingIcon = { Icon(Icons.Default.Search, null) })
+            val filtered = remember(playlist, query) { playlist.songs.withIndex().filter { query.isBlank() || "${it.value.title} ${it.value.artist}".contains(query, ignoreCase = true) } }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(filtered, key = { it.index }) { item ->
+                    val song = item.value
+                    val link = song.originalUrl(playlist.provider)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).clickable(enabled = !state.busy) {
+                        vm.playImported(playlist.id, item.index)
+                    }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (song.match != null) Icons.Default.PlayArrow else Icons.Default.Search, null, tint = colors.primary, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(song.title.ifBlank { song.externalId ?: tr("Unknown track") }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(song.match?.let { "${tr("Matched")}: ${it.artist}" } ?: song.artist.ifBlank { tr("Not matched") }, color = if (song.match != null) colors.primary else colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (link != null) IconButton({ openBrowser(context, link) }) { Icon(Icons.Default.OpenInNew, tr("Open original")) }
+                        if (song.match != null) IconButton({ vm.openMatch(playlist.id, item.index) }, enabled = !state.busy) { Icon(Icons.Default.MoreVert, tr("Change match")) }
+                    }
+                }
+            }
+        }
+    }
+    if (importOpen) ImportSourceDialog(vm, onClose = { importOpen = false })
+    delete?.let { item ->
+        AlertDialog(onDismissRequest = { delete = null }, title = { Text(tr("Remove imported playlist?")) },
+            text = { Text(tr("Only this imported list is removed from Nothing Player; the original service and your files are unchanged.")) },
+            confirmButton = { TextButton({ vm.deletePlaylist(item.id); delete = null }) { Text(tr("REMOVE"), color = colors.error) } },
+            dismissButton = { TextButton({ delete = null }) { Text(tr("CANCEL")) } })
+    }
+}
+
+@Composable
+private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var provider by rememberSaveable { mutableStateOf<ImportProvider?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var spotifyDialog by rememberSaveable { mutableStateOf(false) }
+    var youtubeDialog by rememberSaveable { mutableStateOf(false) }
+    var key by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        provider?.let { p -> if (uri != null) vm.prepareImport(p, uri, key) }
+        choosing = false
+        key = ""
+        onClose()
+    }
+    val p = provider
+    if (p == null) {
+        AlertDialog(
+            onDismissRequest = onClose, title = { Text(tr("Import library")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("Import playlists and song metadata. Playback uses available streaming sources, not protected audio from the original services."), style = MaterialTheme.typography.bodySmall)
+                    ImportProvider.entries.forEach { option ->
+                        Surface(onClick = { provider = option }, modifier = Modifier.fillMaxWidth(), color = colors.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.LibraryMusic, null, tint = colors.primary)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(option.label, fontWeight = FontWeight.Bold)
+                                    Text(tr(when (option) {
+                                        ImportProvider.SPOTIFY -> "Spotify export or official sign-in"
+                                        ImportProvider.APPLE -> "Apple Music / iTunes XML or CSV"
+                                        ImportProvider.YOUTUBE -> "Takeout CSV / ZIP or public playlist"
+                                        ImportProvider.VK -> "CSV / M3U metadata export"
+                                    }), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClose) { Text(tr("CLOSE")) } },
+        )
+    } else if (spotifyDialog) {
+        var clientId by remember { mutableStateOf("") }
+        val redirect = LibraryImportClient.spotifyRedirect(context.packageName)
+        AlertDialog(
+            onDismissRequest = { spotifyDialog = false }, title = { Text(tr("Spotify library import")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("Create a Spotify developer app and register this exact redirect URI. Only read-only library scopes are requested. No password or client secret is needed."), style = MaterialTheme.typography.bodySmall)
+                    SelectionContainer { Text(redirect, color = colors.primary) }
+                    TextButton({ openBrowser(context, "https://developer.spotify.com/dashboard/") }) { Text(tr("Developer Dashboard")) }
+                    OutlinedTextField(clientId, { clientId = it }, label = { Text("Client ID") }, singleLine = true)
+                }
+            },
+            confirmButton = { Button(onClick = {
+                val url = vm.beginSpotifyImport(clientId, context.packageName)
+                if (url != null) { onClose(); openBrowser(context, url) }
+            }, enabled = clientId.trim().length >= 16) { Text(tr("Authorize")) } },
+            dismissButton = { TextButton({ spotifyDialog = false }) { Text(tr("CANCEL")) } },
+        )
+    } else if (youtubeDialog) {
+        var link by remember { mutableStateOf("") }
+        var apiKey by remember { mutableStateOf(key) }
+        AlertDialog(
+            onDismissRequest = { youtubeDialog = false }, title = { Text(tr("YouTube Music playlist")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("Public or unlisted playlists can be read using your YouTube Data API key. Private libraries use your Takeout export."), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(link, { link = it }, label = { Text(tr("Playlist link or ID")) }, singleLine = true)
+                    OutlinedTextField(apiKey, { apiKey = it }, label = { Text("Data API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = { Button(onClick = { vm.importYouTubePlaylist(link, apiKey); onClose() }, enabled = link.isNotBlank() && apiKey.isNotBlank()) { Text(tr("IMPORT")) } },
+            dismissButton = { TextButton({ youtubeDialog = false }) { Text(tr("CANCEL")) } },
+        )
+    } else if (!choosing) {
+        AlertDialog(
+            onDismissRequest = { provider = null; key = "" }, title = { Text(p.label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr(when (p) {
+                        ImportProvider.SPOTIFY -> "Download account data from Spotify Privacy. Choose Playlist JSON, YourLibrary.json or their ZIP. Or sign in with a registered Spotify client."
+                        ImportProvider.APPLE -> "In Music or iTunes, choose File > Library > Export Library (XML), or export a playlist. The file contains song metadata, not DRM audio."
+                        ImportProvider.YOUTUBE -> "Export YouTube and YouTube Music playlists with Google Takeout. Video-only exports keep video IDs; add a Data API key below to fetch titles."
+                        ImportProvider.VK -> "Choose a CSV or M3U metadata export with artist and title. Direct VK Music account access is not available in this build."
+                    }), style = MaterialTheme.typography.bodyMedium)
+                    if (p == ImportProvider.YOUTUBE) OutlinedTextField(key, { key = it }, label = { Text(tr("YouTube Data API key (optional)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (p == ImportProvider.SPOTIFY) OutlinedButton({ spotifyDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Connect Spotify")) }
+                    if (p == ImportProvider.YOUTUBE) OutlinedButton({ youtubeDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Import public playlist URL")) }
+                    val help = when (p) {
+                        ImportProvider.SPOTIFY -> "https://www.spotify.com/account/privacy/"
+                        ImportProvider.APPLE -> "https://support.apple.com/guide/music/save-a-copy-of-a-playlist-mus27cd5060f/mac"
+                        ImportProvider.YOUTUBE -> "https://takeout.google.com/"
+                        else -> null
+                    }
+                    if (help != null) TextButton({ openBrowser(context, help) }) { Text(tr("Open export instructions")) }
+                }
+            },
+            confirmButton = { Button(onClick = { choosing = true; picker.launch(arrayOf("*/*")) }) { Text(tr("Choose export file")) } },
+            dismissButton = { TextButton({ provider = null; key = "" }) { Text(tr("CANCEL")) } },
+        )
+    }
+}
+
+@Composable
+internal fun OnlineLibraryDialogs(state: OnlineLibraryState, sourceName: String, vm: RemoteMusicViewModel) {
+    if (state.preview.isNotEmpty()) ImportPreviewDialog(state, vm)
+    state.matchResult?.let { MatchDialog(it, state, sourceName, vm) }
+}
+
+@Composable
+private fun ImportPreviewDialog(state: OnlineLibraryState, vm: RemoteMusicViewModel) {
+    AlertDialog(
+        onDismissRequest = { if (!state.busy) vm.dismissPreview() },
+        title = { Text(tr("Review library import")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${state.preview.size} ${tr("playlists")} · ${state.preview.sumOf { it.songs.size }} ${tr("tracks")}", fontWeight = FontWeight.Bold)
+                Text(tr("Only metadata is saved locally. Match songs against available online sources after importing."), style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.heightIn(max = 200.dp)) {
+                    items(state.preview, key = { it.id }) { item ->
+                        Text("${item.name} · ${item.songs.size}", modifier = Modifier.padding(vertical = 5.dp))
+                    }
+                }
+                state.status?.let { Text(tr(it), style = MaterialTheme.typography.bodySmall) }
+                state.error?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = { Button(vm::saveImport, enabled = !state.busy) { Text(tr("IMPORT")) } },
+        dismissButton = { TextButton(vm::dismissPreview, enabled = !state.busy) { Text(tr("CANCEL")) } },
+    )
+}
+
+@Composable
+private fun MatchDialog(result: ImportMatchResult, state: OnlineLibraryState, source: String, vm: RemoteMusicViewModel) {
+    var query by remember(result.playlistId, result.index) { mutableStateOf(result.query) }
+    AlertDialog(
+        onDismissRequest = vm::closeMatch,
+        title = { Text("${tr("Find a match")} · $source") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(tr("Song and artist")) })
+                    IconButton(onClick = { vm.searchMatch(query) }, enabled = !state.busy && query.isNotBlank()) { Icon(Icons.Default.Search, tr("Search")) }
+                }
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.error?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (result.candidates.isEmpty() && !state.busy) Text(tr("No matches yet. Try another spelling or source."), style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(result.candidates, key = { "${it.accountId}:${it.id}" }) { track ->
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !state.busy) { vm.selectMatch(track, false) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
+                            IconButton(onClick = { vm.selectMatch(track, true) }, enabled = !state.busy) { Icon(Icons.Default.PlayArrow, tr("Match and play")) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(if (state.busy) vm::cancelLibraryWork else vm::closeMatch) { Text(tr(if (state.busy) "CANCEL" else "CLOSE")) } },
+    )
+}

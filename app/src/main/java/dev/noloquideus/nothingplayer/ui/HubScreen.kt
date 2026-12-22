@@ -97,7 +97,7 @@ fun HubScreen(
                             DesignTile.HUB_QUEUE -> Triple(tr("Create and edit playback queues"), Icons.Default.QueueMusic, onOpenQueueBuilder)
                             DesignTile.HUB_STATS -> Triple(tr("History, sessions and tracks"), Icons.Default.GraphicEq, onOpenWrapped)
                             DesignTile.HUB_BACKUP -> Triple(tr("Protect the local library"), Icons.Default.Backup, onOpenBackup)
-                            DesignTile.HUB_ONLINE -> Triple(tr("Remote sources"), Icons.Default.Language, onOpenRemote)
+                            DesignTile.HUB_ONLINE -> Triple(tr("Online player & imported library"), Icons.Default.Language, onOpenRemote)
                             DesignTile.HUB_DOCTOR -> Triple(tr("Check library health"), Icons.Default.Build, onOpenDoctor)
                             DesignTile.HUB_SEARCH -> Triple(tr("Search the whole library"), Icons.Default.Search, onOpenSmartSearch)
                             DesignTile.HUB_ACOUSTIC -> Triple(tr("Device profiles and correction"), Icons.Default.Tune, onOpenAcousticLab)

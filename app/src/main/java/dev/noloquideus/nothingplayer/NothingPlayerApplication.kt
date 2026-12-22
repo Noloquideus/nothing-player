@@ -122,7 +122,7 @@ class NothingPlayerApplication : Application() {
             playback = playback,
             scope = applicationScope,
         )
-        remoteMusicViewModel = RemoteMusicViewModel(container.remoteMusic, playback, applicationScope)
+        remoteMusicViewModel = RemoteMusicViewModel(container.remoteMusic, container.importedLibrary, container.libraryImportClient, playback, applicationScope)
         progressBarSettings = container.progressBarSettings
         audioDnaRepository = AudioDnaRepository(this)
         glyphCoordinator = GlyphCoordinator(

@@ -2,6 +2,7 @@ package dev.noloquideus.nothingplayer
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleImportCallback(intent)
         enableEdgeToEdge()
         // Keep the system navigation area transparent so the floating dock sits
         // over the same Nothing background instead of a separate black strip.
@@ -60,6 +62,21 @@ class MainActivity : ComponentActivity() {
                     performanceMonitor = performanceMonitor,
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleImportCallback(intent)
+    }
+
+    private fun handleImportCallback(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && uri.scheme == "$packageName.spotify" && uri.host == "import") {
+            app.remoteMusicViewModel.completeSpotifyImport(uri)
+            // Never retain an authorization code in the activity's Intent.
+            intent.data = null
         }
     }
 

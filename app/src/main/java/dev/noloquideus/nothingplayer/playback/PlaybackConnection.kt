@@ -50,6 +50,8 @@ data class PlaybackState(
     val radioReconnecting: Boolean = false,
     val playbackError: PlaybackFailure? = null,
     val crossfadeProgress: Float? = null,
+    val playWhenReady: Boolean = false,
+    val isBuffering: Boolean = false,
 )
 
 enum class CrossfadePreset(val title: String) {
@@ -323,7 +325,7 @@ class PlaybackConnection(
     }
 
     fun togglePlayPause() = _controller.value?.let {
-        if (it.isPlaying) { crossfadeController.cancel(); it.pause() } else it.play()
+        if (it.playWhenReady) { crossfadeController.cancel(); it.pause() } else it.play()
     } ?: Unit
     fun seekTo(positionMs: Long) {
         crossfadeController.cancel()
@@ -487,6 +489,8 @@ class PlaybackConnection(
             crossfadeProgress = crossfadeController.visualProgress,
             radioReconnecting = radioRetryJob?.isActive == true,
             playbackError = playbackError,
+            playWhenReady = player.playWhenReady,
+            isBuffering = player.playbackState == Player.STATE_BUFFERING,
         )
     }
 

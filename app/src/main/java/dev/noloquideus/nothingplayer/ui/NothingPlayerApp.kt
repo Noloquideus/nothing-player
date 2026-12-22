@@ -422,7 +422,7 @@ fun NothingPlayerApp(
         composable(Routes.BackupRecovery) {
             BackupRecoveryScreen(trackRepository = trackRepository, audioDnaRepository = audioDnaRepository, onBack = navController::popBackStack)
         }
-        composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, navController::popBackStack) }
+        composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, progressBarSettings, glyphViewModel.analysis, navController::popBackStack) }
         composable(Routes.Identify) {
             RecognitionScreen(
                 onBack = navController::popBackStack,

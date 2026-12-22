@@ -1,0 +1,41 @@
+# Online library
+
+Open **Hub → Online listening → Library → Import library**. Imports copy playlists
+and track metadata, not protected audio. Choose a connected music source in the
+source chips. Tap a track to search manually, or **Match next 25** to find exact
+title and artist matches (duration is checked when available). **Play matched**
+resolves up to the first 100 linked entries through the original playable
+provider. Unmatched songs are never silently substituted.
+
+The library is local in app-private, no-backup storage. Import previews require
+confirmation, identical playlist snapshots do not duplicate, and removing an
+imported playlist does not delete tracks or remote data. The saved matches store
+source IDs and digests of track identifiers, never expiring or credential-bearing stream URLs.
+Original Spotify and YouTube links remain available.
+
+## Providers
+- **Spotify:** from [Account Privacy](https://www.spotify.com/account/privacy/),
+  request Account Data and choose Playlist*.json, YourLibrary.json or the ZIP.
+  The optional **Connect Spotify** flow uses official OAuth Authorization Code
+  + PKCE, read-only scopes and your registered Client ID; no client secret or
+  password is requested. Register the exact redirect shown on screen
+  (release: dev.noloquideus.nothingplayer.spotify://import;
+  debug: dev.noloquideus.nothingplayer.debug.spotify://import).
+  A current Spotify Personal tier limits authorized users; use your own app
+  or a properly authorized client. This reads liked tracks and owned playlists,
+  not followed third-party playlists. Access tokens are discarded after import.
+- **Apple Music / iTunes:** choose File → Library → Export Library or Export
+  Playlist (XML), or a CSV with song/artist columns. The Apple Music API requires
+  a MusicKit developer token and user authorization; direct sign-in is not
+  configured in this build.
+- **YouTube Music:** choose [Google Takeout](https://takeout.google.com/) playlist
+  CSV/ZIP. A video-ID-only export can be enriched with titles via an optional
+  personal YouTube Data API key. With that key, a public or unlisted playlist URL
+  can also be imported directly. Native private Google authorization is not
+  configured in this build. The key is used only for the current import.
+- **VK:** choose a metadata CSV or M3U export with track title and artist.
+  No direct VK account login or unauthorized audio scraping is provided.
+
+Metadata accounts do not create streaming entitlements. Playback uses Audius or
+another connected supported source (OpenSubsonic, Jellyfin, Plex, Jamendo,
+WebDAV, Internet Archive, SoundCloud). Availability varies per catalog.
