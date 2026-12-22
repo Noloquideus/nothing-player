@@ -17,6 +17,7 @@ All notable changes to Nothing Player are documented here.
 - Turn the Updates tile into a scan that checks GitHub, then downloads and installs a newer release.
 - Remove View Project from the About project page.
 - Finish the update scan animation before showing the result, then return the tile to Updates after the checkmark.
+- Keep a found update on the tile until it is installed, and check for releases when the app starts and every six hours.
 
 ## [0.10.40] - 2026-12-21
 

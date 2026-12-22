@@ -76,6 +76,13 @@ object GitHubUpdateChecker {
         return (0..2).firstNotNullOfOrNull { index -> (r[index] - l[index]).takeIf { it != 0 } }?.let { it > 0 } ?: false
     }
 
+    fun announce(context: Context, tag: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString("announced", null) == tag) return
+        prefs.edit().putString("announced", tag).apply()
+        notify(context, tag, "https://github.com/Noloquideus/nothing-player/releases")
+    }
+
     private fun notify(context: Context, tag: String, url: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(

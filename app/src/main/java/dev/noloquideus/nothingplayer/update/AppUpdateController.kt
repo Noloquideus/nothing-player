@@ -56,8 +56,20 @@ object AppUpdateController {
     private var downloadJob: Job? = null
     private var offer: UpdateLookup.Available? = null
     private var packageFile: File? = null
+    private var watchJob: Job? = null
 
     val phase: StateFlow<UpdateTilePhase> = _phase
+
+    fun start(context: Context) {
+        if (watchJob?.isActive == true) return
+        val app = context.applicationContext
+        watchJob = scope.launch {
+            while (true) {
+                refresh(app, animated = false)
+                delay(6 * 60 * 60 * 1_000L)
+            }
+        }
+    }
 
     fun onClick(context: Context) {
         when (val current = _phase.value) {
@@ -77,27 +89,37 @@ object AppUpdateController {
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Idle
             PackageInstaller.STATUS_PENDING_USER_ACTION -> version?.let { UpdateTilePhase.Ready(it) } ?: UpdateTilePhase.Idle
-            else -> UpdateTilePhase.Failed(version)
+            else -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Failed(null)
         }
     }
 
-    private fun check(context: Context) {
-        if (downloadJob?.isActive == true) return
+    private fun check(context: Context) = refresh(context, animated = true)
+
+    private fun refresh(context: Context, animated: Boolean) {
+        if (downloadJob?.isActive == true || holdsOffer()) return
+        if (!animated && checkJob?.isActive == true) return
         checkJob?.cancel()
-        _phase.value = UpdateTilePhase.Checking
+        if (animated) _phase.value = UpdateTilePhase.Checking
         val startedAt = SystemClock.elapsedRealtime()
         checkJob = scope.launch {
             val result = GitHubUpdateChecker.lookup()
-            awaitScanCycle(startedAt)
+            if (animated) awaitScanCycle(startedAt)
+            if (holdsOffer()) return@launch
             when (result) {
                 is UpdateLookup.Available -> {
                     offer = result
                     _phase.value = UpdateTilePhase.Available(result.version)
+                    GitHubUpdateChecker.announce(context, result.version)
                 }
-                UpdateLookup.Current -> showUpToDate()
-                UpdateLookup.Offline -> _phase.value = UpdateTilePhase.Offline
+                UpdateLookup.Current -> if (animated) showUpToDate()
+                UpdateLookup.Offline -> if (animated) _phase.value = UpdateTilePhase.Offline
             }
         }
+    }
+
+    private fun holdsOffer(): Boolean = when (_phase.value) {
+        is UpdateTilePhase.Available, is UpdateTilePhase.Downloading, is UpdateTilePhase.Verifying, is UpdateTilePhase.Ready -> true
+        else -> false
     }
 
     private fun showUpToDate() {
@@ -138,7 +160,7 @@ object AppUpdateController {
             }.onFailure {
                 target.delete()
                 packageFile = null
-                _phase.value = UpdateTilePhase.Failed(version)
+                _phase.value = UpdateTilePhase.Available(version)
             }
         }
     }

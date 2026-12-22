@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
+import dev.noloquideus.nothingplayer.update.AppUpdateController
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 
 class NothingPlayerApplication : Application() {
@@ -145,7 +145,7 @@ class NothingPlayerApplication : Application() {
             combine(trackRepository.tracks, taskSignals) { tracks, _ -> tracks }
                 .collect { tracks -> runCatching { audioDnaRepository.scheduleAutomatic(tracks) } }
         }
-        applicationScope.launch { GitHubUpdateChecker.check(this@NothingPlayerApplication) }
+        AppUpdateController.start(this)
         applicationScope.launch { trackRepository.refreshArtistLinks() }
         applicationScope.launch {
             var previousId: String? = null
