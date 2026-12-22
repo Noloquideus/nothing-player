@@ -551,6 +551,23 @@ private fun DrawScope.drawSheet() {
 }
 
 
+private fun DrawScope.drawRoadmap() {
+    val stroke = 2.dp.toPx()
+    val node = 3.4.dp.toPx()
+    val left = size.width * 0.28f
+    val right = size.width * 0.74f
+    val top = size.height * 0.16f
+    val mid = size.height * 0.5f
+    val bottom = size.height * 0.84f
+    drawLine(NothingRed, Offset(left, top + node), Offset(left, mid), stroke, StrokeCap.Round)
+    drawLine(NothingRed, Offset(left, mid), Offset(right - node, mid), stroke, StrokeCap.Round)
+    drawLine(NothingRed, Offset(left, mid), Offset(left, bottom - node), stroke, StrokeCap.Round)
+    drawCircle(NothingRed, node, Offset(left, top))
+    drawCircle(NothingRed, node, Offset(right, mid), style = Stroke(stroke))
+    drawCircle(NothingRed, node, Offset(left, bottom), style = Stroke(stroke))
+}
+
+
 private fun DrawScope.drawCodeMark() {
     val paint = android.graphics.Paint().apply {
         isAntiAlias = true
@@ -786,7 +803,7 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AboutAction("GITHUB", "Source code", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
-            AboutAction("ROADMAP", "Planned services", Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawDotRow() }
+            AboutAction("ROADMAP", "Planned services", Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawRoadmap() }
         }
         AboutLink("OPEN-SOURCE LICENSES", { drawSheet() }) { onOpen(AboutSection.LICENSES) }
         AboutLink("BUILD INFORMATION", { drawPerformanceChip() }) { onOpen(AboutSection.BUILD) }
