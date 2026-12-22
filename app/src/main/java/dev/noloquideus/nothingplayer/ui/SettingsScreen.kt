@@ -104,7 +104,7 @@ import kotlinx.coroutines.launch
 
 private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
-private enum class AboutSection { MAIN, PROJECT, LICENSES, BUILD, ROADMAP }
+private enum class AboutSection { MAIN, PROJECT, BUILD, ROADMAP }
 
 private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
@@ -144,7 +144,6 @@ fun SettingsScreen(
             SettingsHeader(
                 title = when {
                     page == SettingsPage.ABOUT && aboutSection == AboutSection.PROJECT -> "NOTHING PLAYER"
-                    page == SettingsPage.ABOUT && aboutSection == AboutSection.LICENSES -> "LICENSES"
                     page == SettingsPage.ABOUT && aboutSection == AboutSection.BUILD -> "BUILD"
                     page == SettingsPage.ABOUT && aboutSection == AboutSection.ROADMAP -> "ROADMAP"
                     page == SettingsPage.ABOUT -> "ABOUT"
@@ -537,16 +536,6 @@ private fun DrawScope.drawDotRow() {
 }
 
 
-private fun DrawScope.drawChevron() {
-    val path = Path().apply {
-        moveTo(size.width * 0.28f, size.height * 0.18f)
-        lineTo(size.width * 0.72f, size.height * 0.5f)
-        lineTo(size.width * 0.28f, size.height * 0.82f)
-    }
-    drawPath(path, NothingWhite, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round))
-}
-
-
 private fun DrawScope.drawUpdateArrows() {
     drawArc(NothingRed, 30f, 250f, false, Offset(size.width * 0.12f, size.height * 0.12f), Size(size.width * 0.76f, size.height * 0.76f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
     drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.78f, size.height * 0.28f))
@@ -814,7 +803,6 @@ private fun AboutPage(section: AboutSection, onOpen: (AboutSection) -> Unit) {
     when (section) {
         AboutSection.MAIN -> AboutMain(onOpen)
         AboutSection.PROJECT -> ProjectPage()
-        AboutSection.LICENSES -> LicensesPage()
         AboutSection.BUILD -> BuildPage()
         AboutSection.ROADMAP -> RoadmapPage()
     }
@@ -850,8 +838,7 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
             AboutAction("GITHUB", "Source code", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
             AboutAction("ROADMAP", "Planned services", Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawRoadmap() }
         }
-        AboutLink("OPEN-SOURCE LICENSES", { drawSheet() }) { onOpen(AboutSection.LICENSES) }
-        AboutLink("BUILD INFORMATION", { drawPerformanceChip() }) { onOpen(AboutSection.BUILD) }
+        AboutAction("BUILD INFORMATION", "Version, engines and libraries", Modifier.fillMaxWidth(), { onOpen(AboutSection.BUILD) }) { drawPerformanceChip() }
     }
 }
 
@@ -860,23 +847,17 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
 private fun UpdateScanTile(modifier: Modifier) {
     val context = LocalContext.current
     val phase by AppUpdateController.phase.collectAsStateWithLifecycle()
-    val highlighted = phase is UpdateTilePhase.Available || phase is UpdateTilePhase.Ready
-    val downloading = phase as? UpdateTilePhase.Downloading
     Column(
-        modifier.clip(tileShape).background(if (highlighted) Color(0xFF251316) else NothingSurface).border(1.dp, if (highlighted) NothingRed else Color.Transparent, tileShape).clickable { AppUpdateController.onClick(context) }.padding(14.dp).height(132.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier.clip(tileShape).background(NothingSurface).clickable { AppUpdateController.onClick(context) }.padding(16.dp).height(132.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            UpdateGlyph(phase)
-            if (downloading != null) Text("${downloading.percent}%", color = NothingRed, fontWeight = FontWeight.Black, fontSize = 22.sp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { UpdateGlyph(phase) }
+            Spacer(Modifier.weight(1f))
+            Canvas(Modifier.width(28.dp).height(8.dp)) { drawDotRow() }
         }
-        Text(updateTitle(phase), color = if (highlighted) Color(0xFFFF4350) else NothingWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-        Text(updateDetail(phase), color = NothingGray, fontSize = 11.sp, maxLines = 1)
-        if (downloading != null) {
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF393939))) {
-                Box(Modifier.height(3.dp).fillMaxWidth(downloading.percent / 100f).background(NothingRed))
-            }
-        }
+        Text(updateTitle(phase), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text(updateDetail(phase), color = NothingGray, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -886,8 +867,7 @@ private fun UpdateGlyph(phase: UpdateTilePhase) {
     when (phase) {
         UpdateTilePhase.Idle -> Canvas(Modifier.size(36.dp)) { drawUpdateArrows() }
         UpdateTilePhase.Checking -> ScanningMatrix(UpdateMatrixKind.SCAN, NothingRed)
-        is UpdateTilePhase.Available -> MatrixArt(UpdateMatrixKind.ARROW, 0f, NothingRed)
-        is UpdateTilePhase.Downloading -> Unit
+        is UpdateTilePhase.Available, is UpdateTilePhase.Downloading -> MatrixArt(UpdateMatrixKind.ARROW, 0f, NothingRed)
         is UpdateTilePhase.Verifying -> ScanningMatrix(UpdateMatrixKind.RING, NothingRed)
         is UpdateTilePhase.Ready, UpdateTilePhase.UpToDate -> MatrixArt(UpdateMatrixKind.CHECK, 0f, NothingWhite)
         UpdateTilePhase.Offline -> MatrixArt(UpdateMatrixKind.OFFLINE, 0f, NothingRed)
@@ -911,7 +891,7 @@ private fun ScanningMatrix(kind: UpdateMatrixKind, color: Color) {
 
 @Composable
 private fun MatrixArt(kind: UpdateMatrixKind, scan: Float, color: Color) {
-    Canvas(Modifier.fillMaxSize()) { drawUpdateMatrix(kind, scan, color) }
+    Canvas(Modifier.size(36.dp)) { drawUpdateMatrix(kind, scan, color) }
 }
 
 
@@ -959,19 +939,6 @@ private fun AboutAction(title: String, detail: String, modifier: Modifier, onCli
 
 
 @Composable
-private fun AboutLink(title: String, art: DrawScope.() -> Unit, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(28.dp)) { art() }
-        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 14.dp).weight(1f))
-        Canvas(Modifier.size(18.dp)) { drawChevron() }
-    }
-}
-
-
-@Composable
 private fun ProjectPage() {
     val version = BuildConfig.VERSION_NAME.substringBefore('-')
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1010,15 +977,6 @@ private fun PrincipleTile(title: String, modifier: Modifier, art: DrawScope.() -
     ) {
         Canvas(Modifier.size(28.dp)) { art() }
         Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-    }
-}
-
-
-@Composable
-private fun LicensesPage() {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote("Libraries shipped with this build.")
-        SettingsLines(listOf("Media3", "Jetpack Compose", "Room", "OkHttp", "Kotlin"))
     }
 }
 
