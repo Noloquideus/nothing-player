@@ -1,181 +1,253 @@
 package dev.noloquideus.nothingplayer.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
+import dev.noloquideus.nothingplayer.progress.ProgressSignal
+import dev.noloquideus.nothingplayer.progress.DEFAULT_PROGRESS_COLOR
+import dev.noloquideus.nothingplayer.progress.PROGRESS_THEME_ACCENT
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingDarkGray
-import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
-import dev.noloquideus.nothingplayer.glyph.GlyphFrame
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 @Composable
 fun StyledProgressBar(
     trackKey: String?, positionMs: Long, durationMs: Long, enabled: Boolean,
     style: ProgressBarStyle, segments: ProgressSegmentStyle,
-    reactiveFrame: GlyphFrame? = null,
-    spectrum: List<Float> = emptyList(),
+    analysis: StateFlow<AudioAnalysisFrame>? = null,
+    playing: Boolean = false,
+    animatePreview: Boolean = false,
+    intensity: Float = 1f,
+    colorArgb: Int = DEFAULT_PROGRESS_COLOR,
     modifier: Modifier = Modifier, height: Dp = 64.dp,
     onSeekFinished: (Long) -> Unit,
 ) {
     val duration = durationMs.coerceAtLeast(1L)
     var drag by remember(trackKey) { mutableFloatStateOf(Float.NaN) }
-    val progress = if (drag.isNaN()) (positionMs.toFloat() / duration).coerceIn(0f, 1f) else drag
+    val seek by rememberUpdatedState(onSeekFinished)
+    val reactive = style == ProgressBarStyle.WAVEFORM || style == ProgressBarStyle.EQUALIZER || style == ProgressBarStyle.RADIAL
+    val rest = remember { FloatArray(ProgressSignal.COUNT) }
+    val live = remember(trackKey, style, playing) { mutableStateOf(rest) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    if (reactive && playing && analysis != null) {
+        LaunchedEffect(trackKey, style, analysis, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                analysis.collectLatest { frame ->
+                    val target = ProgressSignal.levels(style, frame)
+                    val from = live.value
+                    if (!from.contentEquals(target)) {
+                        // Smooth actual capture updates, without inventing motion during silence.
+                        animate(0f, 1f, animationSpec = tween(85, easing = LinearEasing)) { f, _ ->
+                            live.value = FloatArray(target.size) { i -> from[i] + (target[i] - from[i]) * f }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val demoPhase = if (reactive && analysis == null && animatePreview) {
+        rememberInfiniteTransition(label = "progress demo").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "demo beat",
+        )
+    } else null
+    val demo = remember(style) { ProgressSignal.demo(style, .12f) }
+    val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+    } }
     Canvas(
         modifier.fillMaxWidth().height(height)
-            .pointerInput(trackKey, duration, enabled) { if (enabled) detectTapGestures { onSeekFinished((it.x / size.width * duration).toLong()) } }
+            .pointerInput(trackKey, duration, enabled) {
+                if (enabled) detectTapGestures { seek((it.x / size.width.coerceAtLeast(1) * duration).toLong().coerceIn(0L, duration)) }
+            }
             .pointerInput(trackKey, duration, enabled) {
                 if (!enabled) return@pointerInput
                 detectDragGestures(
-                    onDragStart = { drag = (it.x / size.width).coerceIn(0f, 1f) },
+                    onDragStart = { drag = (it.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     onDragCancel = { drag = Float.NaN },
-                    onDragEnd = { onSeekFinished((drag.coerceIn(0f, 1f) * duration).toLong()); drag = Float.NaN },
-                    onDrag = { change, _ -> change.consume(); drag = (change.position.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = { if (!drag.isNaN()) seek((drag * duration).toLong().coerceIn(0L, duration)); drag = Float.NaN },
+                    onDrag = { change, _ -> change.consume(); drag = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) },
                 )
             },
     ) {
+        val progress = if (drag.isNaN()) (positionMs.toFloat() / duration).coerceIn(0f, 1f) else drag
+        val amplitudes = when {
+            !reactive -> rest
+            analysis != null -> if (playing) live.value else rest
+            demoPhase != null -> ProgressSignal.demo(style, demoPhase.value)
+            else -> demo
+        }
+        val inactive = lerp(NothingDarkGray, NothingGray, .36f)
+        val accent = if (colorArgb == PROGRESS_THEME_ACCENT) NothingRed else Color(colorArgb)
         when (style) {
             ProgressBarStyle.LINE -> {
                 val y = size.height / 2f
-                drawLine(NothingDarkGray, Offset(0f, y), Offset(size.width, y), 3.dp.toPx())
-                drawLine(NothingRed, Offset(0f, y), Offset(size.width * progress, y), 4.dp.toPx())
-                drawCircle(NothingWhite, 5.dp.toPx(), Offset(size.width * progress, y))
+                drawLine(inactive, Offset(0f, y), Offset(size.width, y), 3.dp.toPx(), StrokeCap.Round)
+                drawLine(accent, Offset(0f, y), Offset(size.width * progress, y), 4.dp.toPx(), StrokeCap.Round)
+                val r = minOf(5.dp.toPx(), size.width / 2f)
+                drawCircle(NothingWhite, r, Offset((size.width * progress).coerceIn(r, size.width - r), y))
             }
             ProgressBarStyle.RECTANGLE -> {
-                drawRect(NothingDarkGray, size = Size(size.width, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
-                drawRect(NothingRed, size = Size(size.width * progress, size.height * .22f), topLeft = Offset(0f, size.height * .39f))
+                val h = size.height * .25f
+                val top = Offset(0f, (size.height - h) / 2f)
+                drawRoundRect(inactive, top, Size(size.width, h), CornerRadius(3.dp.toPx()))
+                if (progress > 0f) {
+                    val w = size.width * progress
+                    drawRoundRect(accent, top, Size(w, h), CornerRadius(minOf(w / 2f, 3.dp.toPx())))
+                    drawRoundRect(lerp(accent, NothingWhite, .22f), top + Offset(0f, 1.dp.toPx()), Size(w, h * .22f), CornerRadius(2.dp.toPx()))
+                }
             }
-            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, duration, reactiveFrame, spectrum)
+            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, amplitudes, inactive, accent, intensity, paint)
             ProgressBarStyle.EQUALIZER, ProgressBarStyle.WAVEFORM -> {
-                val count = if (style == ProgressBarStyle.EQUALIZER) 48 else 72
-                val amplitudes = amplitudes(trackKey, count, style == ProgressBarStyle.EQUALIZER, reactiveFrame, spectrum)
+                val equalizer = style == ProgressBarStyle.EQUALIZER
+                // Make each dot physically legible, including the small style-picker tiles.
+                val count = minOf(ProgressSignal.COUNT, (size.width / 4.5.dp.toPx()).toInt().coerceAtLeast(1))
                 val spacing = size.width / count
-                amplitudes.forEachIndexed { index, amp ->
-                    val x = spacing * index + spacing / 2f
-                    val h = if (style == ProgressBarStyle.EQUALIZER) size.height * (.10f + amp * .78f) else size.height * (.12f + amp * .55f)
-                    val active = index + .5f <= progress * count
-                    val baseline = if (style == ProgressBarStyle.EQUALIZER) size.height - 5.dp.toPx() else size.height / 2f
-                    val segmentCenter = if (style == ProgressBarStyle.EQUALIZER) baseline - h / 2f else baseline
-                    drawSegment(x, segmentCenter, spacing * .34f, h, if (active) NothingRed else NothingDarkGray, segments)
+                val width = minOf(spacing * .70f, 4.8.dp.toPx())
+                val baseline = if (equalizer) size.height * .91f else size.height / 2f
+                val playedCount = (progress * count).roundToInt().coerceIn(0, count)
+                repeat(count) { index ->
+                    val amp = ProgressSignal.adjustIntensity(ProgressSignal.playedLevel(amplitudes, index, playedCount), intensity)
+                    val x = spacing * (index + .5f)
+                    val h = maxOf(width, size.height * (.10f + amp * .78f))
+                    val centerY = if (equalizer) baseline - h / 2f else baseline
+                    val active = index < playedCount
+                    val color = if (active) accent else inactive
+                    drawSegment(x, centerY, width, h, color, segments, equalizer, amp)
                 }
-                drawLine(NothingWhite, Offset(size.width * progress, size.height * .08f), Offset(size.width * progress, size.height * .92f), 2.dp.toPx())
+                val markerX = (size.width * progress).coerceIn(1.dp.toPx().coerceAtMost(size.width / 2), size.width - 1.dp.toPx().coerceAtMost(size.width / 2))
+                drawLine(NothingSurface, Offset(markerX, size.height * .06f), Offset(markerX, size.height * .94f), 5.dp.toPx(), StrokeCap.Round)
+                drawLine(NothingWhite, Offset(markerX, size.height * .06f), Offset(markerX, size.height * .94f), 2.dp.toPx(), StrokeCap.Round)
             }
         }
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, durationMs: Long, frame: GlyphFrame?, spectrum: List<Float>) {
-    val center = Offset(size.width / 2f, size.height / 2f)
-    val count = 72
-    val radius = size.minDimension * .255f
-    val maxLength = size.minDimension * .20f
-    val energy = spectrumEnergy(spectrum) ?: frame?.brightness?.average()?.coerceIn(.05, 1.0)?.toFloat() ?: .45f
-    val beatPulse = (.25f + energy * 2.2f).coerceIn(.25f, 1.35f)
-    repeat(count) { i ->
-        val angle = (i.toFloat() / count * Math.PI * 2f).toFloat() - Math.PI.toFloat() / 2f
-        val texture = spectrumValue(spectrum, i, count) ?: frameAmplitude(frame, i, count) ?: (.38f + .62f * kotlin.math.abs(sin(i * .47f + .35f)))
-        val amp = (texture * .28f + beatPulse * .72f).coerceIn(.12f, 1.35f)
-        val length = size.minDimension * (.07f + amp * .25f)
-        val start = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
-        val end = Offset(center.x + cos(angle) * (radius + length), center.y + sin(angle) * (radius + length))
-        val active = i.toFloat() / count <= progress
-        val color = if (active) NothingRed else NothingDarkGray
-        when (segments) {
-            ProgressSegmentStyle.FULL -> drawLine(color, start, end, 3.2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
-            ProgressSegmentStyle.DOT, ProgressSegmentStyle.SQUARE -> {
-                val pieces = if (segments == ProgressSegmentStyle.DOT) 7 else 5
-                repeat(pieces) { piece ->
-                    val t = (piece + 1f) / pieces
-                    val point = Offset(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t)
-                    if (segments == ProgressSegmentStyle.DOT) drawCircle(color, 2.2.dp.toPx(), point)
-                    else drawRect(color, Offset(point.x - 2.4.dp.toPx(), point.y - 2.4.dp.toPx()), Size(4.8.dp.toPx(), 4.8.dp.toPx()))
-                }
-            }
-        }
-    }
-    val markerAngle = progress * Math.PI.toFloat() * 2f - Math.PI.toFloat() / 2f
-    drawCircle(NothingWhite, 4.dp.toPx(), Offset(center.x + cos(markerAngle) * (radius + maxLength + 7.dp.toPx()), center.y + sin(markerAngle) * (radius + maxLength + 7.dp.toPx())))
-    drawCircle(NothingSurface, radius * .72f, center)
-    drawCircle(NothingDarkGray, radius * .72f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
-    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER }
-    paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-    paint.textSize = 16.dp.toPx()
-    paint.color = android.graphics.Color.WHITE
-    drawContext.canvas.nativeCanvas.drawText(formatDuration(positionMs), center.x, center.y + 5.dp.toPx(), paint)
-    paint.typeface = android.graphics.Typeface.DEFAULT
-    paint.textSize = 9.dp.toPx()
-    paint.color = android.graphics.Color.rgb(145, 145, 145)
-    drawContext.canvas.nativeCanvas.drawText("${(progress * 100).toInt()}%", center.x, center.y + 23.dp.toPx(), paint)
-}
-
-private fun frameAmplitude(frame: GlyphFrame?, index: Int, count: Int): Float? {
-    if (frame == null || frame.brightness.maxOrNull() ?: 0f <= .02f) return null
-    val x = (index.toFloat() / count * frame.width).toInt().coerceIn(0, frame.width - 1)
-    val value = (0 until frame.height).maxOfOrNull { y -> frame.brightness[y * frame.width + x] } ?: return null
-    val peak = frame.brightness.maxOrNull()?.coerceAtLeast(.02f) ?: return null
-    return (value / peak).coerceIn(.2f, 1f)
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSegment(x: Float, y: Float, width: Float, height: Float, color: Color, style: ProgressSegmentStyle) {
+private fun DrawScope.drawSegment(x: Float, y: Float, width: Float, height: Float, color: Color, style: ProgressSegmentStyle, equalizer: Boolean, intensity: Float) {
+    if (width <= 0f) return
     when (style) {
-        ProgressSegmentStyle.FULL -> drawRoundRect(color, Offset(x - width / 2f, y - height / 2f), Size(width, height), androidx.compose.ui.geometry.CornerRadius(width / 2f))
+        ProgressSegmentStyle.FULL -> {
+            val top = Offset(x - width / 2f, y - height / 2f)
+            drawRoundRect(color, top, Size(width, height), CornerRadius(width / 2f))
+            drawRoundRect(lerp(color, NothingWhite, .29f), top + Offset(width * .18f, width * .18f), Size(width * .23f, (height - width * .36f).coerceAtLeast(0f)), CornerRadius(width / 3f))
+        }
         ProgressSegmentStyle.DOT, ProgressSegmentStyle.SQUARE -> {
-            val count = (height / (width * 1.65f)).toInt().coerceAtLeast(1)
-            repeat(count) { index ->
-                val cy = y - height / 2f + width / 2f + index * (height - width) / count.coerceAtLeast(1)
-                if (style == ProgressSegmentStyle.DOT) drawCircle(color, width / 2f, Offset(x, cy))
-                else drawRect(color, Offset(x - width / 2f, cy - width / 2f), Size(width, width))
+            val pitch = width * 1.40f
+            val rows = ((height - width) / if (equalizer) pitch else pitch * 2f).coerceAtLeast(0f)
+            val maxRow = ceil(rows).toInt()
+            val first = if (equalizer) 0 else -maxRow
+            for (row in first..maxRow) {
+                val distance = kotlin.math.abs(row)
+                // Partial edge beads change size continuously rather than jumping a full row.
+                val fill = (rows - distance + 1f).coerceIn(0f, 1f)
+                if (fill <= .01f) continue
+                val cy = if (equalizer) y + height / 2f - width / 2f - row * pitch else y + row * pitch
+                val edge = distance / (rows + 1f)
+                val tint = lerp(color, NothingWhite, (.015f + .075f * intensity) * (1f - edge * .6f))
+                drawBead(Offset(x, cy), width * (.76f + intensity * .24f) * fill, tint, style)
             }
         }
     }
 }
 
-private fun amplitudes(key: String?, count: Int, equalizer: Boolean, frame: GlyphFrame?, spectrum: List<Float>): List<Float> {
-    if (spectrum.isNotEmpty()) return List(count) { index -> spectrumValue(spectrum, index, count) ?: .08f }
-    frame?.let { current ->
-        val peak = current.brightness.maxOrNull() ?: 0f
-        if (peak > 0.02f) {
-            return List(count) { index ->
-                val start = index * current.width / count
-                val end = ((index + 1) * current.width / count).coerceAtLeast(start + 1)
-                val value = (start until end).maxOfOrNull { x ->
-                    (0 until current.height).maxOfOrNull { y -> current.brightness[y * current.width + x] } ?: 0f
-                } ?: 0f
-                (value / peak).coerceIn(.08f, 1f)
-            }
+private fun DrawScope.drawBead(center: Offset, width: Float, color: Color, style: ProgressSegmentStyle) {
+    val shadow = lerp(color, NothingSurface, .62f)
+    val shine = lerp(color, NothingWhite, .24f)
+    val radius = width / 2f
+    if (style == ProgressSegmentStyle.DOT) {
+        drawCircle(shadow, radius, center + Offset(0f, width * .12f))
+        drawCircle(color, radius * .90f, center)
+        drawCircle(shine, radius * .34f, center - Offset(radius * .24f, radius * .27f))
+    } else {
+        val top = center - Offset(radius, radius)
+        drawRoundRect(shadow, top + Offset(0f, width * .12f), Size(width, width), CornerRadius(width * .15f))
+        drawRoundRect(color, top, Size(width * .92f, width * .92f), CornerRadius(width * .15f))
+        drawRoundRect(shine, top + Offset(width * .12f, width * .12f), Size(width * .68f, width * .18f), CornerRadius(width * .08f))
+    }
+}
+
+private fun DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, amplitudes: FloatArray, inactive: Color, accent: Color, intensity: Float, paint: android.graphics.Paint) {
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val radius = size.minDimension * .245f
+    val rim = size.minDimension * .465f
+    val count = minOf(ProgressSignal.COUNT, (radius * 6.28f / 3.5.dp.toPx()).toInt().coerceAtLeast(8))
+    val width = minOf(4.6.dp.toPx(), radius * 6.28f / count * .65f)
+    drawCircle(NothingSurface, radius * .86f, center)
+    drawCircle(inactive, radius * .86f, center, style = Stroke(width = 1.dp.toPx()))
+    drawCircle(inactive.copy(alpha = .45f), rim, center, style = Stroke(width = 1.dp.toPx()))
+    val playedCount = (progress * count).roundToInt().coerceIn(0, count)
+    repeat(count) { i ->
+        val angle = i.toFloat() / count * (2f * Math.PI.toFloat()) - Math.PI.toFloat() / 2f
+        val unit = Offset(cos(angle), sin(angle))
+        val amp = ProgressSignal.adjustIntensity(ProgressSignal.playedLevel(amplitudes, i, playedCount), intensity)
+        val length = (rim - radius - width) * (.18f + amp * .82f)
+        val start = center + unit * radius
+        val end = center + unit * (radius + length)
+        val color = if (i < playedCount) accent else inactive
+        if (segments == ProgressSegmentStyle.FULL) {
+            drawLine(lerp(color, NothingSurface, .62f), start, end, width, StrokeCap.Round)
+            drawLine(color, start, end, width * .80f, StrokeCap.Round)
+            drawCircle(lerp(color, NothingWhite, .20f), width * .24f, end)
+        } else {
+            val pitch = width * 1.40f
+            val pieces = (length / pitch).toInt() + 1
+            repeat(pieces) { piece -> drawBead(start + unit * (piece * pitch), width, color, segments) }
         }
     }
-    var seed = (key ?: "empty").hashCode().toLong() xor if (equalizer) 991L else 31337L
-    return List(count) {
-        seed = seed * 6364136223846793005L + 1442695040888963407L
-        val noise = ((seed ushr 33) and 0xFFFF).toFloat() / 0xFFFF
-        (.14f + noise * .86f) * (.55f + .45f * kotlin.math.abs(sin(it * .31f + .8f))).toFloat()
+    val markerAngle = progress * (2f * Math.PI.toFloat()) - Math.PI.toFloat() / 2f
+    drawCircle(NothingWhite, minOf(3.5.dp.toPx(), size.minDimension * .032f), center + Offset(cos(markerAngle), sin(markerAngle)) * rim)
+    // The tiny preset tiles are intentionally icon-like, not illegible clocks.
+    if (size.minDimension >= 96.dp.toPx()) {
+        paint.textSize = minOf(20.dp.toPx(), radius * .46f)
+        paint.color = NothingWhite.toArgb()
+        drawContext.canvas.nativeCanvas.drawText(formatDuration(positionMs), center.x, center.y + paint.textSize * .10f, paint)
+        paint.textSize = minOf(11.dp.toPx(), radius * .27f)
+        paint.color = NothingGray.toArgb()
+        drawContext.canvas.nativeCanvas.drawText("${(progress * 100).toInt()}%", center.x, center.y + radius * .40f, paint)
     }
 }
-
-private fun spectrumValue(spectrum: List<Float>, index: Int, count: Int): Float? {
-    if (spectrum.isEmpty()) return null
-    return spectrum[(index * spectrum.size / count).coerceIn(0, spectrum.lastIndex)].coerceIn(.04f, 1f)
-}
-
-private fun spectrumEnergy(spectrum: List<Float>): Float? = spectrum.takeIf { it.isNotEmpty() }?.average()?.toFloat()?.coerceIn(.04f, 1f)

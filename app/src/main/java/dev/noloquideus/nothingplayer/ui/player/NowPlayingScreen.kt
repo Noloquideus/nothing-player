@@ -106,7 +106,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
-    val spectrum by glyphViewModel.spectrum.collectAsStateWithLifecycle()
+    val analysis = glyphViewModel.analysis
     val glyphSettings by glyphViewModel.settings.collectAsStateWithLifecycle()
     val glyphStatus by glyphViewModel.glyphStatus.collectAsStateWithLifecycle()
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
@@ -237,7 +237,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             // underneath it.
             if (!openAudioOnStart) {
                 Box(Modifier.graphicsLayer { alpha = controlsAlpha }) {
-                    PlayerDock(track, playback, frame, spectrum, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
+                    PlayerDock(track, playback, analysis, panel, globalProgress, { panel = PlayerPanel.LYRICS }, { panel = PlayerPanel.AUDIO }, { panel = PlayerPanel.GLYPH }, { track?.let { onOpenAudioDna(it.uri) } }, { showQueueMenu = true }, viewModel::previous, viewModel::next, viewModel::togglePlayPause, viewModel::cycleRepeatMode, viewModel::toggleShuffle, viewModel::seekTo)
                 }
             }
         }
@@ -729,7 +729,7 @@ private fun gainToDb(value: Float): Int = (value * 12f).toInt()
 }
 
 @Composable
-private fun PlayerDock(track: Track?, state: PlaybackState, reactiveFrame: GlyphFrame, spectrum: List<Float>, selected: PlayerPanel, globalProgress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
+private fun PlayerDock(track: Track?, state: PlaybackState, analysis: kotlinx.coroutines.flow.StateFlow<dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame>, selected: PlayerPanel, globalProgress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, lyrics: () -> Unit, audio: () -> Unit, glyph: () -> Unit, audioDna: () -> Unit, more: () -> Unit, previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, repeat: () -> Unit, shuffle: () -> Unit, seek: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (selected == PlayerPanel.LYRICS) {
             LyricsMiniDock(track, state, previous, next, toggle, seek)
@@ -737,7 +737,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, reactiveFrame: Glyph
             val effectiveStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle
             val effectiveSegments = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle
             Box(
-                Modifier.fillMaxWidth().height(if (effectiveStyle == ProgressBarStyle.RADIAL) 250.dp else 63.dp),
+                Modifier.fillMaxWidth().height(if (effectiveStyle == ProgressBarStyle.RADIAL) 250.dp else if (effectiveStyle == ProgressBarStyle.WAVEFORM || effectiveStyle == ProgressBarStyle.EQUALIZER) 76.dp else 63.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 StyledProgressBar(
@@ -750,9 +750,11 @@ private fun PlayerDock(track: Track?, state: PlaybackState, reactiveFrame: Glyph
                     // The global style is used only when that setting is explicitly GLOBAL.
                     style = effectiveStyle,
                     segments = effectiveSegments,
-                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 220.dp else 63.dp,
-                    reactiveFrame = reactiveFrame,
-                    spectrum = spectrum,
+                    height = if (effectiveStyle == ProgressBarStyle.RADIAL) 220.dp else if (effectiveStyle == ProgressBarStyle.WAVEFORM || effectiveStyle == ProgressBarStyle.EQUALIZER) 76.dp else 63.dp,
+                    analysis = analysis,
+                    playing = state.isPlaying,
+                    intensity = globalProgress.intensity,
+                    colorArgb = globalProgress.colorArgb,
                     onSeekFinished = seek,
                 )
             }

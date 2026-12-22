@@ -18,6 +18,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Changed
 
+- Give player progress indicators dimensional segments, higher contrast and genuine waveform/spectrum response across the played section, animated settings previews, adjustable sensitivity and custom colors.
+
 - Redesign Settings with distinct navigation, toggle and selected states; split Appearance into theme, motion and player progress, preview real progress styles, clarify Playback and remove the duplicate Studio shortcut. Improve Theme Studio preset cards and preview accuracy.
 - Add library transfer and personal design to the roadmap.
 - Add an Experimental settings page for unfinished work.

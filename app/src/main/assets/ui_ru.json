@@ -1309,5 +1309,13 @@
   "Data & permissions": "Данные и разрешения",
   "Changes apply immediately. Save a preset to return to this design later.": "Изменения применяются сразу. Сохрани пресет, чтобы вернуться к оформлению.",
   "Choose a heading to preview the screen.": "Выбери заголовок, чтобы увидеть его в предпросмотре.",
-  "This tile is hidden": "Эта плитка скрыта"
+  "This tile is hidden": "Эта плитка скрыта",
+  "REACTION & COLOR": "РЕАКЦИЯ И ЦВЕТ",
+  "Music sensitivity": "Чувствительность к музыке",
+  "Controls how strongly the played section reacts to music.": "Регулирует силу реакции проигранного участка на музыку.",
+  "Select a reactive style to adjust sensitivity.": "Выбери реагирующий на музыку стиль для настройки чувствительности.",
+  "Progress color": "Цвет индикатора",
+  "Use theme accent": "Акцент текущей темы",
+  "Custom HEX color": "Свой цвет HEX",
+  "Apply": "Применить"
 }
