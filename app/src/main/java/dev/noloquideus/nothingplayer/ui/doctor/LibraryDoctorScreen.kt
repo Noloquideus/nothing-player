@@ -1,5 +1,10 @@
 package dev.noloquideus.nothingplayer.ui.doctor
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,10 +87,10 @@ import kotlin.math.roundToInt
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private val SurfaceBlack = Color(0xFF090909)
-private val Card = Color(0xFF171717)
-private val CardSoft = Color(0xFF202020)
-private val Muted = Color(0xFF9A9A9A)
+private val SurfaceBlack get() = NothingBlack
+private val Card get() = NothingSurface
+private val CardSoft get() = NothingSurfaceHigh
+private val Muted get() = NothingGray
 private val Green = Color(0xFF70D2AD)
 private val Amber = Color(0xFFE0B15D)
 
@@ -189,7 +194,7 @@ fun LibraryDoctorScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text(tr("Library doctor"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(tr("Library doctor"), color = NothingWhite, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Icon(Icons.Default.InsertDriveFile, tr("Report"), tint = Muted, modifier = Modifier.size(20.dp))
             }
         }
@@ -310,7 +315,7 @@ private fun DoctorSummary(report: DoctorReport, scanning: Boolean, onRun: () -> 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CoverageRing(report.available, report.total)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(tr("Library available"), color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Library available"), color = NothingWhite, fontWeight = FontWeight.Bold)
                     Text("${report.available} of ${report.total} tracks ready to play", color = Muted, fontSize = 12.sp)
                     Text(if (scanning) tr("Scanning…") else tr("Last scan: ready"), color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                 }
@@ -332,12 +337,12 @@ private fun RecentlyRemovedCard(
 ) {
     Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr("Recently removed"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Recently removed"), color = NothingWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(tr("Tracks are kept with their files until you choose an action."), color = Muted, fontSize = 11.sp)
             tracks.take(50).forEach { track ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
-                        Text(track.title, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                        Text(track.title, color = NothingWhite, fontSize = 12.sp, maxLines = 1)
                         Text(track.artist, color = Muted, fontSize = 10.sp, maxLines = 1)
                     }
                     TextButton(onClick = { onRestore(track) }) { Text(tr("RESTORE"), color = Green, fontSize = 10.sp) }
@@ -354,14 +359,14 @@ private fun CoverageRing(available: Int, total: Int) {
     val percentage = if (total == 0) 100 else (available * 100f / total).roundToInt()
     Surface(color = Color.Transparent, shape = RoundedCornerShape(50.dp), modifier = Modifier.size(96.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("$percentage%", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("$percentage%", color = NothingWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(tr("COVERAGE"), color = Muted, fontSize = 7.sp)
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+private fun SectionTitle(text: String) = Text(text, color = NothingWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
 
 @Composable
 private fun IssueRow(title: String, count: Int, icon: ImageVector, tint: Color, tracks: List<Track>, files: List<String> = emptyList(), repairLabel: String? = null, selectedIssue: (Issue) -> Unit) {
@@ -370,7 +375,7 @@ private fun IssueRow(title: String, count: Int, icon: ImageVector, tint: Color, 
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, title, tint = tint, modifier = Modifier.size(19.dp))
-            Text(title, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp).weight(1f))
+            Text(title, color = NothingWhite, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp).weight(1f))
             Text(count.toString(), color = if (count > 0) tint else Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("›", color = Muted, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
         }
@@ -382,13 +387,13 @@ private fun AudioDnaCard(report: DoctorReport, tracks: List<Track>, repository: 
     Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Audio DNA status"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Audio DNA status"), color = NothingWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Icon(Icons.Default.GraphicEq, tr("Audio DNA"), tint = NothingRed)
             }
             val total = report.available.coerceAtLeast(1)
             val progress = (report.dnaAnalyzed.toFloat() / total).coerceIn(0f, 1f)
-            Text("${report.dnaAnalyzed} / ${report.available}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("${report.dnaAnalyzed} / ${report.available}", color = NothingWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("Tracks analyzed · ${(progress * 100).roundToInt()}%", color = Muted, fontSize = 11.sp)
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
             DnaCountRow(tr("Completed"), report.dnaAnalyzed, Green)
@@ -412,7 +417,7 @@ private fun AudioDnaCard(report: DoctorReport, tracks: List<Track>, repository: 
 private fun DnaCountRow(label: String, value: Int, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("•", color = color, fontSize = 18.sp)
-        Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp).weight(1f))
+        Text(label, color = NothingWhite, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp).weight(1f))
         Text(value.toString(), color = color, fontSize = 12.sp)
     }
 }
@@ -421,7 +426,7 @@ private fun DnaCountRow(label: String, value: Int, color: Color) {
 private fun StorageCard(storage: StorageReport) {
     Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(formatBytes(storage.total), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(formatBytes(storage.total), color = NothingWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
             StorageRow(tr("Audio"), storage.audio, NothingRed)
             StorageRow(tr("Artwork"), storage.artwork, Color.LightGray)
@@ -436,7 +441,7 @@ private fun StorageRow(label: String, bytes: Long, color: Color) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("●", color = color, fontSize = 10.sp)
         Text(label, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp).weight(1f))
-        Text(formatBytes(bytes), color = Color.White, fontSize = 11.sp)
+        Text(formatBytes(bytes), color = NothingWhite, fontSize = 11.sp)
     }
 }
 

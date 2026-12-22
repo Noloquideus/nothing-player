@@ -1,5 +1,10 @@
 package dev.noloquideus.nothingplayer.ui.backup
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -75,10 +80,10 @@ import java.util.Locale
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private val SurfaceBlack = Color(0xFF090909)
-private val Card = Color(0xFF171717)
-private val CardSoft = Color(0xFF232323)
-private val Muted = Color(0xFF9A9A9A)
+private val SurfaceBlack get() = NothingBlack
+private val Card get() = NothingSurface
+private val CardSoft get() = NothingSurfaceHigh
+private val Muted get() = NothingGray
 private val Green = Color(0xFF70D2AD)
 
 @Composable
@@ -160,7 +165,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text(tr("Backup & recovery"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(tr("Backup & recovery"), color = NothingWhite, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Icon(Icons.Default.Backup, tr("Backup"), tint = Muted)
             }
         }
@@ -175,7 +180,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                 onRestore = { showRestoreInfo = true },
             )
         }
-        item { Text(tr("BACKUP CONTENTS"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        item { Text(tr("BACKUP CONTENTS"), color = NothingWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         item { ContentRow("Audio files", formatBytes(audioBytes(tracks)), Icons.Default.LibraryMusic, mode == BackupMode.FULL) }
         item { ContentRow(tr("Artists & playlists"), "${tracks.size} tracks", Icons.Default.LibraryMusic, true) }
         item { ContentRow(tr("Artwork & lyrics"), formatBytes(tracks.sumOf { (it.artwork?.size ?: 0).toLong() }), Icons.Default.Image, true) }
@@ -187,7 +192,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(tr("Automatic backup"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("Automatic backup"), color = NothingWhite, fontWeight = FontWeight.Bold)
                             Text(tr("Every week"), color = Muted, fontSize = 11.sp)
                         }
                         Switch(checked = automatic, onCheckedChange = {
@@ -198,7 +203,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                     Row(Modifier.fillMaxWidth().clickable { backupLauncher.launch(null) }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, tr("Destination"), tint = Muted, modifier = Modifier.size(18.dp))
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                            Text(tr("Backup destination"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("Backup destination"), color = NothingWhite, fontWeight = FontWeight.Bold)
                             Text(tr(if (destination.startsWith("content:")) dev.noloquideus.nothingplayer.data.StorageLocations(context).backupLabel() else "Not selected"), color = Muted, fontSize = 11.sp)
                         }
                         Text("›", color = Muted, fontSize = 22.sp)
@@ -206,7 +211,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
                 }
             }
         }
-        item { Text(tr("BACKUP HISTORY"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        item { Text(tr("BACKUP HISTORY"), color = NothingWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         if (history.isEmpty()) {
             item { Text(tr("No backups created on this device"), color = Muted, fontSize = 12.sp) }
         } else {
@@ -218,15 +223,15 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
         item {
             Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(tr("Restore mode"), color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Restore mode"), color = NothingWhite, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = restoreMode == RestoreMode.MERGE, onClick = { restoreMode = RestoreMode.MERGE })
-                        Text(tr("Merge library"), color = Color.White, fontSize = 12.sp)
+                        Text(tr("Merge library"), color = NothingWhite, fontSize = 12.sp)
                         Text("  Add missing data", color = Muted, fontSize = 10.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = restoreMode == RestoreMode.REPLACE, onClick = { restoreMode = RestoreMode.REPLACE })
-                        Text(tr("Replace library"), color = Color.White, fontSize = 12.sp)
+                        Text(tr("Replace library"), color = NothingWhite, fontSize = 12.sp)
                         Text("  Safe preview only", color = Muted, fontSize = 10.sp)
                     }
                 }
@@ -245,13 +250,13 @@ private fun SummaryCard(trackCount: Int, storage: Long, busy: Boolean, mode: Bac
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CheckCircle, tr("Protected"), tint = Green, modifier = Modifier.size(26.dp))
                 Column(Modifier.padding(start = 10.dp)) {
-                    Text(tr("Library protected"), color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Library protected"), color = NothingWhite, fontWeight = FontWeight.Bold)
                     Text(if (busy) tr("Backup in progress…") else tr("Last verified backup · ready"), color = Muted, fontSize = 11.sp)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column { Text(tr("Library size"), color = Muted, fontSize = 11.sp); Text(formatBytes(storage), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                Column { Text(tr("Tracks backed up"), color = Muted, fontSize = 11.sp); Text(trackCount.toString(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                Column { Text(tr("Library size"), color = Muted, fontSize = 11.sp); Text(formatBytes(storage), color = NothingWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                Column { Text(tr("Tracks backed up"), color = Muted, fontSize = 11.sp); Text(trackCount.toString(), color = NothingWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = onBackup, enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) { Icon(Icons.Default.Backup, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(tr("Back up"), fontSize = 11.sp) }
@@ -270,8 +275,8 @@ private fun SummaryCard(trackCount: Int, storage: Long, busy: Boolean, mode: Bac
 private fun ContentRow(title: String, value: String, icon: ImageVector, included: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, title, tint = if (included) Muted else Color.DarkGray, modifier = Modifier.size(18.dp))
-        Text(title, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp).weight(1f))
-        Text(value, color = if (included) Color.White else Muted, fontSize = 11.sp)
+        Text(title, color = NothingWhite, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp).weight(1f))
+        Text(value, color = if (included) NothingWhite else Muted, fontSize = 11.sp)
     }
 }
 
@@ -282,7 +287,7 @@ private fun HistoryRow(parts: List<String>) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.CheckCircle, tr("Verified"), tint = Green, modifier = Modifier.size(18.dp))
             Column(Modifier.padding(start = 9.dp).weight(1f)) {
-                Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time)), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time)), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text("${parts.getOrNull(1).orEmpty()} · ${parts.getOrNull(2).orEmpty()}", color = Muted, fontSize = 10.sp)
             }
             Icon(Icons.Default.MoreVert, tr("More"), tint = Muted, modifier = Modifier.size(18.dp))

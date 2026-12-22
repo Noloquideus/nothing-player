@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,7 @@ fun LyricsSourceSheet(
     onOrderChanged: (List<LyricsSource>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Black) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = NothingBlack) {
         Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
             Spacer(Modifier.height(4.dp))
             order.forEach { source ->

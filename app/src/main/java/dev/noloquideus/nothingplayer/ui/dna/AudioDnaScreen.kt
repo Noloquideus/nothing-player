@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.dna
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,7 +110,7 @@ fun AudioDnaScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                     Spacer(Modifier.weight(1f))
-                    Text(tr("AUDIO DNA"), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("AUDIO DNA"), color = NothingWhite, style = MaterialTheme.typography.titleLarge)
                 }
                 Spacer(Modifier.height(8.dp))
             }

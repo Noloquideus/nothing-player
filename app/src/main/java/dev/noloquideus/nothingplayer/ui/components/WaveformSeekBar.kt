@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingDarkGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import kotlin.math.max
 
 @Composable
@@ -81,7 +84,7 @@ fun WaveformSeekBar(
         bars.forEachIndexed { index, amplitude ->
             val x = spacing * index + spacing / 2f
             val halfHeight = (size.height * (0.12f + amplitude * 0.38f)).coerceAtLeast(3.dp.toPx())
-            val color = if (index + 0.5f <= activeBars) NothingRed else Color(0xFF5A5A5A)
+            val color = if (index + 0.5f <= activeBars) NothingRed else NothingDarkGray
             drawRoundRect(
                 color = color,
                 topLeft = Offset(x - barWidth / 2f, centerY - halfHeight),
@@ -92,7 +95,7 @@ fun WaveformSeekBar(
         if (showMarker) {
             val markerX = size.width * progress
             drawRoundRect(
-                color = Color.White,
+                color = NothingWhite,
                 topLeft = Offset(markerX - 2.dp.toPx(), centerY - size.height * 0.43f),
                 size = Size(4.dp.toPx(), size.height * 0.86f),
                 cornerRadius = CornerRadius(2.dp.toPx()),

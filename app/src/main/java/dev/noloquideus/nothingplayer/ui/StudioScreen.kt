@@ -48,8 +48,13 @@ import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
 import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
-import dev.noloquideus.nothingplayer.ui.theme.NothingRed
-import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.style.TextOverflow
+import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
+import dev.noloquideus.nothingplayer.ui.theme.DesignTile
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
 import dev.noloquideus.nothingplayer.ui.mixer.CrossfadeGraph
 import kotlinx.coroutines.flow.combine
 import kotlin.math.log2
@@ -129,37 +134,41 @@ fun StudioScreen(
             ?: staticGlyphFrame(studioState.glyphSettings.mode)
     }
 
+    val theme = LocalDesignState.current.active
+    val columns = theme.columns.coerceIn(1, 4)
+    val tiles = theme.orderedTiles(listOf(
+        DesignTile.STUDIO_GLYPH, DesignTile.STUDIO_EQ, DesignTile.STUDIO_DSP,
+        DesignTile.STUDIO_AUDIO_LAB, DesignTile.STUDIO_MIXER, DesignTile.STUDIO_SPEED,
+    ))
+    val gap = theme.spacing.dp
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(tr("STUDIO"), tr("Make music feel different"), onBack) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioGlyphTile(
-                        frame = if (studioState.glyphIsLive) studioState.glyphFrame else staticFrame,
-                        onClick = onOpenGlyph,
-                        modifier = Modifier.weight(1f).aspectRatio(1f),
-                    )
-                    StudioAudioFxTile(
-                        settings = studioState.equalizer,
-                        onClick = onOpenEqualizer,
-                        modifier = Modifier.weight(1f).aspectRatio(1f),
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioDspPerformanceTile(
-                        onOpenDspPerformance,
-                        Modifier.weight(1f).aspectRatio(1f),
-                    )
-                    StudioAudioLabTile(studioState.inputSignalMetrics, studioState.signalMetrics, onOpenAudioLab, Modifier.weight(1f).aspectRatio(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioMixerTile(
-                        studioState.playback.crossfadeEnabled,
-                        studioState.playback.crossfadeDurationMs,
-                        studioState.playback.crossfadePreset,
-                        onOpenMixer,
-                        Modifier.weight(1f).aspectRatio(1f),
-                    )
-                    StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, Modifier.weight(1f).aspectRatio(1f))
+        ScreenChrome(theme.headerTitle(DesignHeader.STUDIO, tr("STUDIO")), tr("Make music feel different"), onBack) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+                tiles.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        row.forEach { id ->
+                            key(id) {
+                                val modifier = Modifier.weight(1f).aspectRatio(if (columns == 1) 1.65f else 1f)
+                                when (id) {
+                                    DesignTile.STUDIO_GLYPH -> StudioGlyphTile(
+                                        if (studioState.glyphIsLive) studioState.glyphFrame else staticFrame,
+                                        onOpenGlyph, modifier,
+                                    )
+                                    DesignTile.STUDIO_EQ -> StudioAudioFxTile(studioState.equalizer, onOpenEqualizer, modifier)
+                                    DesignTile.STUDIO_DSP -> StudioDspPerformanceTile(onOpenDspPerformance, modifier)
+                                    DesignTile.STUDIO_AUDIO_LAB -> StudioAudioLabTile(studioState.inputSignalMetrics, studioState.signalMetrics, onOpenAudioLab, modifier)
+                                    DesignTile.STUDIO_MIXER -> StudioMixerTile(
+                                        studioState.playback.crossfadeEnabled, studioState.playback.crossfadeDurationMs,
+                                        studioState.playback.crossfadePreset, onOpenMixer, modifier,
+                                    )
+                                    DesignTile.STUDIO_SPEED -> StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, modifier)
+                                    else -> Unit
+                                }
+                            }
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -169,7 +178,7 @@ fun StudioScreen(
 
 @Composable
 private fun StudioGlyphTile(frame: GlyphFrame, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile("GLYPH", onClick, modifier) {
+    StudioNamedTile(DesignTile.STUDIO_GLYPH, "GLYPH", onClick, modifier) {
         MiniGlyphMatrix(frame, Modifier.fillMaxSize())
     }
 }
@@ -177,7 +186,7 @@ private fun StudioGlyphTile(frame: GlyphFrame, onClick: () -> Unit, modifier: Mo
 
 @Composable
 private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile(tr("EQUALIZER"), onClick, modifier) {
+    StudioNamedTile(DesignTile.STUDIO_EQ, tr("EQUALIZER"), onClick, modifier) {
         EqualizerMiniGraph(settings.gains, settings.preampDb, settings.enabled, Modifier.fillMaxSize())
     }
 }
@@ -185,7 +194,7 @@ private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, 
 
 @Composable
 private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile(tr("SPEED / PITCH"), onClick, modifier) {
+    StudioNamedTile(DesignTile.STUDIO_SPEED, tr("SPEED / PITCH"), onClick, modifier) {
         val numbers = visualEnvelope(MotionEffect.STUDIO_NUMBERS, listOf(speed, pitchSemitones.toFloat()), epsilon = .005f)
         Box(Modifier.fillMaxSize()) {
             SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
@@ -193,7 +202,7 @@ private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Un
             Text(
                 "${"%.2f".format(shownSpeed)}× · ${"%+.0f".format(shownPitch)} st",
                 Modifier.align(Alignment.BottomCenter),
-                color = Color.LightGray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -203,14 +212,14 @@ private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Un
 
 @Composable
 private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMetrics, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile(tr("AUDIO LAB"), onClick, modifier) {
+    StudioNamedTile(DesignTile.STUDIO_AUDIO_LAB, tr("AUDIO LAB"), onClick, modifier) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(tr("IN"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            Text(tr("IN"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             AudioLabMiniMonitor(input, Modifier.fillMaxWidth().weight(1f))
-            Text(tr("OUT"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+            Text(tr("OUT"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             AudioLabMiniMonitor(output, Modifier.fillMaxWidth().weight(1f))
             if (output.excludesSystemPostEffect) {
-                Text(tr("AudioFX post-effect is outside Media3 PCM"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                Text(tr("AudioFX post-effect is outside Media3 PCM"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -219,8 +228,8 @@ private fun StudioAudioLabTile(input: AudioSignalMetrics, output: AudioSignalMet
 
 @Composable
 private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: CrossfadePreset, onClick: () -> Unit, modifier: Modifier) {
-    StudioNamedTile(tr("MIXER"), onClick, modifier) {
-        CrossfadeGraph(durationMs, enabled, preset, Modifier.fillMaxSize())
+    StudioNamedTile(DesignTile.STUDIO_MIXER, tr("MIXER"), onClick, modifier) {
+        CrossfadeGraph(durationMs, enabled, preset, Modifier.fillMaxSize(), accent = LocalStudioAccent.current)
     }
 }
 
@@ -228,14 +237,14 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: Crossfad
 @Composable
 private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
     val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
-    StudioNamedTile(tr("DSP PERFORMANCE"), onClick, modifier) {
+    StudioNamedTile(DesignTile.STUDIO_DSP, tr("DSP PERFORMANCE"), onClick, modifier) {
         val liveTint = visualEnvelope(MotionEffect.STUDIO_DSP_STATUS, listOf(if (snapshot.live) 1f else 0f))
         Box(Modifier.fillMaxSize()) {
             StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
             Text(
                 if (snapshot.live) tr("LIVE") else tr("WAITING"),
                 Modifier.align(Alignment.BottomEnd),
-                color = androidx.compose.ui.graphics.lerp(Color.Gray, Color(0xFF3FC98A), liveTint.value[0]),
+                color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant, Color(0xFF3FC98A), liveTint.value[0]),
                 style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -244,16 +253,26 @@ private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
 
 
 @Composable
-private fun StudioNamedTile(title: String, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier, color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall)
+private fun StudioNamedTile(id: DesignTile, title: String, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+    val theme = LocalDesignState.current.active
+    val tile = theme.resolveTile(id, title)
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        color = tile.surface.copy(alpha = tile.alpha),
+        contentColor = theme.text,
+        shape = RoundedCornerShape(tile.radius.dp),
+    ) {
+        Column(Modifier.fillMaxSize().padding(tile.padding.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tile.title, color = theme.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                content()
+                CompositionLocalProvider(LocalStudioAccent provides tile.accent) { content() }
             }
         }
     }
 }
+
+private val LocalStudioAccent = staticCompositionLocalOf { Color(0xFFFF3B30) }
 
 
 @Composable
@@ -275,6 +294,7 @@ private fun StudioDspLoadChart(history: FloatArray, live: Boolean, modifier: Mod
 
 @Composable
 private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {
+    val glyphTint = LocalStudioAccent.current
     val brightness = visualEnvelope(MotionEffect.STUDIO_GLYPH, frame.brightness, riseMillis = 25, fallMillis = 60)
     Canvas(modifier) {
         val cell = minOf(size.width / frame.width, size.height / frame.height)
@@ -285,41 +305,45 @@ private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {
             val x = index % frame.width
             val y = index / frame.width
             val level = displayedBrightness.getOrElse(index) { brightness }.coerceIn(0f, 1f)
-            drawCircle(Color.White.copy(alpha = .14f + level * .86f), cell * (.22f + level * .13f), Offset(left + (x + .5f) * cell, top + (y + .5f) * cell))
+            drawCircle(glyphTint.copy(alpha = .14f + level * .86f), cell * (.22f + level * .13f), Offset(left + (x + .5f) * cell, top + (y + .5f) * cell))
         }
     }
 }
 
 @Composable
 private fun EqualizerMiniGraph(gains: List<Float>, preampDb: Float, enabled: Boolean, modifier: Modifier) {
+    val accent = LocalStudioAccent.current
+    val scheme = MaterialTheme.colorScheme
     val displayed = visualEnvelope(MotionEffect.STUDIO_EQ, gains + preampDb)
     Canvas(modifier) {
         val values = displayed.value
         val baseline = size.height * .76f
         val centerY = size.height * .53f
-        val barColor = if (enabled) NothingRed else Color(0xFF777777)
+        val barColor = if (enabled) accent else scheme.onSurfaceVariant
         val columnWidth = size.width / gains.size.coerceAtLeast(1)
         repeat(5) { row ->
             val y = size.height * (.18f + row * .14f)
             repeat(gains.size.coerceAtLeast(1)) { column ->
-                drawCircle(Color(0xFF343434), 1.2.dp.toPx(), Offset((column + .5f) * columnWidth, y))
+                drawCircle(scheme.outlineVariant, 1.2.dp.toPx(), Offset((column + .5f) * columnWidth, y))
             }
         }
         repeat(gains.size) { index ->
             val gain = values.getOrElse(index) { gains[index] }
             val x = (index + .5f) * columnWidth
             val endY = centerY - gain.coerceIn(-1f, 1f) * size.height * .27f
-            drawLine(Color(0xFF565656), Offset(x, baseline), Offset(x, size.height * .16f), 1.dp.toPx())
+            drawLine(scheme.outline, Offset(x, baseline), Offset(x, size.height * .16f), 1.dp.toPx())
             drawLine(barColor, Offset(x, baseline), Offset(x, endY), 4.dp.toPx())
-            drawCircle(Color.White.copy(alpha = if (enabled) .95f else .45f), 2.5.dp.toPx(), Offset(x, endY))
+            drawCircle(scheme.onSurface.copy(alpha = if (enabled) .95f else .45f), 2.5.dp.toPx(), Offset(x, endY))
         }
         val preampX = ((values.last() + 12f) / 18f).coerceIn(0f, 1f) * size.width
-        drawCircle(NothingRed, 3.dp.toPx(), Offset(preampX, size.height * .9f))
+        drawCircle(accent, 3.dp.toPx(), Offset(preampX, size.height * .9f))
     }
 }
 
 @Composable
 private fun SpeedPitchDial(speed: Float, pitchSemitones: Int, modifier: Modifier) {
+    val accent = LocalStudioAccent.current
+    val scheme = MaterialTheme.colorScheme
     val values = visualEnvelope(MotionEffect.STUDIO_NUMBERS, listOf(speed, pitchSemitones.toFloat()))
     Canvas(modifier) {
         val (visualSpeed, visualPitch) = values.value
@@ -327,15 +351,15 @@ private fun SpeedPitchDial(speed: Float, pitchSemitones: Int, modifier: Modifier
         val radius = minOf(size.width, size.height) * .34f
         val topLeft = Offset(center.x - radius, center.y - radius)
         val diameter = Size(radius * 2f, radius * 2f)
-        drawArc(Color(0xFF454545), 135f, 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
-        drawArc(NothingRed, 135f, ((visualSpeed - .5f) / 1.5f).coerceIn(0f, 1f) * 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
+        drawArc(scheme.outlineVariant, 135f, 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
+        drawArc(accent, 135f, ((visualSpeed - .5f) / 1.5f).coerceIn(0f, 1f) * 270f, false, topLeft, diameter, style = Stroke(4.dp.toPx()))
         val pitchRadius = radius * .72f
         val pitchTopLeft = Offset(center.x - pitchRadius, center.y - pitchRadius)
         val pitchSize = Size(pitchRadius * 2f, pitchRadius * 2f)
-        drawArc(Color(0xFF555555), 135f, 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
-        drawArc(Color.White, 135f, ((visualPitch + 12f) / 24f).coerceIn(0f, 1f) * 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
-        drawLine(Color.White, center, Offset(center.x, center.y - radius * .62f), strokeWidth = 3.dp.toPx())
-        drawCircle(Color.White, 4.dp.toPx(), center)
+        drawArc(scheme.outline, 135f, 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
+        drawArc(scheme.onSurface, 135f, ((visualPitch + 12f) / 24f).coerceIn(0f, 1f) * 270f, false, pitchTopLeft, pitchSize, style = Stroke(3.dp.toPx()))
+        drawLine(scheme.onSurface, center, Offset(center.x, center.y - radius * .62f), strokeWidth = 3.dp.toPx())
+        drawCircle(scheme.onSurface, 4.dp.toPx(), center)
     }
 }
 
@@ -348,24 +372,25 @@ private fun AudioLabMiniMonitor(metrics: AudioSignalMetrics, modifier: Modifier)
             meterLevel(metrics.shortTermLoudnessDbfs, available),
             meterLevel(metrics.truePeakDbtp, available),
     ), riseMillis = 20, fallMillis = 130)
+    val scheme = MaterialTheme.colorScheme
     Canvas(modifier) {
         val rowHeight = size.height / 4.6f
         displayed.value.forEachIndexed { index, value ->
-            drawDotMeter(value, rowHeight * (index + 1.1f), size.width, index == 3)
+            drawDotMeter(value, rowHeight * (index + 1.1f), size.width, index == 3, scheme.outlineVariant, scheme.onSurface, scheme.error)
         }
-        if (metrics.clipping && available) drawCircle(NothingRed, 4.dp.toPx(), Offset(size.width - 5.dp.toPx(), 5.dp.toPx()))
+        if (metrics.clipping && available) drawCircle(scheme.error, 4.dp.toPx(), Offset(size.width - 5.dp.toPx(), 5.dp.toPx()))
     }
 }
 
-private fun DrawScope.drawDotMeter(value: Float, y: Float, width: Float, peak: Boolean) {
+private fun DrawScope.drawDotMeter(value: Float, y: Float, width: Float, peak: Boolean, track: Color, level: Color, warning: Color) {
     val count = 16
     val step = width / count
     val filled = (value * count).toInt().coerceIn(0, count)
     repeat(count) { index ->
         val x = (index + .5f) * step
         val color = when {
-            index >= filled -> Color(0xFF2D2D2D)
-            peak -> if (index >= count - 3) NothingRed else Color.White
+            index >= filled -> track
+            peak -> if (index >= count - 3) warning else level
             index >= count - 3 -> Color(0xFFE9B63F)
             else -> Color(0xFF3FC98A)
         }

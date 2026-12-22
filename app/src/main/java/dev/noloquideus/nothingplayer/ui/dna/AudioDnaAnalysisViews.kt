@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.dna
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,7 +76,7 @@ internal fun AudioDnaModeTabs(active: AudioDnaView, onSelect: (AudioDnaView) -> 
                 onClick = { onSelect(mode) },
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = if (active == mode) NothingRed else Color.White),
+                colors = ButtonDefaults.textButtonColors(contentColor = if (active == mode) NothingRed else NothingWhite),
             ) { Text(label, fontSize = 10.sp, letterSpacing = 0.8.sp, maxLines = 1) }
         }
     }

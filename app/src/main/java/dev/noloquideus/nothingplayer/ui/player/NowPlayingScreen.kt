@@ -1,5 +1,9 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.readableOn
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch as Switch
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -174,7 +178,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = if (panel == PlayerPanel.MAIN) 14.dp else 22.dp, vertical = if (panel == PlayerPanel.LYRICS) 8.dp else 18.dp)) {
             PlayerHeader(
-                if (panel == PlayerPanel.MAIN) "NOW PLAYING" else panelTitle(panel),
+                if (panel == PlayerPanel.MAIN) LocalDesignState.current.active.headerTitle(DesignHeader.PLAYER, "NOW PLAYING") else panelTitle(panel),
                 { if (panel == PlayerPanel.MAIN || openAudioOnStart) onBack() else panel = PlayerPanel.MAIN },
                 showInfo = panel == PlayerPanel.MAIN,
                 onInfo = { showHiResInfo = true },
@@ -302,7 +306,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         if (showInfo) IconButton(onClick = onInfo) { Icon(Icons.Default.Info, tr("Audio information")) }
-        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text(title, color = NothingWhite, style = MaterialTheme.typography.titleLarge)
     }
 }
 private fun panelTitle(panel: PlayerPanel) = when (panel) { PlayerPanel.LYRICS -> trNow("LYRICS"); PlayerPanel.AUDIO -> trNow("SPEED / PITCH"); PlayerPanel.EQUALIZER -> trNow("EQUALIZER"); PlayerPanel.GLYPH -> "GLYPH"; PlayerPanel.MAIN -> trNow("NOW PLAYING") }
@@ -345,7 +349,7 @@ private fun QueueMenuAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) NothingRed else NothingSurface), contentAlignment = Alignment.Center) {
-            Icon(icon, tr(title), tint = if (selected) Color.Black else NothingWhite, modifier = Modifier.size(25.dp))
+            Icon(icon, tr(title), tint = if (selected) readableOn(NothingRed) else NothingWhite, modifier = Modifier.size(25.dp))
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(tr(title), style = MaterialTheme.typography.titleMedium)
@@ -542,7 +546,7 @@ private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type
         PitchControlCard(pitch, onPitch)
         Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Playback presets"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(tr("Playback presets"), color = NothingWhite, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(tr("Original") to (1f to 0f), tr("Slowed") to (.85f to -2f), tr("Nightcore") to (1.25f to 4f), tr("Practice") to (.75f to 0f)).forEach { (name, values) ->
                         Surface(
@@ -551,13 +555,13 @@ private fun audioOutputName(device: AudioDeviceInfo): String = when (device.type
                             color = if (kotlin.math.abs(speed - values.first) < .01f && kotlin.math.abs(pitch - values.second) < .1f) NothingRed else NothingSurfaceHigh,
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text(name, Modifier.padding(vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(name, Modifier.padding(vertical = 9.dp), color = if (kotlin.math.abs(speed - values.first) < .01f && kotlin.math.abs(pitch - values.second) < .1f) readableOn(NothingRed) else NothingWhite, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
-                        Text(tr("Pitch lock"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Pitch lock"), color = NothingWhite, fontWeight = FontWeight.SemiBold)
                         Text(tr("Keep the musical key while changing speed"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
                     Switch(checked = pitchLock, onCheckedChange = { pitchLock = it })
@@ -578,7 +582,7 @@ private fun SpeedControlCard(speed: Float, onSpeed: (Float) -> Unit) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Column {
-                    Text(tr("Speed"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Speed"), color = NothingWhite, fontWeight = FontWeight.SemiBold)
                     Text(tr("Playback rate"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("${"%.2f".format(speed)}x", color = NothingRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -613,7 +617,7 @@ private fun PitchControlCard(pitch: Float, onPitch: (Float) -> Unit) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Column {
-                    Text(tr("Pitch"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Pitch"), color = NothingWhite, fontWeight = FontWeight.SemiBold)
                     Text(tr("Semitones"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("${if (pitch > 0) "+" else ""}${"%.1f".format(pitch)} st", color = NothingRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -639,7 +643,7 @@ private fun RoundAdjustButton(label: String, enabled: Boolean, onClick: () -> Un
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) .75f else .3f)),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(label, color = if (enabled) Color.White else Color.Gray, style = MaterialTheme.typography.titleMedium)
+            Text(label, color = if (enabled) NothingWhite else NothingGray, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

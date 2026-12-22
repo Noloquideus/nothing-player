@@ -124,6 +124,11 @@ import dev.noloquideus.nothingplayer.ui.motion.MotionResetAllButton
 import dev.noloquideus.nothingplayer.ui.motion.MotionStyle
 import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch
 import dev.noloquideus.nothingplayer.ui.motion.motionPress
+import dev.noloquideus.nothingplayer.ui.theme.DesignFont
+import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
+import dev.noloquideus.nothingplayer.ui.theme.DesignTile
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.ThemeStudioScreen
 import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -142,7 +147,7 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -168,6 +173,7 @@ fun SettingsScreen(
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HUB.name) }
     var aboutName by rememberSaveable { mutableStateOf(AboutSection.MAIN.name) }
     val motion = LocalMotionSettings.current
+    val theme = LocalDesignState.current.active
     val pageStates = rememberSaveableStateHolder()
     val page = SettingsPage.valueOf(pageName)
     val aboutSection = AboutSection.valueOf(aboutName)
@@ -198,6 +204,7 @@ fun SettingsScreen(
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
             page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
             page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
+            page == SettingsPage.THEME_STUDIO -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.HUB -> onBack()
             else -> {
@@ -217,6 +224,7 @@ fun SettingsScreen(
                     page == SettingsPage.ABOUT -> "ABOUT"
                     page == SettingsPage.LANGUAGE -> "LANGUAGE"
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
+                    page == SettingsPage.THEME_STUDIO -> motionLabel("THEME STUDIO", "СТУДИЯ ТЕМ")
                     page == SettingsPage.MOTION_LAB -> motionLabel("MOTION LAB", "ЛАБОРАТОРИЯ АНИМАЦИЙ")
                     page == SettingsPage.MOTION -> motionLabel("MOTION", "АНИМАЦИИ")
                     page == SettingsPage.PLAYBACK -> "PLAYBACK"
@@ -225,7 +233,7 @@ fun SettingsScreen(
                     page == SettingsPage.PRIVACY -> "PRIVACY"
                     page == SettingsPage.PERMISSIONS -> "PERMISSIONS"
                     page == SettingsPage.EXPERIMENTAL -> "EXPERIMENTAL"
-                    else -> "SETTINGS"
+                    else -> theme.headerTitle(DesignHeader.SETTINGS, tr("SETTINGS"))
                 },
                 alignStart = page == SettingsPage.ABOUT,
                 showDots = page == SettingsPage.ABOUT && aboutSection == AboutSection.MAIN,
@@ -234,6 +242,7 @@ fun SettingsScreen(
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
                         page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
                         page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
+                        page == SettingsPage.THEME_STUDIO -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
@@ -263,7 +272,12 @@ fun SettingsScreen(
                         ) {
                             when (shownPage) {
                                 SettingsPage.LANGUAGE -> LanguagePage()
-                                SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress) { openPage(SettingsPage.MOTION) }
+                                SettingsPage.APPEARANCE -> AppearancePage(
+                                    progressBarSettings,
+                                    progress,
+                                    onOpenMotion = { openPage(SettingsPage.MOTION) },
+                                    onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
+                                )
                                 SettingsPage.MOTION -> MotionPage { openPage(SettingsPage.MOTION_LAB) }
                                 SettingsPage.MOTION_LAB -> MotionLabPage()
                                 SettingsPage.PLAYBACK -> PlaybackPage(playback, onOpenStudio)
@@ -273,6 +287,7 @@ fun SettingsScreen(
                                 SettingsPage.PERMISSIONS -> PermissionsPage()
                                 SettingsPage.ABOUT -> AboutPage(shownAbout) { openAbout(it) }
                                 SettingsPage.EXPERIMENTAL -> ExperimentalPage(onOpenRemote)
+                                SettingsPage.THEME_STUDIO -> ThemeStudioScreen()
                                 SettingsPage.HUB -> Unit
                             }
                         }
@@ -318,12 +333,15 @@ fun SettingsScreen(
 @Composable
 private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolean = false, showDots: Boolean = false) {
     val motion = LocalMotionSettings.current
+    val theme = LocalDesignState.current.active
+    val scale = theme.headingScale
+    val headingFont = theme.headingFont.settingsFont()
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = if (alignStart) NothingWhite else NothingRed)
         }
         if (alignStart) {
-            Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = if (showDots) 34.sp else 22.sp, letterSpacing = 0.4.sp)
+            Text(tr(title), color = NothingWhite, fontFamily = headingFont, fontWeight = FontWeight.Black, fontSize = ((if (showDots) 34f else 22f) * scale).sp, letterSpacing = 0.4.sp)
             if (showDots) {
                 Spacer(Modifier.width(12.dp))
                 Canvas(Modifier.weight(1f).height(8.dp)) { drawDotRow() }
@@ -335,7 +353,7 @@ private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolea
                     transitionSpec = { fadeIn(motion.tween(MotionEffect.SETTINGS_TITLE)) togetherWith fadeOut(motion.tween(MotionEffect.SETTINGS_TITLE, 120)) },
                     label = "settings-title",
                 ) { shownTitle ->
-                    Text(tr(shownTitle), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+                    Text(tr(shownTitle), color = NothingWhite, fontFamily = headingFont, fontWeight = FontWeight.Black, fontSize = (28f * scale).sp, letterSpacing = 1.sp)
                 }
             }
             Spacer(Modifier.size(48.dp))
@@ -353,87 +371,65 @@ private fun ColumnScope.SettingsHub(
     onOpenIntegrations: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
+    val theme = LocalDesignState.current.active
+    val tiles = listOf(
+        SettingsTileEntry(DesignTile.SET_APPEARANCE, "APPEARANCE", SettingsGlyph.APPEARANCE, barStyle.panelName()) { onOpen(SettingsPage.APPEARANCE) },
+        SettingsTileEntry(DesignTile.SET_LANGUAGE, "LANGUAGE", SettingsGlyph.LANGUAGE, languageName) { onOpen(SettingsPage.LANGUAGE) },
+        SettingsTileEntry(DesignTile.SET_INTEGRATIONS, "INTEGRATIONS", SettingsGlyph.INTEGRATIONS, serviceCountLabel(connectedServices), onOpenIntegrations),
+        SettingsTileEntry(DesignTile.SET_PLAYBACK, "PLAYBACK", SettingsGlyph.PLAYBACK) { onOpen(SettingsPage.PLAYBACK) },
+        SettingsTileEntry(DesignTile.SET_STORAGE, "STORAGE", SettingsGlyph.STORAGE, storageUsed) { onOpen(SettingsPage.STORAGE) },
+        SettingsTileEntry(DesignTile.SET_DIAGNOSTICS, "DIAGNOSTICS", SettingsGlyph.PERFORMANCE) { onOpen(SettingsPage.PERFORMANCE) },
+        SettingsTileEntry(DesignTile.SET_PRIVACY, "PRIVACY", SettingsGlyph.PRIVACY) { onOpen(SettingsPage.PRIVACY) },
+        SettingsTileEntry(DesignTile.SET_ABOUT, "ABOUT", SettingsGlyph.ABOUT, BuildConfig.VERSION_NAME.substringBefore('-')) { onOpen(SettingsPage.ABOUT) },
+        SettingsTileEntry(DesignTile.SET_EXPERIMENTAL, "EXPERIMENTAL", SettingsGlyph.EXPERIMENTAL, "Experimental functions") { onOpen(SettingsPage.EXPERIMENTAL) },
+    ).associateBy { it.id }
+    val ordered = theme.orderedTiles(tiles.keys.toList())
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val gap = 10.dp
-        val tile = (maxWidth - gap) / 2
+        val columns = theme.columns.coerceIn(1, 3)
+        val gap = theme.spacing.dp
+        val tileWidth = ((maxWidth - gap * (columns - 1)) / columns).coerceAtLeast(1.dp)
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-        SettingsPair(
-            tr("APPEARANCE") to { onOpen(SettingsPage.APPEARANCE) },
-            tr("LANGUAGE") to { onOpen(SettingsPage.LANGUAGE) },
-            SettingsGlyph.APPEARANCE,
-            SettingsGlyph.LANGUAGE,
-            barStyle.panelName(),
-            languageName,
-            barStyle,
-            connectedServices,
-            tile,
-        )
-        SettingsPair(
-            tr("INTEGRATIONS") to onOpenIntegrations,
-            tr("PLAYBACK") to { onOpen(SettingsPage.PLAYBACK) },
-            SettingsGlyph.INTEGRATIONS,
-            SettingsGlyph.PLAYBACK,
-            serviceCountLabel(connectedServices),
-            null,
-            barStyle,
-            connectedServices,
-            tile,
-        )
-        SettingsPair(
-            tr("STORAGE") to { onOpen(SettingsPage.STORAGE) },
-            tr("DIAGNOSTICS") to { onOpen(SettingsPage.PERFORMANCE) },
-            SettingsGlyph.STORAGE,
-            SettingsGlyph.PERFORMANCE,
-            storageUsed,
-            null,
-            barStyle,
-            connectedServices,
-            tile,
-        )
-        SettingsPair(
-            tr("PRIVACY") to { onOpen(SettingsPage.PRIVACY) },
-            tr("ABOUT") to { onOpen(SettingsPage.ABOUT) },
-            SettingsGlyph.PRIVACY,
-            SettingsGlyph.ABOUT,
-            null,
-            BuildConfig.VERSION_NAME.substringBefore('-'),
-            barStyle,
-            connectedServices,
-            tile,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            SettingsTile(tr("EXPERIMENTAL"), SettingsGlyph.EXPERIMENTAL, Modifier.size(tile), tr("Experimental functions"), barStyle, connectedServices) { onOpen(SettingsPage.EXPERIMENTAL) }
-        }
+            ordered.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { id ->
+                        val entry = tiles.getValue(id)
+                        SettingsTile(
+                            id = id,
+                            title = tr(entry.title),
+                            glyph = entry.glyph,
+                            modifier = Modifier.width(tileWidth).height(tileWidth.coerceIn(94.dp, 210.dp)),
+                            subtitle = entry.subtitle,
+                            barStyle = barStyle,
+                            links = connectedServices,
+                            onClick = entry.onClick,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-
-@Composable
-private fun SettingsPair(
-    first: Pair<String, () -> Unit>,
-    second: Pair<String, () -> Unit>,
-    firstGlyph: SettingsGlyph,
-    secondGlyph: SettingsGlyph,
-    firstSubtitle: String?,
-    secondSubtitle: String?,
-    barStyle: ProgressBarStyle,
-    links: Int,
-    tile: androidx.compose.ui.unit.Dp,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsTile(first.first, firstGlyph, Modifier.size(tile), firstSubtitle, barStyle, links, first.second)
-        SettingsTile(second.first, secondGlyph, Modifier.size(tile), secondSubtitle, barStyle, links, second.second)
-    }
+private fun DesignFont.settingsFont(): FontFamily = when (this) {
+    DesignFont.NOTHING, DesignFont.SANS -> FontFamily.SansSerif
+    DesignFont.MONO -> FontFamily.Monospace
+    DesignFont.SERIF -> FontFamily.Serif
 }
 
+private data class SettingsTileEntry(
+    val id: DesignTile,
+    val title: String,
+    val glyph: SettingsGlyph,
+    val subtitle: String? = null,
+    val onClick: () -> Unit,
+)
 
 @Composable
 private fun SettingsTile(
+    id: DesignTile,
     title: String,
     glyph: SettingsGlyph,
     modifier: Modifier,
@@ -445,40 +441,44 @@ private fun SettingsTile(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val tileMotion = LocalMotionSettings.current
-    val color by animateColorAsState(if (pressed) NothingSurfaceHigh else NothingSurface, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-surface")
-    val border by animateColorAsState(if (pressed) NothingRed.copy(alpha = .30f) else Color.Transparent, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-border")
+    val theme = LocalDesignState.current.active
+    val tile = theme.resolveTile(id, title)
+    val shape = RoundedCornerShape(tile.radius.dp)
+    val rest = tile.surface.copy(alpha = tile.alpha)
+    val pressedSurface = androidx.compose.ui.graphics.lerp(tile.surface, tile.accent, .10f).copy(alpha = tile.alpha)
+    val color by animateColorAsState(if (pressed) pressedSurface else rest, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-surface")
+    val border by animateColorAsState(if (pressed) tile.accent.copy(alpha = .30f) else Color.Transparent, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-border")
     Column(
-        modifier.motionPress(source).clip(tileShape).background(color).border(1.dp, border, tileShape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(14.dp),
+        modifier.motionPress(source).clip(shape).background(color).border(1.dp, border, shape)
+            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(tile.padding.dp),
     ) {
-        Text(tr(title), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.2.sp, maxLines = 1)
+        Text(tile.title, color = theme.text, fontFamily = theme.headingFont.settingsFont(), fontWeight = FontWeight.Bold, fontSize = (12f * theme.headingScale).sp, letterSpacing = 0.2.sp, maxLines = 1)
         if (subtitle != null) {
-            Text(tr(subtitle), color = NothingRed, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(tr(subtitle), color = tile.accent, fontSize = (11f * theme.bodyScale).sp, modifier = Modifier.padding(top = 2.dp), maxLines = 1)
         }
-        SettingsGlyphArt(glyph, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), barStyle, links)
+        SettingsGlyphArt(glyph, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), barStyle, links, tile.accent)
     }
 }
-
 
 @Composable
-private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier, barStyle: ProgressBarStyle, links: Int) {
+private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier, barStyle: ProgressBarStyle, links: Int, accent: Color) {
     Canvas(modifier) {
         when (glyph) {
-            SettingsGlyph.APPEARANCE -> drawAppearancePreview(barStyle)
+            SettingsGlyph.APPEARANCE -> drawAppearancePreview(barStyle, accent)
             SettingsGlyph.LANGUAGE -> drawLanguageMark()
-            SettingsGlyph.INTEGRATIONS -> drawIntegrationGraph(links)
-            SettingsGlyph.PLAYBACK -> drawPlaybackMark()
-            SettingsGlyph.STORAGE -> drawStorageStack()
-            SettingsGlyph.PERFORMANCE -> drawPerformanceChip()
-            SettingsGlyph.PRIVACY -> drawPrivacyLock()
+            SettingsGlyph.INTEGRATIONS -> drawIntegrationGraph(links, accent)
+            SettingsGlyph.PLAYBACK -> drawPlaybackMark(accent)
+            SettingsGlyph.STORAGE -> drawStorageStack(accent)
+            SettingsGlyph.PERFORMANCE -> drawPerformanceChip(accent)
+            SettingsGlyph.PRIVACY -> drawPrivacyLock(accent)
             SettingsGlyph.ABOUT -> drawVinyl()
-            SettingsGlyph.EXPERIMENTAL -> drawExperimentalMark()
+            SettingsGlyph.EXPERIMENTAL -> drawExperimentalMark(accent)
         }
     }
 }
 
 
-private fun DrawScope.drawAppearancePreview(style: ProgressBarStyle) {
+private fun DrawScope.drawAppearancePreview(style: ProgressBarStyle, accent: Color = NothingRed) {
     when (style) {
         ProgressBarStyle.EQUALIZER -> {
             val levels = listOf(0.35f, 0.62f, 0.48f, 0.8f, 0.55f, 0.92f)
@@ -488,7 +488,7 @@ private fun DrawScope.drawAppearancePreview(style: ProgressBarStyle) {
             levels.forEachIndexed { index, level ->
                 val barHeight = size.height * 0.7f * level
                 drawRoundRect(
-                    if (index >= levels.lastIndex - 1) NothingRed else NothingWhite,
+                    if (index >= levels.lastIndex - 1) accent else NothingWhite,
                     Offset(index * (width + gap), bottom - barHeight),
                     Size(width, barHeight),
                     CornerRadius(2.dp.toPx()),
@@ -507,22 +507,22 @@ private fun DrawScope.drawAppearancePreview(style: ProgressBarStyle) {
                 path.lineTo(x, mid - wave.toFloat())
             }
             drawPath(path, NothingWhite, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-            drawCircle(NothingRed, 4.dp.toPx(), Offset(size.width * 0.72f, mid))
+            drawCircle(accent, 4.dp.toPx(), Offset(size.width * 0.72f, mid))
         }
         ProgressBarStyle.RADIAL -> {
             val diameter = size.minDimension * 0.72f
             val topLeft = Offset((size.width - diameter) / 2f, size.height * 0.18f)
             drawArc(Color(0xFF3A3A3A), 150f, 240f, false, topLeft, Size(diameter, diameter), style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-            drawArc(NothingRed, 150f, 150f, false, topLeft, Size(diameter, diameter), style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+            drawArc(accent, 150f, 150f, false, topLeft, Size(diameter, diameter), style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
         }
         ProgressBarStyle.LINE -> {
             val y = size.height * 0.62f
             drawLine(Color(0xFF3A3A3A), Offset(0f, y), Offset(size.width, y), 4.dp.toPx(), StrokeCap.Round)
-            drawLine(NothingRed, Offset(0f, y), Offset(size.width * 0.62f, y), 4.dp.toPx(), StrokeCap.Round)
+            drawLine(accent, Offset(0f, y), Offset(size.width * 0.62f, y), 4.dp.toPx(), StrokeCap.Round)
             drawCircle(NothingWhite, 5.dp.toPx(), Offset(size.width * 0.62f, y))
         }
         ProgressBarStyle.RECTANGLE -> {
-            val colors = listOf(Color.White, Color.White, Color(0xFFD5D5D5), Color(0xFF8A8A8A), NothingRed, NothingRed, NothingRed)
+            val colors = listOf(Color.White, Color.White, Color(0xFFD5D5D5), Color(0xFF8A8A8A), accent, accent, accent)
             val gap = 4.dp.toPx()
             val height = 16.dp.toPx()
             val width = (size.width - gap * (colors.size - 1)) / colors.size
@@ -552,7 +552,7 @@ private fun DrawScope.drawLanguageMark() {
 }
 
 
-private fun DrawScope.drawIntegrationGraph(links: Int) {
+private fun DrawScope.drawIntegrationGraph(links: Int, accent: Color = NothingRed) {
     val center = Offset(size.width * 0.5f, size.height * 0.55f)
     val nodes = listOf(
         Offset(size.width * 0.18f, size.height * 0.28f),
@@ -562,14 +562,14 @@ private fun DrawScope.drawIntegrationGraph(links: Int) {
     )
     nodes.forEachIndexed { index, node ->
         val live = index < links
-        drawLine(if (live) NothingRed else NothingWhite, center, node, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-        if (live) drawCircle(NothingRed, 5.dp.toPx(), node) else drawCircle(NothingWhite, 7.dp.toPx(), node, style = Stroke(2.dp.toPx()))
+        drawLine(if (live) accent else NothingWhite, center, node, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        if (live) drawCircle(accent, 5.dp.toPx(), node) else drawCircle(NothingWhite, 7.dp.toPx(), node, style = Stroke(2.dp.toPx()))
     }
-    drawCircle(NothingRed, 8.dp.toPx(), center)
+    drawCircle(accent, 8.dp.toPx(), center)
 }
 
 
-private fun DrawScope.drawPlaybackMark() {
+private fun DrawScope.drawPlaybackMark(accent: Color = NothingRed) {
     val top = size.height * 0.22f
     val triangle = Path().apply {
         moveTo(size.width * 0.08f, top)
@@ -578,13 +578,13 @@ private fun DrawScope.drawPlaybackMark() {
         close()
     }
     drawPath(triangle, NothingWhite, style = Stroke(2.dp.toPx()))
-    drawLine(NothingRed, Offset(size.width * 0.46f, top), Offset(size.width * 0.46f, size.height * 0.9f), 2.dp.toPx())
+    drawLine(accent, Offset(size.width * 0.46f, top), Offset(size.width * 0.46f, size.height * 0.9f), 2.dp.toPx())
     val bars = listOf(0.28f, 0.42f, 0.34f, 0.62f, 0.78f)
     bars.forEachIndexed { index, fraction ->
         val x = size.width * (0.58f + index * 0.09f)
         val barHeight = size.height * fraction
         drawRoundRect(
-            if (index >= 3) NothingRed else Color(0xFFBDBDBD),
+            if (index >= 3) accent else Color(0xFFBDBDBD),
             Offset(x, size.height * 0.9f - barHeight),
             Size(6.dp.toPx(), barHeight),
             CornerRadius(2.dp.toPx()),
@@ -593,8 +593,8 @@ private fun DrawScope.drawPlaybackMark() {
 }
 
 
-private fun DrawScope.drawStorageStack() {
-    val layers = listOf(NothingWhite to false, Color(0xFF8A8A8A) to true, NothingRed to true)
+private fun DrawScope.drawStorageStack(accent: Color = NothingRed) {
+    val layers = listOf(NothingWhite to false, Color(0xFF8A8A8A) to true, accent to true)
     layers.forEachIndexed { index, (color, filled) ->
         val top = size.height * (0.08f + index * 0.28f)
         val path = Path().apply {
@@ -609,7 +609,7 @@ private fun DrawScope.drawStorageStack() {
 }
 
 
-private fun DrawScope.drawPerformanceChip() {
+private fun DrawScope.drawPerformanceChip(accent: Color = NothingRed) {
     val left = size.width * 0.22f
     val top = size.height * 0.18f
     val chip = Size(size.width * 0.56f, size.height * 0.64f)
@@ -617,7 +617,7 @@ private fun DrawScope.drawPerformanceChip() {
     repeat(4) { column ->
         repeat(3) { row ->
             val point = Offset(left + chip.width * (0.22f + column * 0.18f), top + chip.height * (0.28f + row * 0.22f))
-            drawCircle(if ((column + row) % 2 == 0) NothingRed else Color(0xFF3A3A3A), 3.dp.toPx(), point)
+            drawCircle(if ((column + row) % 2 == 0) accent else Color(0xFF3A3A3A), 3.dp.toPx(), point)
         }
     }
     val ticks = listOf(0.18f, 0.4f, 0.62f, 0.84f)
@@ -628,11 +628,11 @@ private fun DrawScope.drawPerformanceChip() {
 }
 
 
-private fun DrawScope.drawPrivacyLock() {
+private fun DrawScope.drawPrivacyLock(accent: Color = NothingRed) {
     val bodyTop = size.height * 0.42f
     drawRoundRect(NothingWhite, Offset(size.width * 0.22f, bodyTop), Size(size.width * 0.56f, size.height * 0.5f), CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
     drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.32f, size.height * 0.08f), Size(size.width * 0.36f, size.height * 0.48f), style = Stroke(2.dp.toPx()))
-    drawCircle(NothingRed, 4.dp.toPx(), Offset(size.width * 0.5f, bodyTop + size.height * 0.22f))
+    drawCircle(accent, 4.dp.toPx(), Offset(size.width * 0.5f, bodyTop + size.height * 0.22f))
 }
 
 
@@ -641,7 +641,7 @@ private fun DrawScope.drawVinyl() {
 }
 
 
-private fun DrawScope.drawExperimentalMark() {
+private fun DrawScope.drawExperimentalMark(accent: Color = NothingRed) {
     val stroke = 2.dp.toPx()
     val left = size.width * 0.28f
     val right = size.width * 0.72f
@@ -658,18 +658,18 @@ private fun DrawScope.drawExperimentalMark() {
         close()
     }
     drawPath(path, NothingWhite, style = Stroke(stroke, cap = StrokeCap.Round))
-    drawLine(NothingRed, Offset(left + size.width * 0.1f, size.height * 0.62f), Offset(right - size.width * 0.1f, size.height * 0.62f), stroke, StrokeCap.Round)
-    drawCircle(NothingRed, 3.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
+    drawLine(accent, Offset(left + size.width * 0.1f, size.height * 0.62f), Offset(right - size.width * 0.1f, size.height * 0.62f), stroke, StrokeCap.Round)
+    drawCircle(accent, 3.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
 }
 
 
-private fun DrawScope.drawGroovedVinyl(center: Offset, radius: Float) {
-    drawCircle(Color(0xFF101010), radius, center)
+private fun DrawScope.drawGroovedVinyl(center: Offset, radius: Float, accent: Color = NothingRed) {
+    drawCircle(NothingBlack, radius, center)
     drawCircle(NothingWhite, radius, center, style = Stroke(1.5.dp.toPx()))
     listOf(0.82f, 0.68f, 0.54f, 0.4f).forEach { scale ->
         drawCircle(Color(0xFFBDBDBD), radius * scale, center, style = Stroke(1.dp.toPx()))
     }
-    drawCircle(NothingRed, radius * 0.22f, center)
+    drawCircle(accent, radius * 0.22f, center)
     drawCircle(Color(0xFF2A2A2A), radius * 0.05f, center)
 }
 
@@ -732,16 +732,16 @@ private fun matrixDot(kind: UpdateMatrixKind, row: Int, column: Int, scan: Float
 }
 
 
-private fun DrawScope.drawSheet() {
-    drawRoundRect(NothingRed, Offset(size.width * 0.22f, size.height * 0.12f), Size(size.width * 0.56f, size.height * 0.76f), CornerRadius(3.dp.toPx()), style = Stroke(2.dp.toPx()))
+private fun DrawScope.drawSheet(accent: Color = NothingRed) {
+    drawRoundRect(accent, Offset(size.width * 0.22f, size.height * 0.12f), Size(size.width * 0.56f, size.height * 0.76f), CornerRadius(3.dp.toPx()), style = Stroke(2.dp.toPx()))
     repeat(3) { index ->
         val y = size.height * (0.32f + index * 0.16f)
-        drawLine(NothingRed, Offset(size.width * 0.34f, y), Offset(size.width * 0.66f, y), 1.5.dp.toPx())
+        drawLine(accent, Offset(size.width * 0.34f, y), Offset(size.width * 0.66f, y), 1.5.dp.toPx())
     }
 }
 
 
-private fun DrawScope.drawRoadmap() {
+private fun DrawScope.drawRoadmap(accent: Color = NothingRed) {
     val stroke = 2.dp.toPx()
     val node = 3.4.dp.toPx()
     val left = size.width * 0.28f
@@ -749,16 +749,16 @@ private fun DrawScope.drawRoadmap() {
     val top = size.height * 0.16f
     val mid = size.height * 0.5f
     val bottom = size.height * 0.84f
-    drawLine(NothingRed, Offset(left, top + node), Offset(left, mid), stroke, StrokeCap.Round)
-    drawLine(NothingRed, Offset(left, mid), Offset(right - node, mid), stroke, StrokeCap.Round)
-    drawLine(NothingRed, Offset(left, mid), Offset(left, bottom - node), stroke, StrokeCap.Round)
-    drawCircle(NothingRed, node, Offset(left, top))
-    drawCircle(NothingRed, node, Offset(right, mid), style = Stroke(stroke))
-    drawCircle(NothingRed, node, Offset(left, bottom), style = Stroke(stroke))
+    drawLine(accent, Offset(left, top + node), Offset(left, mid), stroke, StrokeCap.Round)
+    drawLine(accent, Offset(left, mid), Offset(right - node, mid), stroke, StrokeCap.Round)
+    drawLine(accent, Offset(left, mid), Offset(left, bottom - node), stroke, StrokeCap.Round)
+    drawCircle(accent, node, Offset(left, top))
+    drawCircle(accent, node, Offset(right, mid), style = Stroke(stroke))
+    drawCircle(accent, node, Offset(left, bottom), style = Stroke(stroke))
 }
 
 
-private fun DrawScope.drawCodeMark() {
+private fun DrawScope.drawCodeMark(accent: Color = NothingRed) {
     val paint = android.graphics.Paint().apply {
         isAntiAlias = true
         color = android.graphics.Color.parseColor("#E51D2A")
@@ -851,10 +851,11 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 
 
 @Composable
-private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, onOpenMotion: () -> Unit) {
+private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings, onOpenMotion: () -> Unit, onOpenThemeStudio: () -> Unit) {
     val scope = rememberCoroutineScope()
     var resetOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsAction(motionLabel("Theme Studio", "Студия тем"), motionLabel("Customize colors, layout and tiles", "Цвета, раскладка и плитки"), onClick = onOpenThemeStudio)
         SettingsAction(motionLabel("Motion", "Анимации"), motionLabel("Transitions, artwork and haptics", "Переходы, обложки и виброотклик"), onClick = onOpenMotion)
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("PLAYER PREVIEW"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1039,6 +1040,9 @@ private class PersistableTree : ActivityResultContracts.OpenDocumentTree() {
 @Composable
 private fun ExperimentalPage(onOpenOnline: () -> Unit) {
     val context = LocalContext.current
+    val theme = LocalDesignState.current.active
+    val gap = theme.spacing.dp
+    val columns = theme.columns.coerceIn(1, 3)
     val preferences = remember { context.applicationContext.getSharedPreferences("experimental", android.content.Context.MODE_PRIVATE) }
     var experimentsEnabled by remember { mutableStateOf(preferences.getBoolean("enabled", false)) }
     var enabledIdeas by remember { mutableStateOf(preferences.getStringSet("ideas", emptySet()).orEmpty().toSet()) }
@@ -1069,7 +1073,7 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
             setIdeaEnabled(idea, false)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable { setExperimentsEnabled(!experimentsEnabled) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(28.dp)) { drawExperimentalMark() }
@@ -1078,20 +1082,15 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
             ExperimentalFeaturesTitle(tr("Experimental features"), experimentsEnabled, 20.sp)
             Text(tr("Try upcoming features before their stable release."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
         }
-        listOf(
-            Triple("ONLINE LISTENING", ExperimentalIdea.ONLINE, ExperimentalState.EXPERIMENTAL),
-            Triple("LIBRARY TRANSFER", ExperimentalIdea.TRANSFER, ExperimentalState.PLANNED),
-            Triple("PERSONAL DESIGN", ExperimentalIdea.DESIGN, ExperimentalState.PLANNED),
-            Triple("ADVANCED IMPORT", ExperimentalIdea.IMPORT, ExperimentalState.PLANNED),
-            Triple("LIBRARY SYNC", ExperimentalIdea.SYNC, ExperimentalState.PLANNED),
-            Triple("STREAM PRELOADER", ExperimentalIdea.PRELOAD, ExperimentalState.PLANNED),
-            Triple("SOURCE RESOLVER", ExperimentalIdea.RESOLVE, ExperimentalState.PLANNED),
-        ).chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (title, idea, state) ->
-                    ExperimentalIdeaTile(tr(title), idea, state, Modifier.weight(1f), state == ExperimentalState.PLANNED || experimentsEnabled, state != ExperimentalState.PLANNED && idea.name in enabledIdeas) { tapIdea(idea, state) }
+        val ideas = ExperimentalIdea.entries.associateBy { it.designTile }
+        theme.orderedTiles(ideas.keys.toList()).chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                row.forEach { id ->
+                    val idea = ideas.getValue(id)
+                    val state = if (idea == ExperimentalIdea.ONLINE) ExperimentalState.EXPERIMENTAL else ExperimentalState.PLANNED
+                    ExperimentalIdeaTile(idea, state, Modifier.weight(1f), state == ExperimentalState.PLANNED || experimentsEnabled, state != ExperimentalState.PLANNED && idea.name in enabledIdeas) { tapIdea(idea, state) }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         Row(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1104,7 +1103,7 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
     plannedIdea?.let { idea ->
         AlertDialog(
             onDismissRequest = { plannedIdea = null },
-            title = { Text(tr(idea.title())) },
+            title = { Text(theme.resolveTile(idea.designTile, tr(idea.title())).title) },
             text = { Text(tr(idea.description())) },
             confirmButton = { Button(onClick = { plannedIdea = null }) { Text(tr("CLOSE")) } },
         )
@@ -1113,7 +1112,7 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
 
 
 @Composable
-private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize: androidx.compose.ui.unit.TextUnit) {
+private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize: androidx.compose.ui.unit.TextUnit, accent: Color = NothingRed) {
     if (!enabled) {
         Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = fontSize, maxLines = 1)
         return
@@ -1138,13 +1137,13 @@ private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize:
         modifier = Modifier.onGloballyPositioned { width = it.size.width.toFloat().coerceAtLeast(1f) },
         style = TextStyle(
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFB01620), NothingRed, Color(0xFFFFD0D3), NothingRed, Color(0xFFB01620)),
+                colors = listOf(accent.copy(alpha = .8f), accent, androidx.compose.ui.graphics.lerp(accent, NothingWhite, .7f), accent, accent.copy(alpha = .8f)),
                 start = Offset(-width * 0.7f + shift * width * 1.7f, 0f),
                 end = Offset(shift * width * 1.7f, 0f),
             ),
             fontWeight = FontWeight.Bold,
             fontSize = fontSize,
-            shadow = Shadow(Color(0xFFFF4A54).copy(alpha = 0.55f + glow * 0.45f), Offset.Zero, 16f + glow * 22f),
+            shadow = Shadow(accent.copy(alpha = 0.55f + glow * 0.45f), Offset.Zero, 16f + glow * 22f),
         ),
     )
 }
@@ -1159,18 +1158,28 @@ private fun ExperimentalBadge(label: String, active: Boolean) {
 
 
 @Composable
-private fun ExperimentalIdeaTile(title: String, idea: ExperimentalIdea, state: ExperimentalState, modifier: Modifier, interactive: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Column(modifier.height(118.dp).clip(tileShape).background(NothingSurface).clickable(enabled = interactive, onClick = onClick).padding(14.dp)) {
-        ExperimentalFeaturesTitle(title, enabled, 12.sp)
+private fun ExperimentalIdeaTile(idea: ExperimentalIdea, state: ExperimentalState, modifier: Modifier, interactive: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val theme = LocalDesignState.current.active
+    val tile = theme.resolveTile(idea.designTile, tr(idea.title()))
+    Column(modifier.height(118.dp).clip(RoundedCornerShape(tile.radius.dp)).background(tile.surface.copy(alpha = tile.alpha)).clickable(enabled = interactive, onClick = onClick).padding(tile.padding.dp)) {
+        ExperimentalFeaturesTitle(tile.title, enabled, (12f * theme.headingScale).sp, tile.accent)
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(28.dp)) { drawExperimentalIdea(idea) }
+            Canvas(Modifier.size(28.dp)) { drawExperimentalIdea(idea, tile.accent) }
         }
         Text(tr(state.label), color = state.color(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 
-private enum class ExperimentalIdea { ONLINE, TRANSFER, DESIGN, IMPORT, SYNC, PRELOAD, RESOLVE }
+private enum class ExperimentalIdea(val designTile: DesignTile) {
+    ONLINE(DesignTile.EXP_ONLINE),
+    TRANSFER(DesignTile.EXP_TRANSFER),
+    DESIGN(DesignTile.EXP_DESIGN),
+    IMPORT(DesignTile.EXP_IMPORT),
+    SYNC(DesignTile.EXP_SYNC),
+    PRELOAD(DesignTile.EXP_PRELOAD),
+    RESOLVE(DesignTile.EXP_RESOLVE),
+}
 
 
 private fun ExperimentalIdea.title(): String = when (this) {
@@ -1211,18 +1220,18 @@ private fun ExperimentalState.color(): Color = when (this) {
 }
 
 
-private fun DrawScope.drawOnlineMark() {
+private fun DrawScope.drawOnlineMark(accent: Color = NothingRed) {
     val stroke = 2.dp.toPx()
     drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.18f, size.height * 0.18f), Size(size.width * 0.64f, size.height * 0.64f), style = Stroke(stroke, cap = StrokeCap.Round))
     drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.32f, size.height * 0.32f), Size(size.width * 0.36f, size.height * 0.36f), style = Stroke(stroke, cap = StrokeCap.Round))
-    drawCircle(NothingRed, 2.4.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
+    drawCircle(accent, 2.4.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
 }
 
 
-private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea) {
+private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea, accent: Color) {
     val stroke = 2.dp.toPx()
     when (idea) {
-        ExperimentalIdea.ONLINE -> drawOnlineMark()
+        ExperimentalIdea.ONLINE -> drawOnlineMark(accent)
         ExperimentalIdea.TRANSFER -> {
             drawLine(NothingGray, Offset(size.width * 0.18f, size.height * 0.38f), Offset(size.width * 0.72f, size.height * 0.38f), stroke, StrokeCap.Round)
             drawLine(NothingGray, Offset(size.width * 0.58f, size.height * 0.22f), Offset(size.width * 0.78f, size.height * 0.38f), stroke, StrokeCap.Round)
@@ -1235,7 +1244,7 @@ private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea) {
             drawCircle(NothingGray, size.minDimension * 0.34f, Offset(size.width * 0.5f, size.height * 0.5f), style = Stroke(stroke))
             drawCircle(NothingGray, 2.2.dp.toPx(), Offset(size.width * 0.38f, size.height * 0.4f))
             drawCircle(NothingGray, 2.2.dp.toPx(), Offset(size.width * 0.58f, size.height * 0.36f))
-            drawCircle(NothingRed, 2.2.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.58f))
+            drawCircle(accent, 2.2.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.58f))
         }
         ExperimentalIdea.IMPORT -> {
             drawRoundRect(NothingGray, Offset(size.width * 0.28f, size.height * 0.16f), Size(size.width * 0.44f, size.height * 0.68f), CornerRadius(3.dp.toPx()), style = Stroke(stroke))
@@ -1260,7 +1269,7 @@ private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea) {
         ExperimentalIdea.RESOLVE -> {
             drawCircle(NothingGray, 3.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.24f), style = Stroke(stroke))
             drawCircle(NothingGray, 3.dp.toPx(), Offset(size.width * 0.28f, size.height * 0.72f), style = Stroke(stroke))
-            drawCircle(NothingRed, 3.dp.toPx(), Offset(size.width * 0.72f, size.height * 0.72f), style = Stroke(stroke))
+            drawCircle(accent, 3.dp.toPx(), Offset(size.width * 0.72f, size.height * 0.72f), style = Stroke(stroke))
             drawLine(NothingGray, Offset(size.width * 0.5f, size.height * 0.32f), Offset(size.width * 0.32f, size.height * 0.64f), stroke, StrokeCap.Round)
             drawLine(NothingGray, Offset(size.width * 0.5f, size.height * 0.32f), Offset(size.width * 0.68f, size.height * 0.64f), stroke, StrokeCap.Round)
         }
@@ -1372,43 +1381,75 @@ private fun AboutPage(section: AboutSection, onOpen: (AboutSection) -> Unit) {
 @Composable
 private fun AboutMain(onOpen: (AboutSection) -> Unit) {
     val context = LocalContext.current
-    val version = BuildConfig.VERSION_NAME.substringBefore('-')
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable { onOpen(AboutSection.PROJECT) }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Canvas(Modifier.size(108.dp)) { drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.46f) }
-            Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(92.dp).background(NothingWhite.copy(alpha = 0.45f)))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("NOTHING\nPLAYER", color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 28.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Canvas(Modifier.weight(1f).height(8.dp)) { drawDotRow() }
+    val theme = LocalDesignState.current.active
+    val gap = theme.spacing.dp
+    val columns = theme.columns.coerceIn(1, 3)
+    val ids = listOf(DesignTile.ABOUT_PROJECT, DesignTile.ABOUT_UPDATE, DesignTile.ABOUT_CHANGELOG, DesignTile.ABOUT_GITHUB, DesignTile.ABOUT_ROADMAP, DesignTile.ABOUT_BUILD)
+    val rows = mutableListOf<MutableList<DesignTile>>()
+    theme.orderedTiles(ids).forEach { id ->
+        val row = rows.lastOrNull()
+        if (row == null || row.size >= columns || id.aboutWide || row.last().aboutWide) rows.add(mutableListOf(id))
+        else row.add(id)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        rows.forEach { row ->
+            if (row.singleOrNull() == DesignTile.ABOUT_PROJECT) {
+                AboutProjectTile { onOpen(AboutSection.PROJECT) }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { id ->
+                        val modifier = Modifier.weight(1f)
+                        when (id) {
+                            DesignTile.ABOUT_UPDATE -> UpdateScanTile(modifier)
+                            DesignTile.ABOUT_CHANGELOG -> AboutAction(id, tr("CHANGELOG"), tr("Version history"), modifier, { onOpen(AboutSection.CHANGELOG) }) { accent -> drawSheet(accent) }
+                            DesignTile.ABOUT_GITHUB -> AboutAction(id, "GITHUB", tr("Source code"), modifier, { context.openLink("https://github.com/Noloquideus/nothing-player") }) { accent -> drawCodeMark(accent) }
+                            DesignTile.ABOUT_ROADMAP -> AboutAction(id, tr("ROADMAP"), tr("Planned services"), modifier, { onOpen(AboutSection.ROADMAP) }) { accent -> drawRoadmap(accent) }
+                            DesignTile.ABOUT_BUILD -> AboutAction(id, tr("BUILD INFORMATION"), tr("Version, engines and libraries"), modifier, { onOpen(AboutSection.BUILD) }) { accent -> drawPerformanceChip(accent) }
+                            else -> Unit
+                        }
+                    }
+                    if (!row.last().aboutWide) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                Text(version, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                Text("Build ${BuildConfig.VERSION_CODE} • Android", color = NothingGray, fontSize = 12.sp)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            UpdateScanTile(Modifier.weight(1f))
-            AboutAction(tr("CHANGELOG"), tr("Version history"), Modifier.weight(1f), { onOpen(AboutSection.CHANGELOG) }) { drawSheet() }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AboutAction("GITHUB", tr("Source code"), Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
-            AboutAction(tr("ROADMAP"), tr("Planned services"), Modifier.weight(1f), { onOpen(AboutSection.ROADMAP) }) { drawRoadmap() }
-        }
-        AboutAction(tr("BUILD INFORMATION"), tr("Version, engines and libraries"), Modifier.fillMaxWidth(), { onOpen(AboutSection.BUILD) }) { drawPerformanceChip() }
     }
 }
 
+private val DesignTile.aboutWide: Boolean
+    get() = this == DesignTile.ABOUT_PROJECT || this == DesignTile.ABOUT_BUILD
+
+@Composable
+private fun AboutProjectTile(onClick: () -> Unit) {
+    val theme = LocalDesignState.current.active
+    val tile = theme.resolveTile(DesignTile.ABOUT_PROJECT, "NOTHING\nPLAYER")
+    val version = BuildConfig.VERSION_NAME.substringBefore('-')
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(tile.radius.dp)).background(tile.surface.copy(alpha = tile.alpha)).clickable(onClick = onClick).padding(tile.padding.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(108.dp)) { drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.46f, tile.accent) }
+        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(92.dp).background(theme.text.copy(alpha = 0.45f)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tile.title, color = theme.text, fontFamily = theme.headingFont.settingsFont(), fontWeight = FontWeight.Black, fontSize = (26f * theme.headingScale).sp, lineHeight = (28f * theme.headingScale).sp, maxLines = 2)
+                Spacer(Modifier.width(8.dp))
+                Canvas(Modifier.weight(1f).height(8.dp)) { drawDotRow() }
+            }
+            Text(version, color = theme.text, fontWeight = FontWeight.Bold, fontSize = (22f * theme.headingScale).sp)
+            Text("Build ${BuildConfig.VERSION_CODE} · Android", color = theme.muted, fontSize = (12f * theme.bodyScale).sp)
+        }
+    }
+}
 
 @Composable
 private fun UpdateScanTile(modifier: Modifier) {
     val context = LocalContext.current
     val phase by AppUpdateController.phase.collectAsStateWithLifecycle()
+    val theme = LocalDesignState.current.active
+    val status = tr(updateTitle(phase))
+    val tile = theme.resolveTile(DesignTile.ABOUT_UPDATE, status)
     Column(
-        modifier.clip(tileShape).background(NothingSurface).clickable { AppUpdateController.onClick(context) }.padding(16.dp).height(132.dp),
+        modifier.clip(RoundedCornerShape(tile.radius.dp)).background(tile.surface.copy(alpha = tile.alpha)).clickable { AppUpdateController.onClick(context) }.padding(tile.padding.dp).height(132.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1416,8 +1457,9 @@ private fun UpdateScanTile(modifier: Modifier) {
             Spacer(Modifier.weight(1f))
             Canvas(Modifier.width(28.dp).height(8.dp)) { drawDotRow() }
         }
-        Text(tr(updateTitle(phase)), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-        Text(updateDetailText(phase), color = NothingGray, fontSize = 12.sp, maxLines = 1)
+        Text(tile.title, color = theme.text, fontWeight = FontWeight.Bold, fontSize = (14f * theme.headingScale).sp, maxLines = 1)
+        if (tile.title != status) Text(status, color = tile.accent, fontSize = (11f * theme.bodyScale).sp, maxLines = 1)
+        Text(updateDetailText(phase), color = theme.muted, fontSize = (12f * theme.bodyScale).sp, maxLines = 1)
     }
 }
 
@@ -1495,18 +1537,20 @@ private fun updateDetail(phase: UpdateTilePhase): String = when (phase) {
 
 
 @Composable
-private fun AboutAction(title: String, detail: String, modifier: Modifier, onClick: () -> Unit = {}, art: DrawScope.() -> Unit) {
+private fun AboutAction(id: DesignTile, title: String, detail: String, modifier: Modifier, onClick: () -> Unit = {}, art: DrawScope.(Color) -> Unit) {
+    val theme = LocalDesignState.current.active
+    val tile = theme.resolveTile(id, title)
     Column(
-        modifier.clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(16.dp).height(132.dp),
+        modifier.clip(RoundedCornerShape(tile.radius.dp)).background(tile.surface.copy(alpha = tile.alpha)).clickable(onClick = onClick).padding(tile.padding.dp).height(132.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(36.dp)) { art() }
+            Canvas(Modifier.size(36.dp)) { art(tile.accent) }
             Spacer(Modifier.weight(1f))
             Canvas(Modifier.width(28.dp).height(8.dp)) { drawDotRow() }
         }
-        Text(tr(title), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-        Text(tr(detail), color = NothingGray, fontSize = 12.sp, maxLines = 1)
+        Text(tile.title, color = theme.text, fontWeight = FontWeight.Bold, fontSize = (14f * theme.headingScale).sp, maxLines = 1)
+        Text(tr(detail), color = theme.muted, fontSize = (12f * theme.bodyScale).sp, maxLines = 1)
     }
 }
 
@@ -1654,7 +1698,7 @@ private fun BuildPage() {
 
 @Composable
 private fun BuildFactCard(title: String, rows: List<Pair<String, String>>) {
-    Column(Modifier.fillMaxWidth().clip(tileShape).background(Color(0xFF101010)).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingBlack).padding(vertical = 6.dp)) {
         Text(title, color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         rows.forEachIndexed { index, (label, value) ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1670,7 +1714,7 @@ private fun BuildFactCard(title: String, rows: List<Pair<String, String>>) {
 
 @Composable
 private fun BuildNameCard(title: String, names: List<String>) {
-    Column(Modifier.fillMaxWidth().clip(tileShape).background(Color(0xFF101010)).padding(bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingBlack).padding(bottom = 8.dp)) {
         Text(title, color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
         names.forEach { name ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

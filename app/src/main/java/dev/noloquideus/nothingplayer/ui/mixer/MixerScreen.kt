@@ -56,7 +56,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(tr("Crossfade"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("Crossfade"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                             Text("${durationSeconds.toInt()} sec", color = NothingRed, fontWeight = FontWeight.SemiBold)
                         }
                         CrossfadeGraph(playback.crossfadeDurationMs, playback.crossfadeEnabled, playback.crossfadePreset, Modifier.fillMaxWidth().height(170.dp), playback.crossfadeProgress)
@@ -86,12 +86,12 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (playback.crossfadeEnabled) tr("Crossfade ON") else tr("Crossfade OFF"), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White)
+                            Text(if (playback.crossfadeEnabled) tr("Crossfade ON") else tr("Crossfade OFF"), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurface)
                         }
                         var presetMenu by remember { mutableStateOf(false) }
                         Box {
                             Surface(onClick = { presetMenu = true }, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(18.dp)) {
-                                Text(playback.crossfadePreset.title, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = Color.White)
+                                Text(playback.crossfadePreset.title, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurface)
                             }
                             DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
                                 CrossfadePreset.entries.forEach { preset ->
@@ -117,7 +117,7 @@ fun MixerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset = CrossfadePreset.EQUAL_POWER, modifier: Modifier, liveProgress: Float? = null) {
+fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset = CrossfadePreset.EQUAL_POWER, modifier: Modifier, liveProgress: Float? = null, accent: Color = NothingRed) {
     val points = 40
     val gains = remember(preset) {
         List(points * 2) { sample ->
@@ -137,9 +137,10 @@ fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset =
     }
     val displayed = visualEnvelope(MotionEffect.STUDIO_CROSSFADE, gains)
     val phase = visualEnvelope(MotionEffect.STUDIO_CROSSFADE, listOf(liveProgress ?: 0f), riseMillis = 80, fallMillis = 35)
+    val scheme = MaterialTheme.colorScheme
     Canvas(modifier) {
-        val red = if (enabled) NothingRed else Color(0xFF686868)
-        val green = if (enabled) Color(0xFF2BB47D) else Color(0xFF686868)
+        val red = if (enabled) accent else scheme.onSurfaceVariant
+        val green = if (enabled) Color(0xFF2BB47D) else scheme.onSurfaceVariant
         val redPath = Path()
         val whitePath = Path()
         repeat(points) { index ->
@@ -153,14 +154,14 @@ fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset =
         }
         repeat(3) { row ->
             val y = size.height * (.2f + row * .3f)
-            drawLine(Color(0xFF343434), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            drawLine(scheme.outlineVariant, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         drawPath(redPath, red, style = Stroke(3.dp.toPx()))
         drawPath(whitePath, green, style = Stroke(3.dp.toPx()))
         if (liveProgress != null) {
             val x = phase.value[0].coerceIn(0f, 1f) * size.width
-            drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
-            drawCircle(Color.White, 4.dp.toPx(), Offset(x, size.height / 2f))
+            drawLine(scheme.onSurface, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
+            drawCircle(scheme.onSurface, 4.dp.toPx(), Offset(x, size.height / 2f))
         }
     }
 }

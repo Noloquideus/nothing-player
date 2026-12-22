@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.DesignFont
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
@@ -45,15 +47,26 @@ private val DotTitleStyle = TextStyle(
     fontWeight = FontWeight.Bold,
     fontSize = 26.sp,
     letterSpacing = 1.8.sp,
-    color = NothingWhite,
+    color = Color.Unspecified,
 )
 
 
 @Composable
 fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = NothingWhite) {
+    val design = LocalDesignState.current.active
     val value = text.uppercase().map { CyrillicDotMap[it] ?: it }.joinToString("")
-    if (value.all { it in DotGlyphs }) {
-        BoxWithConstraints(modifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp).semantics {
+    if (design.headingFont != DesignFont.NOTHING) {
+        val family = when (design.headingFont) {
+            DesignFont.MONO -> FontFamily.Monospace
+            DesignFont.SERIF -> FontFamily.Serif
+            else -> FontFamily.SansSerif
+        }
+        Text(text, modifier = modifier.semantics { contentDescription = text; heading() },
+            color = color, fontFamily = family, fontWeight = FontWeight.Bold,
+            fontSize = ((if (compact) 18f else 26f) * design.headingScale).sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else if (value.isNotEmpty() && value.all { it in DotGlyphs }) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(((if (compact) 24f else 32f) * design.headingScale).dp).semantics {
             contentDescription = text
             heading()
         }) {
@@ -89,7 +102,7 @@ fun NothingDotTitle(text: String, modifier: Modifier = Modifier, compact: Boolea
         Text(value, modifier = modifier.semantics {
             contentDescription = text
             heading()
-        }, color = color, style = if (compact) DotTitleStyle.copy(fontSize = 18.sp) else DotTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, color = color, style = DotTitleStyle.copy(fontSize = ((if (compact) 18f else 26f) * design.headingScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -169,12 +182,13 @@ fun NothingOutlineCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val design = LocalDesignState.current.active
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = NothingSurface,
+        shape = RoundedCornerShape(design.tileRadius.dp),
+        color = NothingSurface.copy(alpha = design.tileAlpha),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)),
-    ) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } }
+    ) { Column(Modifier.padding((design.tilePadding + 2f).dp), verticalArrangement = Arrangement.spacedBy(design.spacing.dp)) { content() } }
 }
 
 @Composable

@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,6 +113,17 @@ import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.NothingLabel
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
 import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
+import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
+import dev.noloquideus.nothingplayer.ui.theme.DesignTile
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.ResolvedTile
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
@@ -146,6 +156,11 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val artistUiState by viewModel.artistUiState.collectAsStateWithLifecycle()
     val artistCatalog by viewModel.artistCatalog.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
+    val theme = LocalDesignState.current.active
+    val columns = theme.columns.coerceAtLeast(1)
+    val libraryRows = theme.orderedTiles(listOf(
+        DesignTile.LIB_ARTISTS, DesignTile.LIB_PLAYLISTS, DesignTile.LIB_NETWORK, DesignTile.LIB_RADIO,
+    )).chunked(columns)
     val listState = rememberLazyListState()
     val motion = LocalMotionSettings.current
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -171,40 +186,40 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
-        val showPinnedSearch by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
+        val searchItemIndex = libraryRows.size + if (folderProgress == null) 0 else 1
+        val showPinnedSearch by remember(searchItemIndex) {
+            derivedStateOf { listState.firstVisibleItemIndex > searchItemIndex }
+        }
         Box(Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
             contentPadding = PaddingValues(top = 16.dp, bottom = 190.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(theme.spacing.dp),
         ) {
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LibraryTile(
-                    imageRes = R.drawable.tile_artists,
-                    onClick = viewModel::openArtists,
-                    modifier = Modifier.weight(1f),
-                )
-                LibraryTile(
-                    imageRes = R.drawable.tile_playlists,
-                    onClick = onOpenAlbums,
-                    modifier = Modifier.weight(1f),
-                )
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LibraryTile(
-                        imageRes = R.drawable.tile_network,
-                        onClick = onOpenNetwork,
-                        modifier = Modifier.weight(1f),
-                    )
-                    LibraryTile(
-                        imageRes = R.drawable.tile_radio,
-                        onClick = onOpenRadio,
-                        modifier = Modifier.weight(1f),
-                    )
+            libraryRows.forEach { row ->
+                item(key = "library-tiles:${row.joinToString(":") { it.name }}") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
+                        row.forEach { id ->
+                            val (image, icon, action) = when (id) {
+                                DesignTile.LIB_ARTISTS -> Triple(R.drawable.tile_artists, Icons.Default.People, viewModel::openArtists)
+                                DesignTile.LIB_PLAYLISTS -> Triple(R.drawable.tile_playlists, Icons.Default.Album, onOpenAlbums)
+                                DesignTile.LIB_NETWORK -> Triple(R.drawable.tile_network, Icons.Default.Hub, onOpenNetwork)
+                                DesignTile.LIB_RADIO -> Triple(R.drawable.tile_radio, Icons.Default.Radio, onOpenRadio)
+                                else -> error("Not a Library tile: $id")
+                            }
+                            val custom = theme.tile(id)
+                            LibraryTile(
+                                imageRes = image,
+                                icon = icon,
+                                tile = theme.resolveTile(id, tr(id.title), defaultRadius = theme.tileRadius),
+                                useRaster = custom.title == null && custom.surfaceArgb == null && custom.accentArgb == null,
+                                onClick = action,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
             folderProgress?.let { (completed, total) -> item {
@@ -229,7 +244,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             }
             item {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(theme.headerTitle(DesignHeader.LIBRARY, tr("My tracks")), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 Text("${allTracks.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
@@ -437,20 +452,26 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
 @Composable
 private fun LibraryTile(
     imageRes: Int,
+    icon: ImageVector,
+    tile: ResolvedTile,
+    useRaster: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val theme = LocalDesignState.current.active
+    val shape = RoundedCornerShape(tile.radius.dp)
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
     Box(
         modifier
             .aspectRatio(1328f / 1184f)
+            .alpha(tile.alpha)
             .clip(shape)
+            .background(tile.surface)
+            .semantics { contentDescription = tile.title }
             .motionPress(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
-        Image(
+        if (useRaster) Image(
             painter = painterResource(imageRes),
             contentDescription = null,
             modifier = Modifier
@@ -460,7 +481,12 @@ private fun LibraryTile(
                     scaleY = 1.16f
                 },
             contentScale = ContentScale.FillBounds,
-        )
+        ) else {
+            Column(Modifier.fillMaxSize().padding(tile.padding.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Icon(icon, null, tint = tile.accent, modifier = Modifier.size(24.dp))
+                Text(tile.title, color = theme.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

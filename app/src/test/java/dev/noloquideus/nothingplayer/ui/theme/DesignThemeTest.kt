@@ -1,0 +1,54 @@
+package dev.noloquideus.nothingplayer.ui.theme
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class DesignThemeTest {
+    @Test fun originalPresetRemainsDefaultAndBuiltInsAreDistinct() {
+        assertEquals(DesignTheme(), BuiltinDesignPresets.first().theme)
+        assertEquals(BuiltinDesignPresets.size, BuiltinDesignPresets.map { it.id }.toSet().size)
+        assertTrue(BuiltinDesignPresets.all { it.builtIn })
+        assertTrue(DesignTheme().originalPalette)
+    }
+
+    @Test fun tileEditAndMoveDoNotAffectOtherGroups() {
+        val ids = listOf(DesignTile.LIB_ARTISTS, DesignTile.LIB_PLAYLISTS, DesignTile.LIB_NETWORK, DesignTile.LIB_RADIO)
+        val edited = DesignTheme().withTile(DesignTile.LIB_ARTISTS, TileDesign(title = "My artists", alpha = .5f)).moveTile(DesignTile.LIB_ARTISTS, 1)
+        assertEquals(DesignTile.LIB_PLAYLISTS, edited.orderedTiles(ids).first())
+        assertEquals("My artists", edited.resolveTile(DesignTile.LIB_ARTISTS, "Artists").title)
+        assertEquals(.5f, edited.resolveTile(DesignTile.LIB_ARTISTS, "Artists").alpha, .001f)
+        assertEquals(TileDesign(), edited.tile(DesignTile.HUB_QUEUE))
+    }
+
+    @Test fun appearanceCannotBeHiddenEvenByImportedTheme() {
+        val unsafe = DesignTheme(tiles = mapOf(DesignTile.SET_APPEARANCE to TileDesign(visible = false), DesignTile.SET_ABOUT to TileDesign(visible = false)))
+        val valid = unsafe.normalized()
+        assertTrue(valid.tile(DesignTile.SET_APPEARANCE).visible)
+        assertEquals(listOf(DesignTile.SET_APPEARANCE), valid.orderedTiles(listOf(DesignTile.SET_APPEARANCE, DesignTile.SET_ABOUT)))
+    }
+
+    @Test fun sharedJsonRoundTripAndInvalidVersions() {
+        val custom = DesignTheme(accentArgb = 0xFF336699, columns = 3, headingFont = DesignFont.SERIF,
+            headerTitles = mapOf(DesignHeader.HUB to "My Hub"), tiles = mapOf(DesignTile.STUDIO_EQ to TileDesign(title = "EQ", radius = 30f)))
+        val json = encodeSharedDesign("Ocean", custom)
+        val decoded = decodeSharedDesign(json)
+        assertEquals("Ocean", decoded?.name)
+        assertEquals(custom, decoded?.theme)
+        assertNull(decodeSharedDesign(json.replace("\"version\":1", "\"version\":2")))
+        assertNull(decodeSharedDesign("invalid json"))
+        assertNull(decodeSharedDesign("x".repeat(131073)))
+    }
+
+    @Test fun invalidSizesAndOpacityNeverBreakRecovery() {
+        val normalized = DesignTheme(tileRadius = -100f, dockAlpha = 0f, columns = 999, bodyScale = Float.NaN,
+            headingScale = 100f, accentArgb = 0x00123456L, tiles = mapOf(DesignTile.HUB_SEARCH to TileDesign(alpha = -1f, radius = 999f))).normalized()
+        assertEquals(0f, normalized.tileRadius, .001f)
+        assertEquals(.15f, normalized.dockAlpha, .001f)
+        assertEquals(3, normalized.columns)
+        assertEquals(1f, normalized.bodyScale, .001f)
+        assertEquals(1.5f, normalized.headingScale, .001f)
+        assertEquals(0xFF123456L, normalized.accentArgb)
+        assertEquals(.15f, normalized.tile(DesignTile.HUB_SEARCH).alpha!!, .001f)
+        assertEquals(48f, normalized.tile(DesignTile.HUB_SEARCH).radius!!, .001f)
+    }
+}

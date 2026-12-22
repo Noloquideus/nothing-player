@@ -1,5 +1,9 @@
 package dev.noloquideus.nothingplayer.ui.queue
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,9 +75,9 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.settings.tr
 
-private val SurfaceBlack = Color(0xFF090909)
-private val TileSurface = Color(0xFF171717)
-private val Muted = Color(0xFF969696)
+private val SurfaceBlack get() = NothingBlack
+private val TileSurface get() = NothingSurface
+private val Muted get() = NothingGray
 
 @Composable
 fun QueueBuilderScreen(
@@ -96,7 +100,7 @@ fun QueueBuilderScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text(tr("Queue builder"), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("Queue builder"), color = NothingWhite, style = MaterialTheme.typography.titleLarge)
             }
         }
         item(contentType = "section") { Text(tr("CREATE QUEUE"), color = NothingRed, fontSize = 11.sp, letterSpacing = 1.5.sp) }
@@ -119,7 +123,7 @@ fun QueueBuilderScreen(
         item(contentType = "queue_header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(tr("CURRENT QUEUE"), color = Color.White, fontSize = 13.sp, letterSpacing = 1.sp)
+                    Text(tr("CURRENT QUEUE"), color = NothingWhite, fontSize = 13.sp, letterSpacing = 1.sp)
                     Text(if (queue.isEmpty()) tr("No queue selected") else "${queue.size} tracks · edit order below", color = Muted, fontSize = 10.sp)
                 }
                 if (state.currentIndex >= 0 && queue.isNotEmpty()) Text("${state.currentIndex + 1} / ${queue.size}", color = NothingRed, fontSize = 11.sp)
@@ -155,7 +159,7 @@ fun QueueBuilderScreen(
                         onClick = { visibleQueueCount = (visibleQueueCount + QUEUE_PAGE_SIZE).coerceAtMost(queue.size) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = TileSurface),
-                    ) { Text("LOAD MORE · ${queue.size - visibleQueueCount} LEFT", color = Color.White, fontSize = 10.sp) }
+                    ) { Text("LOAD MORE · ${queue.size - visibleQueueCount} LEFT", color = NothingWhite, fontSize = 10.sp) }
                 }
             }
         }
@@ -173,7 +177,7 @@ private fun QueueModeTile(title: String, subtitle: String, icon: ImageVector, mo
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(icon, title, tint = NothingRed, modifier = Modifier.size(24.dp))
             Column {
-                Text(title, color = Color.White, fontSize = 12.sp)
+                Text(title, color = NothingWhite, fontSize = 12.sp)
                 Text(subtitle, color = Muted, fontSize = 9.sp, maxLines = 1)
             }
         }
@@ -207,7 +211,7 @@ private fun QueueTrackRow(
         label = "queue-drag-offset",
     )
     Surface(
-        color = if (current) Color(0xFF2A1719) else TileSurface,
+        color = if (current) androidx.compose.ui.graphics.lerp(NothingSurface, NothingRed, .12f) else TileSurface,
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth().onSizeChanged { rowHeight = it.height }
             .zIndex(if (dragging) 2f else 0f)
@@ -217,7 +221,7 @@ private fun QueueTrackRow(
             Text("${index + 1}", color = if (current) NothingRed else Muted, fontSize = 10.sp, modifier = Modifier.width(22.dp))
             ArtworkImage(track.artwork, track.title, Modifier.size(40.dp), 40.dp)
             Column(Modifier.weight(1f).padding(start = 9.dp)) {
-                Text(track.title, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                Text(track.title, color = NothingWhite, fontSize = 11.sp, maxLines = 1)
                 Text(track.artist, color = Muted, fontSize = 9.sp, maxLines = 1)
             }
             Box(
@@ -249,8 +253,8 @@ private fun QueueTrackRow(
                 },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Default.Reorder, tr("Hold to reorder"), tint = Muted, modifier = Modifier.size(18.dp)) }
-            IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp, tr("Move up"), tint = Color.White) }
-            IconButton(onClick = onMoveDown, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown, tr("Move down"), tint = Color.White) }
+            IconButton(onClick = onMoveUp, enabled = index > 0, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowUp, tr("Move up"), tint = NothingWhite) }
+            IconButton(onClick = onMoveDown, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.KeyboardArrowDown, tr("Move down"), tint = NothingWhite) }
             IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, tr("Remove from queue"), tint = NothingRed) }
         }
     }

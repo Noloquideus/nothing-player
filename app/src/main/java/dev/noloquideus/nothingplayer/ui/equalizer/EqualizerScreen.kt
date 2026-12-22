@@ -85,18 +85,18 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.padding(end = 6.dp).height(7.dp).fillMaxWidth(.02f).background(if (settings.enabled) NothingRed else Color.Gray, RoundedCornerShape(8.dp)))
+                            Box(Modifier.padding(end = 6.dp).height(7.dp).fillMaxWidth(.02f).background(if (settings.enabled) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(8.dp)))
                             Text(if (settings.enabled) tr("Processing active") else tr("Processing bypassed"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Surface(onClick = { viewModel.setEnabled(!settings.enabled) }, color = if (settings.enabled) NothingRed else NothingSurfaceHigh, shape = RoundedCornerShape(24.dp)) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PowerSettingsNew, null, tint = Color.White)
-                            Text(if (settings.enabled) tr("ON") else tr("OFF"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.PowerSettingsNew, null, tint = if (settings.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                            Text(if (settings.enabled) tr("ON") else tr("OFF"), color = if (settings.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                Text(tr("ENGINE"), color = Color.Gray, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(tr("ENGINE"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 val engines = AudioEngineType.entries
                 var engineMenu by remember { mutableStateOf(false) }
                 val currentEngine = settings.engine.displayName
@@ -113,10 +113,10 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                         ) {
                             Box(Modifier.width(6.dp).height(34.dp).background(NothingRed, RoundedCornerShape(4.dp)))
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(currentEngine, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(currentEngine, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                                 Text(tr("ACTIVE ENGINE"), color = NothingRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = tr("Select engine"), tint = Color.White)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = tr("Select engine"), tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     DropdownMenu(expanded = engineMenu, onDismissRequest = { engineMenu = false }) {
@@ -158,17 +158,17 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(tr("Equalizer") to !effectsTab, tr("Effects") to effectsTab).forEachIndexed { index, (label, selected) ->
                         Surface(onClick = { effectsTab = index == 1 }, color = if (selected) NothingSurfaceHigh else Color.Transparent, shape = RoundedCornerShape(18.dp)) {
-                            Text(label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = if (selected) Color.White else Color.Gray, fontWeight = FontWeight.Bold)
+                            Text(label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp), color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
                 if (!effectsTab) {
-                    Text(tr("Preset"), color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Preset"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                     Box {
                         Surface(onClick = { presetMenu = true }, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(22.dp)) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(settings.preset.name.lowercase().replaceFirstChar(Char::uppercase), Modifier.weight(1f), color = Color.White)
-                                Icon(Icons.Default.ArrowDropDown, null, tint = Color.LightGray)
+                                Text(settings.preset.name.lowercase().replaceFirstChar(Char::uppercase), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                                Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
@@ -233,8 +233,8 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     }
                     Surface(onClick = viewModel::reset, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(22.dp)) {
                         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Refresh, null, tint = Color.White)
-                            Text(tr("RESET EQ"), Modifier.padding(start = 8.dp), color = Color.White, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Refresh, null, tint = MaterialTheme.colorScheme.onSurface)
+                            Text(tr("RESET EQ"), Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -263,7 +263,7 @@ private fun AndroidAudioFxPanel(settings: EqualizerSettings, viewModel: Equalize
                         capabilities.hasControl -> tr("ACTIVE")
                         else -> tr("WAITING FOR SESSION")
                     },
-                    color = if (capabilities.hasControl) Color(0xFF35C978) else Color.Gray,
+                    color = if (capabilities.hasControl) Color(0xFF35C978) else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -290,7 +290,7 @@ private fun AndroidAudioFxPanel(settings: EqualizerSettings, viewModel: Equalize
                                     modifier = Modifier.width(150.dp).rotate(-90f),
                                 )
                             }
-                            Text(formatFrequency(frequencyHz), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            Text(formatFrequency(frequencyHz), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -322,6 +322,7 @@ private fun ParametricEqGraph(
     val maxDb = 18f
     val minFrequency = 20f
     val maxFrequency = 20_000f
+    val scheme = MaterialTheme.colorScheme
     val sampledResponse = remember(settings) {
         List(256) { index -> FrequencyResponseCalculator.responseDb(settings, minFrequency * 10f.pow(index / 255f * 3f)) }
     }
@@ -355,10 +356,10 @@ private fun ParametricEqGraph(
         fun yFor(gain: Float): Float = ((maxDb - gain.coerceIn(minDb, maxDb)) / (maxDb - minDb)) * size.height
         repeat(4) { row ->
             val y = size.height * row / 3f
-            drawLine(Color(0xFF353535), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            drawLine(scheme.outlineVariant, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         listOf(20f, 100f, 1_000f, 10_000f, 20_000f).forEach { frequency ->
-            val x = xFor(frequency); drawLine(Color(0xFF292929), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+            val x = xFor(frequency); drawLine(scheme.outlineVariant, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
         }
         val responsePath = Path()
         repeat(256) { index ->
@@ -376,7 +377,7 @@ private fun ParametricEqGraph(
         settings.frequenciesHz.forEachIndexed { index, frequency ->
             val point = Offset(xFor(frequency), yFor(settings.gains.getOrElse(index) { 0f } * 12f + settings.preampDb))
             val active = settings.bandEnabled.getOrElse(index) { true }
-            drawCircle(if (index == selectedBand) Color.White else NothingRed.copy(alpha = if (active) 1f else .3f), if (index == selectedBand) 8.dp.toPx() else 5.dp.toPx(), point)
+            drawCircle(if (index == selectedBand) scheme.onSurface else NothingRed.copy(alpha = if (active) 1f else .3f), if (index == selectedBand) 8.dp.toPx() else 5.dp.toPx(), point)
         }
     }
 }
@@ -405,8 +406,8 @@ private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: In
             Box {
                 Surface(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth(), color = NothingSurfaceHigh, shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.displayName, Modifier.weight(1f), color = Color.White)
-                        Icon(Icons.Default.ArrowDropDown, null, tint = Color.LightGray)
+                        Text(settings.filterTypes.getOrElse(index) { ParametricFilterType.BELL }.displayName, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                        Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {

@@ -205,7 +205,7 @@ private fun MotionEditor(
 
 @Composable
 private fun MotionPreview(effect: MotionEffect, progress: () -> Float) {
-    Canvas(Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF161616))) {
+    Canvas(Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)).background(NothingSurface)) {
         val p = progress().coerceIn(0f, 1f)
         val dim = NothingWhite.copy(alpha = .16f)
         val mark = NothingWhite.copy(alpha = .82f)

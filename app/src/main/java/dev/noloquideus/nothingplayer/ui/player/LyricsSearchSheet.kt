@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +62,7 @@ fun LyricsSearchSheet(
     val sources = if (kind == LyricsKind.SYNCED)
         listOf(LyricsSource.AUTO, LyricsSource.LRCLIB, LyricsSource.LRC_RED, LyricsSource.NETEASE)
     else listOf(LyricsSource.AUTO, LyricsSource.GENIUS, LyricsSource.LRCLIB, LyricsSource.TXTSONG, LyricsSource.LYRICSTRANSLATE, LyricsSource.MUSIXMATCH, LyricsSource.LRC_RED, LyricsSource.NETEASE)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Black) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = NothingBlack) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 650.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),

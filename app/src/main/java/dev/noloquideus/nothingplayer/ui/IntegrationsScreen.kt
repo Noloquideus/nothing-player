@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -208,7 +209,7 @@ private fun ProviderDetail(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (serverDraft.startsWith("http://")) Text(tr("HTTP is unencrypted. Use only a trusted local server."), color = NothingRed, fontSize = 12.sp)
+            if (serverDraft.startsWith("http://")) Text(tr("HTTP is unencrypted. Use only a trusted local server."), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (!error.isNullOrBlank()) Text(error, color = NothingRed, fontSize = 13.sp)
             Button(
                 onClick = {

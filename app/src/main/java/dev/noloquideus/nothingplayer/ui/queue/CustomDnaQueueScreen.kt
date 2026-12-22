@@ -1,5 +1,10 @@
 package dev.noloquideus.nothingplayer.ui.queue
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingDarkGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,10 +61,10 @@ import kotlin.math.sqrt
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private val SurfaceBlack = Color(0xFF090909)
-private val TileSurface = Color(0xFF171717)
-private val Muted = Color(0xFF969696)
-private val Grid = Color(0xFF454545)
+private val SurfaceBlack get() = NothingBlack
+private val TileSurface get() = NothingSurface
+private val Muted get() = NothingGray
+private val Grid get() = NothingDarkGray
 private val Labels = listOf(trNow("Energy"), trNow("Bass"), trNow("Brightness"), trNow("Atmosphere"), trNow("Dynamics"), trNow("Rhythm"))
 
 @Composable
@@ -82,7 +87,7 @@ fun CustomDnaQueueScreen(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text(tr("Custom DNA"), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("Custom DNA"), color = NothingWhite, style = MaterialTheme.typography.titleLarge)
             }
         }
         item {
@@ -100,7 +105,7 @@ fun CustomDnaQueueScreen(
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
             ) {
-                Text(tr("BUILD DNA QUEUE"), color = Color.White, fontSize = 12.sp, letterSpacing = 1.sp)
+                Text(tr("BUILD DNA QUEUE"), color = NothingWhite, fontSize = 12.sp, letterSpacing = 1.sp)
             }
         }
     }
@@ -180,7 +185,7 @@ private fun ParameterSliders(values: MutableList<Int>, bpm: Float, onBpmChange: 
         modifier = Modifier.fillMaxWidth().background(TileSurface, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(tr("PARAMETERS"), color = Color.White, fontSize = 13.sp)
+        Text(tr("PARAMETERS"), color = NothingWhite, fontSize = 13.sp)
         Labels.forEachIndexed { index, label ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, color = Muted, fontSize = 10.sp, modifier = Modifier.width(82.dp))
@@ -190,13 +195,13 @@ private fun ParameterSliders(values: MutableList<Int>, bpm: Float, onBpmChange: 
                     valueRange = 0f..100f,
                     modifier = Modifier.weight(1f),
                 )
-                Text(values[index].toString(), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(28.dp))
+                Text(values[index].toString(), color = NothingWhite, fontSize = 10.sp, modifier = Modifier.width(28.dp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("BPM", color = Muted, fontSize = 10.sp, modifier = Modifier.width(82.dp))
             Slider(value = bpm, onValueChange = onBpmChange, valueRange = 60f..200f, modifier = Modifier.weight(1f))
-            Text(bpm.roundToInt().toString(), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(28.dp))
+            Text(bpm.roundToInt().toString(), color = NothingWhite, fontSize = 10.sp, modifier = Modifier.width(28.dp))
         }
     }
 }

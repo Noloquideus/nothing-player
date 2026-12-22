@@ -1,5 +1,9 @@
 package dev.noloquideus.nothingplayer.ui.recognition
 
+import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -118,7 +122,7 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
         if (uri != null) vm.start(uri)
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(tr("RECOGNIZE"), tr("Recognize nearby music or an audio file"), { vm.cancel(); onBack() }) {
+        ScreenChrome(LocalDesignState.current.active.headerTitle(DesignHeader.IDENTIFY, tr("RECOGNIZE")), tr("Recognize nearby music or an audio file"), { vm.cancel(); onBack() }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth().height(410.dp), contentAlignment = Alignment.Center) {
                     IdentifyButton(
@@ -234,8 +238,8 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
         Canvas(Modifier.fillMaxSize()) {
             val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f
-            drawCircle(Color(0xFF080808), radius, center)
-            drawCircle(Color(0xFF171717), radius * .76f, center)
+            drawCircle(NothingBlack, radius, center)
+            drawCircle(NothingSurface, radius * .76f, center)
             if (listening && captureProgress > 0f) {
                 val inset = radius * .16f
                 drawArc(
@@ -260,7 +264,7 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
                     val distance = kotlin.math.abs(kotlin.math.sin((angle - phase) * 1.5f))
                     val baseAlpha = when (ring) { .86f -> .30f; .91f -> .20f; else -> .12f }
                     val highlight = if (listening) (1f - distance) * .55f else 0f
-                    drawCircle(Color.White.copy(alpha = (baseAlpha + highlight).coerceIn(0f, .9f)), radius * .012f, point)
+                    drawCircle(NothingWhite.copy(alpha = (baseAlpha + highlight).coerceIn(0f, .9f)), radius * .012f, point)
                 }
             }
             if (listening) {
@@ -275,10 +279,10 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
                 )
             }
             val mark = radius * .10f
-            drawLine(Color.White.copy(alpha = .8f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f + mark), strokeWidth = 2f)
-            drawLine(Color.White.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(radius * .08f, center.y), androidx.compose.ui.geometry.Offset(radius * .08f + mark, center.y), strokeWidth = 2f)
-            drawLine(Color.White.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(size.width - radius * .08f - mark, center.y), androidx.compose.ui.geometry.Offset(size.width - radius * .08f, center.y), strokeWidth = 2f)
-            drawLine(Color.White.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f - mark), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f), strokeWidth = 2f)
+            drawLine(NothingWhite.copy(alpha = .8f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f), androidx.compose.ui.geometry.Offset(center.x, radius * .08f + mark), strokeWidth = 2f)
+            drawLine(NothingWhite.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(radius * .08f, center.y), androidx.compose.ui.geometry.Offset(radius * .08f + mark, center.y), strokeWidth = 2f)
+            drawLine(NothingWhite.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(size.width - radius * .08f - mark, center.y), androidx.compose.ui.geometry.Offset(size.width - radius * .08f, center.y), strokeWidth = 2f)
+            drawLine(NothingWhite.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f - mark), androidx.compose.ui.geometry.Offset(center.x, size.height - radius * .08f), strokeWidth = 2f)
 
             val columns = 10
             val dotSpacing = radius * .045f
@@ -291,7 +295,7 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
                     val distance = kotlin.math.abs(y) / height.coerceAtLeast(1).toFloat()
                     if (distance < .95f) {
                         drawCircle(
-                            Color.White.copy(alpha = (.55f + (1f - distance) * .45f).coerceIn(0f, 1f)),
+                            NothingWhite.copy(alpha = (.55f + (1f - distance) * .45f).coerceIn(0f, 1f)),
                             radius * .018f,
                             androidx.compose.ui.geometry.Offset(center.x + x * dotSpacing, center.y - radius * .18f + y * dotSpacing),
                         )
@@ -313,7 +317,7 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
             Text(
                 tr("TAP TO START"),
                 modifier = Modifier.fillMaxWidth(),
-                color = Color(0xFF3B3B3B),
+                color = NothingGray,
                 fontSize = 12.sp,
                 letterSpacing = 2.5.sp,
                 textAlign = TextAlign.Center,

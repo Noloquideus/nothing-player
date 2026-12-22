@@ -9,7 +9,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -21,7 +21,7 @@ fun MusicSourcePicker(selected: Set<MusicSource>, onChange: (Set<MusicSource>) -
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = NothingSurfaceHigh,
         selectedContainerColor = NothingRed,
-        selectedLabelColor = Color.White,
+        selectedLabelColor = LocalDesignState.current.active.accentText,
     )
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FilterChip(selected = selected == all, onClick = { onChange(all) }, label = { Text("ALL") }, colors = colors)

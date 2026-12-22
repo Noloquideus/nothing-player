@@ -41,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.R
 import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.settings.trNow
@@ -70,6 +71,7 @@ fun NothingBottomNavigation(
         BottomNavItem("settings", Icons.Default.Settings, tr("Settings"), onSettings),
     )
     val motion = LocalMotionSettings.current
+    val design = LocalDesignState.current.active
     val index = items.indexOfFirst { it.route == selected }.coerceAtLeast(0)
     val position by animateFloatAsState(index.toFloat(), motion.tween(MotionEffect.NAV_INDICATOR, 200), label = "nav-indicator")
     BoxWithConstraints(
@@ -80,14 +82,14 @@ fun NothingBottomNavigation(
         Box(
             Modifier.size(52.dp).graphicsLayer {
                 translationX = (cell.toPx() * (position + .5f) - size.width / 2f)
-            }.background(NothingRed, RoundedCornerShape(16.dp)),
+            }.background(NothingRed, RoundedCornerShape((design.dockRadius - 2f).coerceAtLeast(0f).dp)),
         )
         Row(Modifier.fillMaxWidth().fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             items.forEach { item ->
                 val isSelected = selected == item.route
                 val source = remember { MutableInteractionSource() }
                 val iconColor by animateColorAsState(
-                    if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (isSelected) (if (design.originalPalette) Color.Black else design.accentText) else MaterialTheme.colorScheme.onSurfaceVariant,
                     motion.tween(MotionEffect.NAV_ICON, 180), label = "nav-icon",
                 )
                 Box(

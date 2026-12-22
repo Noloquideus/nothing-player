@@ -20,6 +20,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingDarkGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -39,9 +43,9 @@ fun DnaRadarChart(
         Column(Modifier.weight(.95f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             axes.forEachIndexed { index, (label, value) ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    androidx.compose.material3.Text(label, color = Color(0xFFE9E9E9), fontSize = 11.sp)
+                    androidx.compose.material3.Text(label, color = NothingWhite, fontSize = 11.sp)
                     val second = secondaryValues.getOrNull(index)?.second
-                    androidx.compose.material3.Text(if (second == null) "$value%" else "$value% / $second%", color = if (second == null) Color.White else NothingRed, fontSize = 11.sp)
+                    androidx.compose.material3.Text(if (second == null) "$value%" else "$value% / $second%", color = if (second == null) NothingWhite else NothingRed, fontSize = 11.sp)
                 }
             }
         }
@@ -76,9 +80,9 @@ private fun RadarPlot(primary: List<Int>, secondary: List<Int>, modifier: Modifi
                 if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
             }
             path.close()
-            drawPath(path, Color(0xFF3A3A3A), style = Stroke(1.dp.toPx()))
+            drawPath(path, NothingDarkGray, style = Stroke(1.dp.toPx()))
         }
-        repeat(sides) { index -> drawLine(Color(0xFF3A3A3A), center, point(index, 1f), 1.dp.toPx()) }
+        repeat(sides) { index -> drawLine(NothingDarkGray, center, point(index, 1f), 1.dp.toPx()) }
         if (secondary.isNotEmpty()) {
             val path = polygon(secondaryMotion.value)
             drawPath(path, Color.LightGray.copy(alpha = .10f))

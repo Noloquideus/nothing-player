@@ -173,12 +173,12 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                                     itemsIndexed(lrcLines) { index, line ->
                                         val active = index == activeLine
                                         val color by animateColorAsState(
-                                            if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            if (active) NothingWhite else MaterialTheme.colorScheme.onSurfaceVariant,
                                             animationSpec = motion.tween(MotionEffect.LYRICS_HIGHLIGHT),
                                             label = "lrc-line-color",
                                         )
                                         val highlight by animateColorAsState(
-                                            if (active) Color(0xFFB5121D) else Color.Transparent,
+                                            if (active) NothingRed.copy(alpha = .8f) else Color.Transparent,
                                             animationSpec = motion.tween(MotionEffect.LYRICS_HIGHLIGHT),
                                             label = "lrc-line-highlight",
                                         )

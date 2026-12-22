@@ -47,10 +47,10 @@ fun DspPerformanceScreen(onBack: () -> Unit) {
                 Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(tr("Realtime CPU budget"), color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(if (!live) tr("WAITING") else if (stable) tr("LIVE · STABLE") else tr("LIVE · LOAD"), color = if (stable) Color(0xFF3FC98A) else NothingRed, style = MaterialTheme.typography.labelSmall)
+                            Text(tr("Realtime CPU budget"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                            Text(if (!live) tr("WAITING") else if (stable) tr("LIVE · STABLE") else tr("LIVE · LOAD"), color = if (stable) Color(0xFF3FC98A) else if (live) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         }
-                        Text(if (live) "${"%.1f".format(snapshot.budgetUsage * 100f)}%" else "--", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                        Text(if (live) "${"%.1f".format(snapshot.budgetUsage * 100f)}%" else "--", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall)
                         BudgetChart(snapshot.history, Modifier.fillMaxWidth().height(120.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PerfChip("P50", if (live) "${"%.2f".format(snapshot.p50Ms)} ms" else "--", Modifier.weight(1f))
@@ -88,7 +88,7 @@ fun DspPerformanceScreen(onBack: () -> Unit) {
 
 @Composable
 private fun BudgetChart(history: FloatArray, modifier: Modifier) {
-    Canvas(modifier.background(Color(0xFF111111), RoundedCornerShape(14.dp)).padding(8.dp)) {
+    Canvas(modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(8.dp)) {
         val limitY = size.height * 0.2f
         drawLine(Color(0x66FF3B30), Offset(0f, limitY), Offset(size.width, limitY), strokeWidth = 2f)
         if (history.size < 2) return@Canvas
@@ -111,9 +111,9 @@ private fun sampleRateLabel(sampleRate: Int): String {
 
 @Composable
 private fun PerfChip(label: String, value: String, modifier: Modifier) {
-    Column(modifier.background(Color(0xFF111111), RoundedCornerShape(14.dp)).padding(12.dp)) {
-        Text(label, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = Color.White, style = MaterialTheme.typography.titleMedium)
+    Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Text(value, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -121,7 +121,7 @@ private fun PerfChip(label: String, value: String, modifier: Modifier) {
 @Composable
 private fun PerfRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-        Text(value, color = Color.White, style = MaterialTheme.typography.bodySmall)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(value, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
     }
 }

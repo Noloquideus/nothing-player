@@ -73,7 +73,7 @@ fun AudioLabScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                 if (metrics.excludesSystemPostEffect) {
                     Text(
                         tr("Media3 PCM does not include the Android AudioFX system post-effect"),
-                        color = Color.LightGray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -97,19 +97,19 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text(
                     if (!active) tr("WAITING") else if (metrics.incomplete) tr("INCOMPLETE") else tr("LIVE"),
-                    color = if (active && !metrics.incomplete) Color(0xFF3FC98A) else Color.Gray,
+                    color = if (active && !metrics.incomplete) Color(0xFF3FC98A) else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
             SignalMeter("L", metrics.leftPeakDbfs, active)
             SignalMeter("R", metrics.rightPeakDbfs, active)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("−60 dBFS", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-                Text("−12", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-                Text("0", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                Text("−60 dBFS", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text("−12", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text("0", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MonitorMetric(tr("Momentary"), metrics.momentaryLufs.formatLufs(active), "LUFS")
@@ -125,15 +125,15 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
                 MonitorMetric(tr("Clip count"), if (active) clippingCount.toString() else "--", "events")
             }
             if (showHistory) {
-                Text(tr("Peak history · last 60 samples"), color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                Text(tr("Peak history · last 60 samples"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 PeakHistoryGraph(peakHistory, Modifier.fillMaxWidth().height(64.dp))
                 Surface(onClick = onReset, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp)) {
-                    Text(tr("Reset statistics"), Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(tr("Reset statistics"), Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
                 }
             }
             Text(
                 if (!active) tr("○ Waiting for an active audio stream") else if (metrics.clipping) tr("● Clipping detected") else tr("○ No clipping"),
-                color = if (metrics.clipping) NothingRed else Color(0xFF3FC98A),
+                color = if (metrics.clipping) MaterialTheme.colorScheme.error else Color(0xFF3FC98A),
                 style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -142,10 +142,11 @@ private fun SignalMonitorCard(title: String, metrics: AudioSignalMetrics, peakHi
 
 @Composable
 private fun PeakHistoryGraph(values: List<Float>, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
     Canvas(modifier) {
         repeat(3) { row ->
             val y = size.height * row / 2f
-            drawLine(Color(0xFF303030), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            drawLine(scheme.outlineVariant, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         if (values.size > 1) {
             val path = Path()
@@ -164,7 +165,7 @@ private fun SignalMeter(label: String, levelDb: Float, active: Boolean) {
     val level = if (active && levelDb.isFinite()) ((levelDb + 60f) / 60f).coerceIn(0f, 1f) else 0f
     val displayed = visualEnvelope(MotionEffect.STUDIO_METER, listOf(level), riseMillis = 18, fallMillis = 140)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val filled = if (active) (displayed.value[0] * 24f).toInt().coerceIn(0, 24) else 0
             repeat(24) { index ->
@@ -175,26 +176,26 @@ private fun SignalMeter(label: String, levelDb: Float, active: Boolean) {
                     Surface(
                         Modifier.fillMaxWidth(),
                         color = when {
-                            index >= filled -> Color(0xFF2A2A2A)
+                            index >= filled -> MaterialTheme.colorScheme.outlineVariant
                             index < 16 -> Color(0xFF3FC98A)
                             index < 20 -> Color(0xFFE9B63F)
-                            else -> NothingRed
+                            else -> MaterialTheme.colorScheme.error
                         },
                         shape = RoundedCornerShape(2.dp),
                     ) { Spacer(Modifier.padding(vertical = 4.dp)) }
                 }
             }
         }
-        Text(if (active) levelDb.formatDb() else "--", color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Text(if (active) levelDb.formatDb() else "--", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
     }
 }
 
 @Composable
 private fun RowScope.MonitorMetric(label: String, value: String, unit: String) {
     Column(Modifier.weight(1f)) {
-        Text(label, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-        Text(unit, color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Text(value, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        Text(unit, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
     }
 }
 

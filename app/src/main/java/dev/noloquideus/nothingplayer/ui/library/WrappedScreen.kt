@@ -47,6 +47,7 @@ import dev.noloquideus.nothingplayer.data.ListeningStats
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.DesignRuntime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -55,11 +56,14 @@ import java.util.Locale
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private val ScreenBlack = Color(0xFF090909)
-private val Panel = Color(0xFF111111)
-private val PanelSoft = Color(0xFF171717)
-private val Muted = Color(0xFF858585)
-private val Line = Color(0xFF2C2C2C)
+private val ScreenBlack get() = DesignRuntime.current.background
+private val Panel get() = DesignRuntime.current.let { it.surface.copy(alpha = it.tileAlpha) }
+private val PanelSoft get() = DesignRuntime.current.elevated
+private val Muted get() = DesignRuntime.current.muted
+private val Line get() = DesignRuntime.current.border
+private val Foreground get() = DesignRuntime.current.text
+private val PanelShape get() = RoundedCornerShape(DesignRuntime.current.tileRadius.dp)
+private fun statSize(size: Int) = (size * DesignRuntime.current.bodyScale).sp
 
 @Composable
 fun WrappedScreen(
@@ -117,25 +121,25 @@ fun WrappedScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
             Spacer(Modifier.weight(1f))
-            Text(tr("Listening activity"), color = Color.White, style = MaterialTheme.typography.titleLarge)
-            Text("••", color = Muted, fontSize = 16.sp)
+            Text(tr("Listening activity"), color = Foreground, style = MaterialTheme.typography.titleLarge)
+            Text("••", color = Muted, fontSize = statSize(16))
         }
-        Text(dateRangeLabel(today, selectedPeriod, selectedYear), color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(start = 4.dp))
+        Text(dateRangeLabel(today, selectedPeriod, selectedYear), color = Foreground, fontSize = statSize(10), modifier = Modifier.padding(start = 4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             periods.forEachIndexed { index, label ->
                 val active = selectedPeriod == index
                 Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (active) Color(0xFFEEEEEE) else PanelSoft)
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (active) NothingRed else PanelSoft)
                         .clickable { selectedPeriod = index }.padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(label, fontSize = 9.sp, color = if (active) Color.Black else Color.White) }
+                ) { Text(label, fontSize = statSize(9), color = if (active) DesignRuntime.current.accentText else Foreground) }
             }
         }
         if (selectedPeriod == 3) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text("‹", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable { selectedYear = (selectedYear - 1).coerceAtLeast(earliest) }.padding(horizontal = 14.dp))
-                Text(selectedYear.toString(), color = NothingRed, fontSize = 11.sp)
-                Text("›", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable { selectedYear = (selectedYear + 1).coerceAtMost(currentYear) }.padding(horizontal = 14.dp))
+                Text("‹", color = Foreground, fontSize = statSize(20), modifier = Modifier.clickable { selectedYear = (selectedYear - 1).coerceAtLeast(earliest) }.padding(horizontal = 14.dp))
+                Text(selectedYear.toString(), color = NothingRed, fontSize = statSize(11))
+                Text("›", color = Foreground, fontSize = statSize(20), modifier = Modifier.clickable { selectedYear = (selectedYear + 1).coerceAtMost(currentYear) }.padding(horizontal = 14.dp))
             }
         }
         ListeningSummary(totalMs, bars, listenedTracks, if (selectedPeriod == 4) maxOf(period.plays, tracks.sumOf { it.playCount }) else period.plays, artistsCount)
@@ -144,7 +148,7 @@ fun WrappedScreen(
         ArtistSection(topArtists, trackByUri)
         HistorySection(sessionRows, trackByUri)
         if (selectedRows.isEmpty() && sessionRows.isEmpty()) {
-            Text(tr("Play a track to start building your listening history."), color = Muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp))
+            Text(tr("Play a track to start building your listening history."), color = Muted, fontSize = statSize(11), modifier = Modifier.padding(4.dp))
         }
         Spacer(Modifier.height(20.dp))
     }
@@ -167,12 +171,12 @@ private fun listeningBars(rows: List<ListeningDayEntity>, period: Int, today: Lo
 
 @Composable
 private fun ListeningSummary(totalMs: Long, bars: List<Long>, tracks: Int, plays: Int, artists: Int) {
-    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp)).padding(10.dp)) {
+    Column(Modifier.fillMaxWidth().background(Panel, PanelShape).border(1.dp, Line, PanelShape).padding(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(tr("LISTENING TIME"), color = Muted, fontSize = 8.sp, letterSpacing = 1.sp)
-            Text("+16%", color = Color(0xFF40C87A), fontSize = 8.sp)
+            Text(tr("LISTENING TIME"), color = Muted, fontSize = statSize(8), letterSpacing = 1.sp)
+            Text("+16%", color = Color(0xFF40C87A), fontSize = statSize(8))
         }
-        Text(ListeningStats.formatTime(totalMs), color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text(ListeningStats.formatTime(totalMs), color = Foreground, style = MaterialTheme.typography.titleLarge)
         DotChart(bars, Modifier.fillMaxWidth().height(72.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Metric(tr("Plays"), plays.toString())
@@ -186,17 +190,17 @@ private fun ListeningSummary(totalMs: Long, bars: List<Long>, tracks: Int, plays
 private fun SessionPatterns(sessions: List<ListeningSessionEntity>) {
     val dayNames = listOf(tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun"))
     val maxHeat = sessions.groupingBy { it.weekday to (it.hourOfDay / 2) }.eachCount().values.maxOrNull() ?: 1
-    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(Modifier.fillMaxWidth().background(Panel, PanelShape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(tr("Listening patterns"), color = Color.White, fontSize = 11.sp)
-            Text("▦", color = Muted, fontSize = 12.sp)
+            Text(tr("Listening patterns"), color = Foreground, fontSize = statSize(11))
+            Text("▦", color = Muted, fontSize = statSize(12))
         }
         (1..7).forEach { day ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(dayNames[day - 1], color = Muted, fontSize = 7.sp, modifier = Modifier.width(28.dp))
+                Text(dayNames[day - 1], color = Muted, fontSize = statSize(7), modifier = Modifier.width(28.dp))
                 (0 until 12).forEach { bucket ->
                     val count = sessions.count { it.weekday == day && it.hourOfDay / 2 == bucket }
-                    Box(Modifier.padding(1.dp).weight(1f).height(8.dp).background(if (count == 0) Color(0xFF242424) else NothingRed.copy(alpha = (.25f + .75f * count / maxHeat).coerceIn(.25f, 1f)), RoundedCornerShape(1.dp)))
+                    Box(Modifier.padding(1.dp).weight(1f).height(8.dp).background(if (count == 0) PanelSoft else NothingRed.copy(alpha = (.25f + .75f * count / maxHeat).coerceIn(.25f, 1f)), RoundedCornerShape(1.dp)))
                 }
             }
         }
@@ -217,10 +221,10 @@ private fun RankingSection(title: String, values: List<Pair<String, Pair<String,
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 ArtworkImage(trackByUri[uri]?.artwork, item.first, Modifier.size(27.dp), 27.dp)
                 Column(Modifier.weight(1f).padding(start = 7.dp)) {
-                    Text(item.first, color = Color.White, fontSize = 10.sp, maxLines = 1)
-                    Text(trackByUri[uri]?.artist.orEmpty(), color = Muted, fontSize = 8.sp, maxLines = 1)
+                    Text(item.first, color = Foreground, fontSize = statSize(10), maxLines = 1)
+                    Text(trackByUri[uri]?.artist.orEmpty(), color = Muted, fontSize = statSize(8), maxLines = 1)
                 }
-                Text(ListeningStats.formatTime(item.second), color = Muted, fontSize = 9.sp)
+                Text(ListeningStats.formatTime(item.second), color = Muted, fontSize = statSize(9))
             }
         }
     }
@@ -236,8 +240,8 @@ private fun ArtistSection(values: List<Pair<String, Long>>, trackByUri: Map<Stri
             values.take(4).forEach { (artist, time) ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     ArtworkImage(artistArt[artist], artist, Modifier.size(43.dp).clip(CircleShape), 43.dp)
-                    Text(artist, color = Color.White, fontSize = 8.sp, maxLines = 1)
-                    Text(ListeningStats.formatTime(time), color = Muted, fontSize = 7.sp)
+                    Text(artist, color = Foreground, fontSize = statSize(8), maxLines = 1)
+                    Text(ListeningStats.formatTime(time), color = Muted, fontSize = statSize(7))
                 }
             }
         }
@@ -248,25 +252,25 @@ private fun ArtistSection(values: List<Pair<String, Long>>, trackByUri: Map<Stri
 private fun HistorySection(sessions: List<ListeningSessionEntity>, trackByUri: Map<String, Track>) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("History"), color = Color.White, style = MaterialTheme.typography.titleSmall)
-            Text("⌕  ♡", color = Muted, fontSize = 12.sp)
+            Text(tr("History"), color = Foreground, style = MaterialTheme.typography.titleSmall)
+            Text("⌕  ♡", color = Muted, fontSize = statSize(12))
         }
         if (sessions.isEmpty()) {
-            Text(tr("No listening sessions yet"), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+            Text(tr("No listening sessions yet"), color = Muted, fontSize = statSize(10), modifier = Modifier.padding(top = 8.dp))
             return
         }
         val formatter = DateTimeFormatter.ofPattern("dd MMM · HH:mm", Locale.ENGLISH)
         sessions.take(12).groupBy { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).toLocalDate() }.forEach { (date, rows) ->
-            Text(date.format(DateTimeFormatter.ofPattern("EEEE, dd MMM", Locale.ENGLISH)).uppercase(Locale.ENGLISH), color = NothingRed, fontSize = 8.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
-            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(9.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Text(date.format(DateTimeFormatter.ofPattern("EEEE, dd MMM", Locale.ENGLISH)).uppercase(Locale.ENGLISH), color = NothingRed, fontSize = statSize(8), modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
+            Column(Modifier.fillMaxWidth().background(Panel, PanelShape).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 rows.forEach { session ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         ArtworkImage(trackByUri[session.trackUri]?.artwork, session.title, Modifier.size(25.dp), 25.dp)
                         Column(Modifier.weight(1f).padding(start = 7.dp)) {
-                            Text(session.title, color = Color.White, fontSize = 9.sp, maxLines = 1)
-                            Text(session.artist, color = Muted, fontSize = 7.sp, maxLines = 1)
+                            Text(session.title, color = Foreground, fontSize = statSize(9), maxLines = 1)
+                            Text(session.artist, color = Muted, fontSize = statSize(7), maxLines = 1)
                         }
-                        Text(Instant.ofEpochMilli(session.startedAt).atZone(ZoneId.systemDefault()).format(formatter), color = Muted, fontSize = 7.sp)
+                        Text(Instant.ofEpochMilli(session.startedAt).atZone(ZoneId.systemDefault()).format(formatter), color = Muted, fontSize = statSize(7))
                     }
                 }
             }
@@ -277,19 +281,19 @@ private fun HistorySection(sessions: List<ListeningSessionEntity>, trackByUri: M
 @Composable
 private fun SectionTitle(title: String) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall)
-        Text("›", color = Muted, fontSize = 16.sp)
+        Text(title, color = Foreground, style = MaterialTheme.typography.titleSmall)
+        Text("›", color = Muted, fontSize = statSize(16))
     }
 }
 
 @Composable
 private fun Metric(label: String, value: String) {
-    Column { Text(value, color = Color.White, fontSize = 12.sp); Text(label, color = Muted, fontSize = 8.sp) }
+    Column { Text(value, color = Foreground, fontSize = statSize(12)); Text(label, color = Muted, fontSize = statSize(8)) }
 }
 
 @Composable
 private fun SmallStat(label: String, value: String) {
-    Column { Text(label, color = Muted, fontSize = 8.sp); Text(value, color = Color.White, fontSize = 10.sp) }
+    Column { Text(label, color = Muted, fontSize = statSize(8)); Text(value, color = Foreground, fontSize = statSize(10)) }
 }
 
 @Composable

@@ -8,6 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.runtime.SideEffect
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
 import dev.noloquideus.nothingplayer.ui.NothingPlayerApp
 import dev.noloquideus.nothingplayer.ui.theme.NothingPlayerTheme
 import dev.noloquideus.nothingplayer.performance.PerformanceMonitor
@@ -32,6 +35,14 @@ class MainActivity : ComponentActivity() {
         performanceMonitor = PerformanceMonitor(window)
         setContent {
             NothingPlayerTheme {
+                val design = LocalDesignState.current.active
+                SideEffect {
+                    window.statusBarColor = design.backgroundArgb.toInt()
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = design.isLight
+                        isAppearanceLightNavigationBars = design.isLight
+                    }
+                }
                 NothingPlayerApp(
                     libraryViewModel = app.libraryViewModel,
                     albumViewModel = app.albumViewModel,

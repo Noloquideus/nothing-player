@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.network
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -79,10 +80,10 @@ fun NetworkScreen(trackRepository: TrackRepository, albumRepository: AlbumReposi
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
                 Spacer(Modifier.weight(1f))
-                Text(tr("NETWORK"), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(tr("NETWORK"), color = NothingWhite, style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF050505)).padding(8.dp)) {
+            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(NothingBlack).padding(8.dp)) {
                 Canvas(
                     Modifier.fillMaxSize()
                         .transformable(rememberTransformableState { zoomChange, panChange, rotationChange ->

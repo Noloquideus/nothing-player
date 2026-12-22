@@ -238,12 +238,13 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     if (valid.size < 2) { Text(tr("Measurement has no valid frequency response"), color = MaterialTheme.colorScheme.error); return }
     val minDb = valid.minOf { it.second }.let { kotlin.math.floor(it - 2f) }
     val maxDb = valid.maxOf { it.second }.let { kotlin.math.ceil(it + 2f) }.coerceAtLeast(minDb + 1f)
+    val scheme = MaterialTheme.colorScheme
     Canvas(Modifier.fillMaxWidth().height(130.dp).padding(vertical = 8.dp)) {
         fun x(hz: Float) = ((kotlin.math.ln(hz.toDouble()) - kotlin.math.ln(20.0)) / (kotlin.math.ln(20_000.0) - kotlin.math.ln(20.0)) * size.width).toFloat()
         fun y(db: Float) = size.height - ((db - minDb) / (maxDb - minDb)).coerceIn(0f, 1f) * size.height
         for (i in 0..4) {
             val yy = size.height * i / 4f
-            drawLine(Color.DarkGray.copy(alpha = .45f), androidx.compose.ui.geometry.Offset(0f, yy), androidx.compose.ui.geometry.Offset(size.width, yy), 1f)
+            drawLine(scheme.outlineVariant.copy(alpha = .45f), androidx.compose.ui.geometry.Offset(0f, yy), androidx.compose.ui.geometry.Offset(size.width, yy), 1f)
         }
         val path = Path()
         valid.forEachIndexed { index, pair ->
@@ -286,8 +287,9 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
             FilterChip(mode == value, { mode = value }, label = { Text(value) })
         }
     }
+    val scheme = MaterialTheme.colorScheme
     Canvas(Modifier.fillMaxWidth().height(180.dp).padding(vertical = 8.dp)) {
-        drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
+        drawLine(scheme.outlineVariant, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
         fun path(settings: EqualizerSettings?, difference: EqualizerSettings? = null): Path = Path().also { p ->
             repeat(96) { index ->
                 val x = size.width * index / 95f
@@ -300,11 +302,11 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
         }
         when (mode) {
             "A" -> a?.let { drawPath(path(it), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
-            "B" -> b?.let { drawPath(path(it), Color.LightGray, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
+            "B" -> b?.let { drawPath(path(it), scheme.onSurfaceVariant, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
             "Difference" -> if (a != null && b != null) drawPath(path(a, b), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
             else -> {
                 a?.let { drawPath(path(it), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
-                b?.let { drawPath(path(it), Color.LightGray, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
+                b?.let { drawPath(path(it), scheme.onSurfaceVariant, style = androidx.compose.ui.graphics.drawscope.Stroke(3f)) }
             }
         }
     }
@@ -396,8 +398,9 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     }
     val originalDisplay = visualEnvelope(MotionEffect.STUDIO_ACOUSTIC, raw, epsilon = .01f)
     val correctedDisplay = visualEnvelope(MotionEffect.STUDIO_ACOUSTIC, corrected, epsilon = .01f)
+    val scheme = MaterialTheme.colorScheme
     Canvas(Modifier.fillMaxWidth().height(100.dp).padding(vertical = 8.dp)) {
-        drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
+        drawLine(scheme.outlineVariant, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
         fun curve(values: List<Float>): Path = Path().also { path ->
             repeat(80) { i ->
                 val x = size.width * i / 79f
@@ -407,7 +410,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
             }
         }
         if (correctionStrength != null) {
-            drawPath(curve(originalDisplay.value), Color.Gray, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+            drawPath(curve(originalDisplay.value), scheme.onSurfaceVariant, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
             drawPath(curve(correctedDisplay.value), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
         } else {
             drawPath(curve(originalDisplay.value), NothingRed, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))

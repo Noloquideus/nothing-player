@@ -1,5 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.glyph
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -66,13 +68,13 @@ fun CustomGlyphPresetEditor(
         mask = mask.toMutableList().also { it[index] = if (it[index] > 0.5f) 0f else 1f }
     }
 
-    Surface(color = Color.Black) {
+    Surface(color = NothingBlack) {
         ScreenChrome(tr("CUSTOM GLYPH."), tr("GLYPH STUDIO / EDITOR"), onBack) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(tr("DRAW YOUR PATTERN"), color = Color.White)
+                Text(tr("DRAW YOUR PATTERN"), color = NothingWhite)
                 Canvas(
                     Modifier.fillMaxWidth()
                         .aspectRatio(1f)
@@ -109,7 +111,7 @@ fun CustomGlyphPresetEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SectionCard {
-                    Text(tr("REACTION SOURCE"), color = Color.White)
+                    Text(tr("REACTION SOURCE"), color = NothingWhite)
                     GlyphReaction.entries.chunked(3).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { option ->
@@ -117,7 +119,7 @@ fun CustomGlyphPresetEditor(
                                     onClick = { reaction = option },
                                     modifier = Modifier.weight(1f),
                                     color = if (reaction == option) NothingRed else NothingSurface,
-                                ) { Text(option.name, fontSize = 11.sp, color = Color.White, modifier = Modifier.padding(10.dp)) }
+                                ) { Text(option.name, fontSize = 11.sp, color = NothingWhite, modifier = Modifier.padding(10.dp)) }
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -125,13 +127,13 @@ fun CustomGlyphPresetEditor(
                 }
                 SectionCard {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(tr("SENSITIVITY"), color = Color.White)
-                        Text("${(sensitivity * 100).toInt()}%", color = Color.White)
+                        Text(tr("SENSITIVITY"), color = NothingWhite)
+                        Text("${(sensitivity * 100).toInt()}%", color = NothingWhite)
                     }
                     Slider(value = sensitivity, onValueChange = { sensitivity = it }, valueRange = 0.05f..1f)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(tr("SMOOTHING"), color = Color.White)
-                        Text("${(smoothing * 100).toInt()}%", color = Color.White)
+                        Text(tr("SMOOTHING"), color = NothingWhite)
+                        Text("${(smoothing * 100).toInt()}%", color = NothingWhite)
                     }
                     Slider(value = smoothing, onValueChange = { smoothing = it }, valueRange = 0f..0.95f)
                 }

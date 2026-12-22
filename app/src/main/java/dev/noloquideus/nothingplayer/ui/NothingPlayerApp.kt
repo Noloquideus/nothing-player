@@ -77,6 +77,7 @@ import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.ui.components.NothingBottomNavigation
 import dev.noloquideus.nothingplayer.ui.components.MiniPlayer
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
@@ -163,6 +164,7 @@ fun NothingPlayerApp(
     androidx.compose.runtime.CompositionLocalProvider(dev.noloquideus.nothingplayer.settings.LocalAppLanguage provides language) {
     MotionProvider {
     val motion = LocalMotionSettings.current
+    val design = LocalDesignState.current.active
     val offsetPx = with(LocalDensity.current) { 20.dp.roundToPx() }
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
@@ -493,8 +495,8 @@ fun NothingPlayerApp(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding(),
-            shape = RoundedCornerShape(18.dp),
-            color = NothingSurface.copy(alpha = 0.82f),
+            shape = RoundedCornerShape(design.dockRadius.dp),
+            color = NothingSurface.copy(alpha = design.dockAlpha),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
         ) {
         Column {

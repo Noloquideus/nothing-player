@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.glyph
 
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -233,7 +234,7 @@ private fun ModeTile(mode: GlyphMode, selected: Boolean, onClick: () -> Unit, mo
                     )
                 }
             }
-            Text(mode.name.replace('_', ' '), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else Color.White)
+            Text(mode.name.replace('_', ' '), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else NothingWhite)
         }
     }
 }
@@ -269,7 +270,7 @@ private fun CustomPresetTile(
                         )
                     }
                 }
-                Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else Color.White, fontSize = 10.sp)
+                Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else NothingWhite, fontSize = 10.sp)
             }
         }
         Button(

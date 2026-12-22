@@ -4,6 +4,12 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Add a Nothing Motion System for navigation, player, library and Studio motion.
+- Add Motion Lab with 41 independently configurable effects, preview, and local/global reset.
+- Add Theme Studio with built-in and custom presets, live preview, editable palette, typography, tile layout and local JSON import/export.
+
 ### Changed
 
 - Add library transfer and personal design to the roadmap.

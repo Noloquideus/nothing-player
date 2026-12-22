@@ -226,7 +226,7 @@ private fun ConnectDialog(service: RemoteService, connecting: Boolean, onDismiss
                 else if (service == RemoteService.JAMENDO) Unit
                 else if (!apiKey || service == RemoteService.JELLYFIN || service == RemoteService.WEBDAV) OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true)
                 OutlinedTextField(secret, { secret = it }, label = { Text(when (service) { RemoteService.JAMENDO -> tr("Client ID"); RemoteService.PLEX -> "X-Plex-Token"; RemoteService.SOUNDCLOUD -> tr("Client secret"); RemoteService.WEBDAV -> tr("App password"); else -> if (apiKey) tr("API key") else tr("Password") }) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                if (server.startsWith("http://")) Text(tr("HTTP is unencrypted. Use only a trusted local server."), color = NothingRed, style = MaterialTheme.typography.labelSmall)
+                if (server.startsWith("http://")) Text(tr("HTTP is unencrypted. Use only a trusted local server."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
         },
         confirmButton = { Button(onClick = { onConnect(server, username, secret, apiKey) }, enabled = !connecting && (!needsServer || server.isNotBlank()) && secret.isNotBlank() && (!soundCloud || username.isNotBlank())) { Text(tr("CONNECT")) } },
