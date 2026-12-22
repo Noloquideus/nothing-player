@@ -1176,8 +1176,9 @@ private fun packagedArchitecture(): String {
 @Composable
 private fun RoadmapPage() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote(tr("Planned metadata, scrobbling and artwork services. No connections are active yet."))
+        SettingsNote(tr("Planned work. Nothing on this list is active yet."))
         listOf(
+            tr("Fully customizable interface") to tr("Theme, layout, player and library appearance"),
             "ListenBrainz" to tr("Listening history, recommendations and playlists"),
             "Last.fm" to tr("Scrobbling, charts and music statistics"),
             "MusicBrainz" to tr("Artist, release, ISRC and recording identification"),
