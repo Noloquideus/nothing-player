@@ -20,6 +20,7 @@ All notable changes to Nothing Player are documented here.
 
 ### Changed
 
+- Rebuild the Settings pages as working panels for appearance, language, integrations, playback, storage, performance and privacy.
 - Show the library, saved-files and backup paths as Storage buttons.
 
 ## [0.10.41] - 2026-12-22

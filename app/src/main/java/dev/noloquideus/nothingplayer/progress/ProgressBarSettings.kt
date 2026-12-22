@@ -31,6 +31,11 @@ class ProgressBarSettingsRepository(private val context: Context) {
     suspend fun setUseGlobal(value: Boolean) = context.progressDataStore.edit { it[USE_GLOBAL] = value }
     suspend fun setSegmentStyle(value: ProgressSegmentStyle) = context.progressDataStore.edit { it[SEGMENTS] = value.name }
     suspend fun setBarStyle(value: ProgressBarStyle) = context.progressDataStore.edit { it[STYLE] = value.name }
+    suspend fun reset() = context.progressDataStore.edit { preferences ->
+        preferences[USE_GLOBAL] = true
+        preferences[SEGMENTS] = ProgressSegmentStyle.DOT.name
+        preferences[STYLE] = ProgressBarStyle.WAVEFORM.name
+    }
 
     private companion object {
         val USE_GLOBAL = booleanPreferencesKey("use_global")

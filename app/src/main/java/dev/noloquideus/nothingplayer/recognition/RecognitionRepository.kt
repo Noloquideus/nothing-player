@@ -88,6 +88,12 @@ class RecognitionRepository(private val context: Context) {
 
     fun setKey(provider: ApiKeyStore.Provider, value: String) = keys.set(provider, value)
 
+
+    fun clearKey(provider: ApiKeyStore.Provider) = keys.clear(provider)
+
+
+    fun hasKey(provider: ApiKeyStore.Provider): Boolean = !keys.get(provider).isNullOrBlank()
+
     fun selectedSources(): Set<RecognitionSource> = preferences.getStringSet("selected_sources", null)
         ?.mapNotNull { name -> runCatching { RecognitionSource.valueOf(name) }.getOrNull() }
         ?.toSet()

@@ -55,8 +55,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,17 +100,29 @@ import dev.noloquideus.nothingplayer.settings.AppLanguageStore
 import dev.noloquideus.nothingplayer.settings.LocalAppLanguage
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import dev.noloquideus.nothingplayer.playback.PlaybackConnection
+import dev.noloquideus.nothingplayer.settings.PlaybackPreferences
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
+import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import dev.noloquideus.nothingplayer.ui.theme.NothingGray
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -121,16 +135,26 @@ fun SettingsScreen(
     libraryViewModel: LibraryViewModel,
     onBack: () -> Unit,
     onOpenWrapped: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenStudio: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
+    playback: PlaybackConnection,
+    recognitionRepository: RecognitionRepository,
+    remoteMusicViewModel: RemoteMusicViewModel,
     connectedServices: Int,
     onOpenIntegrations: () -> Unit,
 ) {
-    var page by remember { mutableStateOf(SettingsPage.HUB) }
-    var aboutSection by remember { mutableStateOf(AboutSection.MAIN) }
+    var pageName by rememberSaveable { mutableStateOf(SettingsPage.HUB.name) }
+    var aboutName by rememberSaveable { mutableStateOf(AboutSection.MAIN.name) }
+    val page = SettingsPage.valueOf(pageName)
+    val aboutSection = AboutSection.valueOf(aboutName)
+    fun openPage(next: SettingsPage) { pageName = next.name }
+    fun openAbout(next: AboutSection) { aboutName = next.name }
     var protectionOpen by remember { mutableStateOf(false) }
     val protectionBusy by libraryViewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
     val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
-    val storageUsed = remember { deviceStorageUsed() }
+    var storageUsed by remember { mutableStateOf(deviceStorageUsed()) }
+    LaunchedEffect(page) { storageUsed = deviceStorageUsed() }
     val language = LocalAppLanguage.current
     val languageName = if (language == AppLanguage.RUSSIAN) "Русский" else "English"
     val exportFolder = rememberLauncherForActivityResult(PersistableTree()) { uri ->
@@ -148,11 +172,12 @@ fun SettingsScreen(
     val storageMovePrompt by libraryViewModel.storageMovePrompt.collectAsStateWithLifecycle()
     BackHandler {
         when {
-            page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> aboutSection = AboutSection.MAIN
+            page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
+            page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
             page == SettingsPage.HUB -> onBack()
             else -> {
-                page = SettingsPage.HUB
-                aboutSection = AboutSection.MAIN
+                openPage(SettingsPage.HUB)
+                openAbout(AboutSection.MAIN)
             }
         }
     }
@@ -171,23 +196,25 @@ fun SettingsScreen(
                     page == SettingsPage.STORAGE -> "STORAGE"
                     page == SettingsPage.PERFORMANCE -> "PERFORMANCE"
                     page == SettingsPage.PRIVACY -> "PRIVACY"
-                    else -> tr("SETTINGS")
+                    page == SettingsPage.PERMISSIONS -> "PERMISSIONS"
+                    else -> "SETTINGS"
                 },
                 alignStart = page == SettingsPage.ABOUT,
                 showDots = page == SettingsPage.ABOUT && aboutSection == AboutSection.MAIN,
                 onBack = {
                     when {
-                        page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> aboutSection = AboutSection.MAIN
+                        page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
+                        page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
-                            page = SettingsPage.HUB
-                            aboutSection = AboutSection.MAIN
+                            openPage(SettingsPage.HUB)
+                            openAbout(AboutSection.MAIN)
                         }
                     }
                 },
             )
             if (page == SettingsPage.HUB) {
-                SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { page = it }
+                SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { openPage(it) }
             } else {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(remember(page, aboutSection) { ScrollState(0) }).padding(bottom = 168.dp),
@@ -196,11 +223,12 @@ fun SettingsScreen(
                 when (page) {
                     SettingsPage.LANGUAGE -> LanguagePage()
                     SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress)
-                    SettingsPage.PLAYBACK -> PlaybackPage()
-                    SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }) { protectionOpen = true }
+                    SettingsPage.PLAYBACK -> PlaybackPage(playback, onOpenStudio)
+                    SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }, onOpenBackup) { protectionOpen = true }
                     SettingsPage.PERFORMANCE -> PerformancePage()
-                    SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped)
-                    SettingsPage.ABOUT -> AboutPage(aboutSection) { aboutSection = it }
+                    SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
+                    SettingsPage.PERMISSIONS -> PermissionsPage()
+                    SettingsPage.ABOUT -> AboutPage(aboutSection) { openAbout(it) }
                     SettingsPage.HUB -> Unit
                 }
             }
@@ -229,7 +257,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { libraryViewModel.cancelStorageMove() },
             title = { Text(tr("MOVE FILES")) },
-            text = { Text(tr("Move %d files (%s)?").format(prompt.files, formatMoveSize(prompt.bytes))) },
+            text = { Text(tr("Move %d files (%s)?").format(prompt.files, formatMoveSize(prompt.bytes)) + "\n" + prompt.uri.toString()) },
             confirmButton = {
                 Button(onClick = { libraryViewModel.confirmStorageMove() }, enabled = !protectionBusy) {
                     Text(tr("MOVE"))
@@ -308,7 +336,7 @@ private fun ColumnScope.SettingsHub(
             SettingsGlyph.STORAGE,
             SettingsGlyph.PERFORMANCE,
             storageUsed,
-            tr("Balanced"),
+            null,
             barStyle,
             connectedServices,
             tile,
@@ -708,21 +736,31 @@ private fun LanguagePage() {
     val context = LocalContext.current
     val language = LocalAppLanguage.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote(tr("The whole interface switches to the selected language."))
-        LanguageChoice("English", language == AppLanguage.ENGLISH) { AppLanguageStore.set(context, AppLanguage.ENGLISH) }
-        LanguageChoice("Русский", language == AppLanguage.RUSSIAN) { AppLanguageStore.set(context, AppLanguage.RUSSIAN) }
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr("CURRENT LANGUAGE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (language == AppLanguage.RUSSIAN) "Русский / RU" else "English / EN", color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            Text(tr("Settings · Playback · Library"), color = NothingGray, fontSize = 13.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LanguageChoice("EN", "English", tr("Settings"), language == AppLanguage.ENGLISH, Modifier.weight(1f)) { AppLanguageStore.set(context, AppLanguage.ENGLISH) }
+            LanguageChoice("RU", "Русский", tr("Settings"), language == AppLanguage.RUSSIAN, Modifier.weight(1f)) { AppLanguageStore.set(context, AppLanguage.RUSSIAN) }
+        }
     }
 }
 
 
 @Composable
-private fun LanguageChoice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun LanguageChoice(code: String, label: String, preview: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(tileShape).background(if (selected) NothingSurfaceHigh else NothingSurface).border(1.dp, if (selected) NothingRed else NothingSurface, tileShape).clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(label, color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(if (selected) "●" else "○", color = if (selected) NothingRed else NothingGray, fontSize = 18.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(code, color = NothingWhite, fontWeight = FontWeight.Bold)
+            Text(if (selected) "●" else "○", color = if (selected) NothingRed else NothingGray, fontSize = 18.sp)
+        }
+        Text(label, color = NothingWhite, fontWeight = FontWeight.Bold)
+        Text(preview, color = NothingGray, fontSize = 12.sp)
     }
 }
 
@@ -730,61 +768,96 @@ private fun LanguageChoice(label: String, selected: Boolean, onClick: () -> Unit
 @Composable
 private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
     val scope = rememberCoroutineScope()
+    var resetOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text(tr("PROGRESS BAR"), color = NothingWhite, fontWeight = FontWeight.Bold)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(tr("Use global style"), color = NothingWhite)
-        Switch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
-    }
-    Text(tr("SEGMENTS"), color = NothingGray, fontSize = 12.sp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProgressSegmentStyle.entries.forEach { item ->
-            FilterChip(progress.segmentStyle == item, { scope.launch { progressBarSettings.setSegmentStyle(item) } }, label = { Text(tr(item.name)) })
-        }
-    }
-    Text(tr("STYLE"), color = NothingGray, fontSize = 12.sp)
-    ProgressBarStyle.entries.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { item ->
-                FilterChip(progress.barStyle == item, { scope.launch { progressBarSettings.setBarStyle(item) } }, label = { Text(tr(item.name)) }, modifier = Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("PLAYER PREVIEW"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Example track"), color = NothingWhite, fontWeight = FontWeight.Bold)
+            Text(tr("Example artist"), color = NothingGray, fontSize = 13.sp)
+            Canvas(Modifier.fillMaxWidth().height(42.dp)) { drawAppearancePreview(progress.barStyle) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("0:42", color = NothingGray, fontSize = 12.sp)
+                Text("3:18", color = NothingGray, fontSize = 12.sp)
             }
         }
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("GLOBAL PROGRESS STYLE"), color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Switch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
+            }
+            ProgressBarStyle.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { item ->
+                        SettingsChoice(tr(item.panelName()), progress.barStyle == item, Modifier.weight(1f)) { scope.launch { progressBarSettings.setBarStyle(item) } }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Text(tr("SEGMENTS"), color = NothingGray, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProgressSegmentStyle.entries.forEach { item ->
+                    SettingsChoice(tr(item.name), progress.segmentStyle == item, Modifier.weight(1f)) { scope.launch { progressBarSettings.setSegmentStyle(item) } }
+                }
+            }
+            SettingsNote(tr("The global style is used unless a track or playlist overrides it."))
+        }
+        SettingsAction(tr("Reset appearance"), tr("Restore the progress bar defaults"), onClick = { resetOpen = true })
     }
-    SettingsNote(tr("The global style is used unless a track or playlist overrides it."))
-    SettingsLines(
-        listOf(
-            tr("Color theme: Black, AMOLED, System"),
-            tr("Accent color"),
-            tr("Mini player style"),
-            tr("Now playing style"),
-            tr("Library card size"),
-            tr("Cover display"),
-            tr("Bottom navigation"),
-            tr("Animation intensity"),
-            tr("Haptic feedback"),
-            tr("Text size"),
-        ),
-    )
+    if (resetOpen) {
+        AlertDialog(
+            onDismissRequest = { resetOpen = false },
+            title = { Text(tr("Reset appearance?")) },
+            text = { Text(tr("This restores the progress bar style. Language, sound and library stay unchanged.")) },
+            confirmButton = { Button(onClick = { scope.launch { progressBarSettings.reset() }; resetOpen = false }) { Text(tr("RESET")) } },
+            dismissButton = { Button(onClick = { resetOpen = false }) { Text(tr("CANCEL")) } },
+        )
     }
 }
 
 
 @Composable
-private fun PlaybackPage() {
+private fun PlaybackPage(playback: PlaybackConnection, onOpenStudio: () -> Unit) {
+    val context = LocalContext.current
+    val preferences = remember(context) { PlaybackPreferences(context) }
+    var rememberPosition by remember { mutableStateOf(preferences.rememberPosition()) }
+    var pauseOnDisconnect by remember { mutableStateOf(preferences.pauseOnDisconnect()) }
+    var resumeAfterRestart by remember { mutableStateOf(preferences.resumeAfterRestart()) }
+    val playbackState by playback.state.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsNote(tr("Equalizer, crossfade, speed, pitch and DSP stay in Studio. These choices do not change the sound."))
-    SettingsLines(
-        listOf(
-            tr("Resume playback after restart"),
-            tr("Remember track position"),
-            tr("Play when headphones connect"),
-            tr("Pause when headphones disconnect"),
-            tr("Incoming call behavior"),
-            tr("Headset button actions"),
-            tr("Queue after playback ends"),
-            tr("Player notification"),
-        ),
-    )
+        SettingsNote(tr("Equalizer, crossfade, speed, pitch and DSP stay in Studio. These choices do not change the sound."))
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(tr("SESSION"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            SettingsSwitch(tr("Resume after restart"), tr("Starts only if playback was active before the restart."), resumeAfterRestart) {
+                resumeAfterRestart = it
+                preferences.setResumeAfterRestart(it)
+            }
+            SettingsSwitch(tr("Remember position"), tr("Restores the last position of the current track."), rememberPosition) {
+                rememberPosition = it
+                preferences.setRememberPosition(it)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(tr("HEADPHONES"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            SettingsSwitch(tr("Pause when headphones disconnect"), tr("Uses the system noisy-audio pause."), pauseOnDisconnect) {
+                pauseOnDisconnect = it
+                preferences.setPauseOnDisconnect(it)
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("HEADSET BUTTONS"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Play, pause, next and previous use the system media controls."), color = NothingWhite, fontSize = 14.sp)
+        }
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr("END OF QUEUE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsChoice(tr("Stop"), playbackState.repeatMode == Player.REPEAT_MODE_OFF, Modifier.weight(1f)) { playback.setRepeatMode(Player.REPEAT_MODE_OFF) }
+                SettingsChoice(tr("Repeat"), playbackState.repeatMode != Player.REPEAT_MODE_OFF, Modifier.weight(1f)) { playback.setRepeatMode(Player.REPEAT_MODE_ALL) }
+            }
+        }
+        SettingsAction(tr("Player notification"), tr("Open system notification settings")) {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        SettingsAction(tr("Studio"), tr("Audio settings"), onClick = onOpenStudio)
     }
 }
 
@@ -797,29 +870,58 @@ private fun StoragePage(
     onLibraryFolder: () -> Unit,
     onSavedFiles: () -> Unit,
     onBackupFolder: () -> Unit,
+    onOpenBackup: () -> Unit,
     onExport: () -> Unit,
 ) {
     val context = LocalContext.current
     val locations = remember(context) { dev.noloquideus.nothingplayer.data.StorageLocations(context) }
     val message by libraryViewModel.message.collectAsStateWithLifecycle()
+    val disk = remember(storageUsed) { deviceStorageSnapshot() }
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+    var clearOpen by remember { mutableStateOf(false) }
+    var cleared by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { cacheBytes = withContext(Dispatchers.IO) { folderSize(context.cacheDir) } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsNote("${tr("Used on this device")}: $storageUsed")
-    SettingsAction(tr("Library folder"), locations.libraryPath(), enabled = !busy, onClick = onLibraryFolder)
-    SettingsAction(tr("Saved files"), locations.downloadsPath(), enabled = !busy, onClick = onSavedFiles)
-    SettingsAction(tr("Backup folder"), locations.backupPath(), enabled = !busy, onClick = onBackupFolder)
-    SettingsNote(tr("Changing a folder moves the files that already belong to it."))
-    if (!message.isNullOrBlank()) SettingsNote(message.orEmpty())
-    SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
-    SettingsLines(
-        listOf(
-            tr("Directories excluded from scanning"),
-            tr("Cache size"),
-            tr("Cache size limit"),
-            tr("Clear temporary files"),
-            tr("Disk space used"),
-            tr("Automatic library scan"),
-        ),
-    )
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("DEVICE STORAGE"), color = NothingGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("${disk.usedLabel} / ${disk.totalLabel}", color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 28.sp)
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(NothingSurfaceHigh)) {
+                Box(Modifier.fillMaxWidth(disk.usedFraction).height(8.dp).background(NothingRed))
+            }
+            Text("${tr("Used on this device")}: $storageUsed · ${tr("Free")}: ${disk.freeLabel}", color = NothingGray, fontSize = 13.sp)
+            Text("${tr("Temporary cache")}: ${cacheBytes?.let(::formatMoveSize) ?: "—"}", color = NothingGray, fontSize = 13.sp)
+        }
+        SettingsAction(tr("Library folder"), locations.libraryPath(), enabled = !busy, onClick = onLibraryFolder)
+        SettingsAction(tr("Saved files"), locations.downloadsPath(), enabled = !busy, onClick = onSavedFiles)
+        SettingsAction(tr("Backup folder"), locations.backupPath(), enabled = !busy, onClick = onBackupFolder)
+        SettingsNote(tr("Changing a folder moves the files that already belong to it."))
+        if (!message.isNullOrBlank()) SettingsNote(message.orEmpty())
+        SettingsAction(tr("Cache"), cacheBytes?.let(::formatMoveSize) ?: "—", enabled = cacheBytes != null, onClick = { clearOpen = true })
+        if (!cleared.isNullOrBlank()) SettingsNote(cleared.orEmpty())
+        SettingsAction(if (busy) tr("Library busy") else tr("Export library"), tr("Create a separate copy of the local library"), enabled = !busy, onClick = onExport)
+        SettingsAction(tr("Backup and recovery"), tr("Open the existing backup flow"), onClick = onOpenBackup)
+    }
+    if (clearOpen) {
+        AlertDialog(
+            onDismissRequest = { clearOpen = false },
+            title = { Text(tr("Clear temporary files?")) },
+            text = { Text(tr("Only the app cache is removed. Music, backups and presets stay.")) },
+            confirmButton = {
+                val freedLabel = tr("Freed %s")
+                Button(onClick = {
+                    clearOpen = false
+                    scope.launch {
+                        val before = cacheBytes ?: 0L
+                        withContext(Dispatchers.IO) { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+                        val after = withContext(Dispatchers.IO) { folderSize(context.cacheDir) }
+                        cacheBytes = after
+                        cleared = freedLabel.format(formatMoveSize((before - after).coerceAtLeast(0L)))
+                    }
+                }) { Text(tr("CLEAR")) }
+            },
+            dismissButton = { Button(onClick = { clearOpen = false }) { Text(tr("CANCEL")) } },
+        )
     }
 }
 
@@ -846,38 +948,77 @@ private class PersistableTree : ActivityResultContracts.OpenDocumentTree() {
 
 @Composable
 private fun PerformancePage() {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsNote(tr("Performance modes change background work and visuals. They do not reduce audio quality."))
-    SettingsLines(
-        listOf(
-            tr("Mode: Balanced, Performance, Battery saver"),
-            tr("Limit background DNA analysis"),
-            tr("Limit background scanning"),
-            tr("Visual refresh rate"),
-            tr("Cover cache"),
-            tr("Safe mode"),
-            tr("Diagnostic logs"),
-            tr("Export system diagnostics"),
-        ),
-    )
+        SettingsNote(tr("Performance modes change background work and visuals. They do not reduce audio quality."))
+        val exportTitle = tr("Export system diagnostics")
+        SettingsAction(exportTitle, tr("Version, Android and ABI, without keys or track names")) {
+            val report = buildString {
+                appendLine("Nothing Player ${BuildConfig.VERSION_NAME}")
+                appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})")
+                appendLine("ABI ${Build.SUPPORTED_ABIS.joinToString()}")
+            }
+            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+            context.startActivity(Intent.createChooser(share, exportTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }
 
 
 @Composable
-private fun PrivacyPage(onOpenHistory: () -> Unit) {
+private fun PrivacyPage(
+    onOpenHistory: () -> Unit,
+    recognitionRepository: RecognitionRepository,
+    remoteMusicViewModel: RemoteMusicViewModel,
+    onOpenPermissions: () -> Unit,
+) {
+    val remoteState by remoteMusicViewModel.state.collectAsStateWithLifecycle()
+    var clearOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsAction(tr("Listening history"), tr("Open saved history, sessions and tracks"), onClick = onOpenHistory)
-    SettingsLines(
-        listOf(
-            tr("Android permissions"),
-            tr("Save listening statistics"),
-            tr("External API use"),
-            tr("Automatic metadata search"),
-            tr("Clear saved credentials"),
-            tr("Diagnostic data"),
-        ),
-    )
+        SettingsAction(tr("Listening history"), tr("Open saved history, sessions and tracks"), onClick = onOpenHistory)
+        SettingsAction(tr("Android permissions"), tr("Review current permission status"), onClick = onOpenPermissions)
+        SettingsAction(tr("Clear saved credentials"), tr("Remove recognition keys and saved source accounts")) { clearOpen = true }
+    }
+    if (clearOpen) {
+        val accountCount = remoteState.accounts.size
+        AlertDialog(
+            onDismissRequest = { clearOpen = false },
+            title = { Text(tr("Clear saved credentials?")) },
+            text = { Text(tr("This removes saved recognition keys and %d source accounts. Local music and history stay.").format(accountCount)) },
+            confirmButton = {
+                Button(onClick = {
+                    listOf(
+                        ApiKeyStore.Provider.AUDD,
+                        ApiKeyStore.Provider.ACOUST_ID,
+                        ApiKeyStore.Provider.ACOUST_ID_USER,
+                        ApiKeyStore.Provider.ACRCLOUD_HOST,
+                        ApiKeyStore.Provider.ACRCLOUD_KEY,
+                        ApiKeyStore.Provider.ACRCLOUD_SECRET,
+                    ).forEach { recognitionRepository.clearKey(it) }
+                    remoteState.accounts.map { it.id }.forEach(remoteMusicViewModel::removeAccount)
+                    clearOpen = false
+                }) { Text(tr("CLEAR")) }
+            },
+            dismissButton = { Button(onClick = { clearOpen = false }) { Text(tr("CANCEL")) } },
+        )
+    }
+}
+
+
+@Composable
+private fun PermissionsPage() {
+    val context = LocalContext.current
+    val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    val notifications = if (Build.VERSION.SDK_INT >= 33) context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED else true
+    val folders = context.contentResolver.persistedUriPermissions.count { it.isReadPermission }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsAction(tr("Microphone"), if (microphone) tr("Granted") else tr("Not granted")) {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        SettingsAction(tr("Notifications"), if (notifications) tr("Granted") else tr("Not granted")) {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        SettingsNote("${tr("Folder access")}: $folders")
     }
 }
 
@@ -1266,6 +1407,29 @@ private fun SettingsLines(lines: List<String>) {
 
 
 @Composable
+private fun SettingsChoice(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) NothingSurfaceHigh else NothingBlack).border(1.dp, if (selected) NothingRed else NothingGray, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = NothingWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+
+@Composable
+private fun SettingsSwitch(title: String, detail: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = NothingWhite, fontWeight = FontWeight.Bold)
+            Text(detail, color = NothingGray, fontSize = 12.sp)
+        }
+        Switch(checked, onCheckedChange)
+    }
+}
+
+
+@Composable
 private fun SettingsNote(text: String) {
     Text(tr(text), color = NothingGray, style = MaterialTheme.typography.bodySmall)
 }
@@ -1306,19 +1470,37 @@ private fun currentLanguageName(): String {
 }
 
 
-private fun deviceStorageUsed(): String {
+private fun deviceStorageUsed(): String = deviceStorageSnapshot().usedLabel
+
+
+private data class DeviceStorageSnapshot(val usedLabel: String, val totalLabel: String, val freeLabel: String, val usedFraction: Float)
+
+
+private fun deviceStorageSnapshot(): DeviceStorageSnapshot {
     val stat = StatFs(Environment.getDataDirectory().absolutePath)
-    val gigabytes = (stat.totalBytes - stat.availableBytes) / 1_073_741_824.0
     val unit = dev.noloquideus.nothingplayer.settings.trNow("GB")
-    return if (gigabytes >= 10) "${gigabytes.toInt()} $unit" else String.format(Locale.US, "%.1f $unit", gigabytes)
+    fun label(bytes: Long): String {
+        val gigabytes = bytes / 1_073_741_824.0
+        return if (gigabytes >= 10) "${gigabytes.toInt()} $unit" else String.format(Locale.US, "%.1f $unit", gigabytes)
+    }
+    val used = (stat.totalBytes - stat.availableBytes).coerceAtLeast(0L)
+    val fraction = if (stat.totalBytes > 0L) (used.toFloat() / stat.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    return DeviceStorageSnapshot(label(used), label(stat.totalBytes), label(stat.availableBytes), fraction)
+}
+
+
+private fun folderSize(root: File): Long {
+    if (!root.exists()) return 0L
+    return root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }
 
 
 @Composable
 fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome("SHAZAM", tr("Recognition providers"), onBack) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Surface(Modifier.fillMaxSize(), color = NothingBlack) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)) {
+            SettingsHeader("MUSIC RECOGNITION", onBack)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 168.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ShazamSettingsContent(repository)
             }
         }
@@ -1338,40 +1520,42 @@ private fun ShazamSettingsContent(repository: RecognitionRepository) {
         ApiKeyStore.Provider.ACRCLOUD_SECRET to tr("ACRCloud access secret"),
     )
     var drafts by remember { mutableStateOf(fields.associate { it.first to "" }) }
-    Text(tr("SOURCES"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text(tr("Only selected sources are queried during recognition."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var revision by remember { mutableStateOf(0) }
+    SettingsNote(tr("Only enabled configured sources are queried. The last selected source stays on."))
     RecognitionSource.entries.forEach { source ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            FilterChip(
-                selected = source in selected,
-                onClick = {
-                    val next = if (source in selected && selected.size > 1) selected - source else selected + source
+        val enabled = source in selected
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(source.label, color = NothingWhite, fontWeight = FontWeight.Bold)
+                    Text(if (repository.configured(source)) tr("Configured") else tr("Needs key"), color = NothingGray, fontSize = 12.sp)
+                }
+                Switch(enabled, {
+                    val next = if (source in selected && selected.size > 1) selected - source else if (source in selected) selected else selected + source
                     selected = next
                     repository.setSelectedSources(next)
-                },
-                label = { Text(source.label) },
-            )
-            Text(
-                if (repository.configured(source)) tr("READY") else tr("KEY NEEDED"),
-                modifier = Modifier.padding(top = 16.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (repository.configured(source)) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                })
+            }
+        }
+    }
+    fields.forEach { (provider, label) ->
+        val saved = revision >= 0 && repository.hasKey(provider)
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, color = NothingWhite, fontWeight = FontWeight.Bold)
+            Text(if (saved) tr("Saved") else tr("Not saved"), color = NothingGray, fontSize = 12.sp)
+            OutlinedTextField(
+                value = drafts[provider].orEmpty(),
+                onValueChange = { drafts = drafts + (provider to it) },
+                label = { Text(if (saved) tr("Replace") else label) },
+                singleLine = true,
+                visualTransformation = if (provider == ApiKeyStore.Provider.ACRCLOUD_HOST) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
-    Text(tr("SOURCE KEYS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text(tr("Keys are stored locally on this device. Leave a field blank to keep its current value."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-    fields.forEach { (provider, label) ->
-        OutlinedTextField(
-            value = drafts[provider].orEmpty(),
-            onValueChange = { drafts = drafts + (provider to it) },
-            label = { Text(label) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    Button(onClick = {
+    SettingsAction(tr("SAVE KEYS"), tr("Blank fields keep the saved value")) {
         drafts.forEach { (provider, value) -> if (value.isNotBlank()) repository.setKey(provider, value) }
         drafts = fields.associate { it.first to "" }
-    }, modifier = Modifier.fillMaxWidth()) { Text(tr("SAVE KEYS")) }
+        revision += 1
+    }
 }

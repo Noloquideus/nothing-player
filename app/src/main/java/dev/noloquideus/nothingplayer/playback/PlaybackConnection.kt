@@ -222,7 +222,12 @@ class PlaybackConnection(
         }
         val restoreIndex = items.indexOfFirst { it.mediaId == currentUri }.takeIf { it >= 0 }
             ?: items.indexOfFirst { it.mediaId == savedUri }
-        val restorePosition = if (currentUri != null) player.currentPosition else resumePrefs.getLong(KEY_POSITION, 0L)
+        val playbackPreferences = dev.noloquideus.nothingplayer.settings.PlaybackPreferences(appContext)
+        val restorePosition = when {
+            currentUri != null -> player.currentPosition
+            playbackPreferences.rememberPosition() -> resumePrefs.getLong(KEY_POSITION, 0L)
+            else -> 0L
+        }
         player.setMediaItems(items, restoreIndex.coerceAtLeast(0), restorePosition)
         player.repeatMode = resumePrefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         player.shuffleModeEnabled = resumePrefs.getBoolean(KEY_SHUFFLE, false)
@@ -233,8 +238,7 @@ class PlaybackConnection(
             ),
         )
         player.prepare()
-        // Process death restores position and queue, but never starts audio
-        // without an explicit user action.
+        if (currentUri == null && playbackPreferences.resumeAfterRestart() && resumePrefs.getBoolean(KEY_PLAYING, false)) player.play()
     }
 
     fun playTrack(track: Track, queue: List<Track>) {
@@ -381,6 +385,14 @@ class PlaybackConnection(
         player.addMediaItem(mediaItem(track))
         _queueTracks.value = _queueTracks.value + track
     }
+    fun setRepeatMode(mode: Int) {
+        _controller.value?.let { player ->
+            player.repeatMode = mode
+            publish(player)
+        }
+    }
+
+
     fun cycleRepeatMode() {
         _controller.value?.let { player ->
             player.repeatMode = when (player.repeatMode) {

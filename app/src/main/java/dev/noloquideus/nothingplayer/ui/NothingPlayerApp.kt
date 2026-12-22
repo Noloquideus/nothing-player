@@ -405,7 +405,12 @@ fun NothingPlayerApp(
                 libraryViewModel = libraryViewModel,
                 onBack = navController::popBackStack,
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
+                onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
+                onOpenStudio = { navController.navigate(Routes.Studio) },
                 progressBarSettings = progressBarSettings,
+                playback = playback,
+                recognitionRepository = recognitionRepository,
+                remoteMusicViewModel = remoteMusicViewModel,
                 connectedServices = remoteState.accounts.map { it.service }.distinct().size + 1,
                 onOpenIntegrations = { navController.navigate(Routes.Integrations) },
             )

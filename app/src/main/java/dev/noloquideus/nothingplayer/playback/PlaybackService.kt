@@ -53,11 +53,19 @@ class PlaybackService : MediaLibraryService() {
     private var widgetJob: Job? = null
     private var errorMediaId: String? = null
     private var errorAttempts = 0
+    private lateinit var playbackPreferences: dev.noloquideus.nothingplayer.settings.PlaybackPreferences
+    private val playbackPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == dev.noloquideus.nothingplayer.settings.PlaybackPreferences.PAUSE_ON_DISCONNECT && ::player.isInitialized) {
+            player.setHandleAudioBecomingNoisy(playbackPreferences.pauseOnDisconnect())
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        playbackPreferences = dev.noloquideus.nothingplayer.settings.PlaybackPreferences(this)
+        playbackPreferences.register(playbackPreferenceListener)
         parametricEq.onInputMetrics = runtime::publishInputSignalMetrics
         nativeDsp.onOutputMetrics = runtime::publishSignalMetrics
         nativeDsp.outputGainReductionDb = { nativeDsp.engineGainReductionDb() }
@@ -77,7 +85,7 @@ class PlaybackService : MediaLibraryService() {
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
             )
-            exoPlayer.setHandleAudioBecomingNoisy(true)
+            exoPlayer.setHandleAudioBecomingNoisy(dev.noloquideus.nothingplayer.settings.PlaybackPreferences(this).pauseOnDisconnect())
             exoPlayer.addAnalyticsListener(object : AnalyticsListener {
                 override fun onAudioUnderrun(
                     eventTime: AnalyticsListener.EventTime,
@@ -212,6 +220,7 @@ class PlaybackService : MediaLibraryService() {
         equalizer.release()
         nativeDsp.reset()
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+        if (::playbackPreferences.isInitialized) playbackPreferences.unregister(playbackPreferenceListener)
         mediaSession?.release()
         mediaSession = null
         player.release()
