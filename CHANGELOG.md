@@ -12,6 +12,8 @@ All notable changes to Nothing Player are documented here.
 - Write each Experimental function state on its tile and mark the state with color.
 - Turn experimental features on and off by tapping the Experimental features plaque.
 - Make the Experimental features title glow and shimmer red while experiments are enabled.
+- Turn Online Listening on or off by tap, and open it from its tile.
+- Open a short description from a planned experimental tile. Planned tiles cannot be turned on or off.
 
 ## [0.10.42] - 2026-12-22
 

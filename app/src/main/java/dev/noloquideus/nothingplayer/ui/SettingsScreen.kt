@@ -988,9 +988,33 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
     val context = LocalContext.current
     val preferences = remember { context.applicationContext.getSharedPreferences("experimental", android.content.Context.MODE_PRIVATE) }
     var experimentsEnabled by remember { mutableStateOf(preferences.getBoolean("enabled", false)) }
+    var enabledIdeas by remember { mutableStateOf(preferences.getStringSet("ideas", emptySet()).orEmpty().toSet()) }
     fun setExperimentsEnabled(value: Boolean) {
         experimentsEnabled = value
         preferences.edit().putBoolean("enabled", value).apply()
+        if (!value) {
+            enabledIdeas = emptySet()
+            preferences.edit().remove("ideas").apply()
+        }
+    }
+    fun setIdeaEnabled(idea: ExperimentalIdea, value: Boolean) {
+        enabledIdeas = if (value) enabledIdeas + idea.name else enabledIdeas - idea.name
+        preferences.edit().putStringSet("ideas", enabledIdeas).apply()
+    }
+    var plannedIdea by remember { mutableStateOf<ExperimentalIdea?>(null) }
+    fun tapIdea(idea: ExperimentalIdea, state: ExperimentalState) {
+        if (state == ExperimentalState.PLANNED) {
+            plannedIdea = idea
+            return
+        }
+        if (!experimentsEnabled) return
+        val enabled = idea.name in enabledIdeas
+        if (!enabled) {
+            setIdeaEnabled(idea, true)
+            if (idea == ExperimentalIdea.ONLINE) onOpenOnline()
+        } else {
+            setIdeaEnabled(idea, false)
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable { setExperimentsEnabled(!experimentsEnabled) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -998,7 +1022,7 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
                 Canvas(Modifier.size(28.dp)) { drawExperimentalMark() }
                 ExperimentalBadge(tr(if (experimentsEnabled) "Enabled" else "Disabled"), experimentsEnabled)
             }
-            ExperimentalFeaturesTitle(experimentsEnabled)
+            ExperimentalFeaturesTitle(tr("Experimental features"), experimentsEnabled, 20.sp)
             Text(tr("Try upcoming features before their stable release."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
         }
         listOf(
@@ -1012,7 +1036,7 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
         ).chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { (title, idea, state) ->
-                    ExperimentalIdeaTile(tr(title), idea, state, Modifier.weight(1f), experimentsEnabled && idea == ExperimentalIdea.ONLINE, onOpenOnline)
+                    ExperimentalIdeaTile(tr(title), idea, state, Modifier.weight(1f), state == ExperimentalState.PLANNED || experimentsEnabled, state != ExperimentalState.PLANNED && idea.name in enabledIdeas) { tapIdea(idea, state) }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -1024,14 +1048,21 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
             }
         }
     }
+    plannedIdea?.let { idea ->
+        AlertDialog(
+            onDismissRequest = { plannedIdea = null },
+            title = { Text(tr(idea.title())) },
+            text = { Text(tr(idea.description())) },
+            confirmButton = { Button(onClick = { plannedIdea = null }) { Text(tr("CLOSE")) } },
+        )
+    }
 }
 
 
 @Composable
-private fun ExperimentalFeaturesTitle(enabled: Boolean) {
-    val title = tr("Experimental features")
+private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize: androidx.compose.ui.unit.TextUnit) {
     if (!enabled) {
-        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = fontSize, maxLines = 1)
         return
     }
     val paused = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -1058,7 +1089,7 @@ private fun ExperimentalFeaturesTitle(enabled: Boolean) {
                 end = Offset(shift * width * 1.7f, 0f),
             ),
             fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
+            fontSize = fontSize,
             shadow = Shadow(Color(0xFFFF4A54).copy(alpha = 0.55f + glow * 0.45f), Offset.Zero, 16f + glow * 22f),
         ),
     )
@@ -1074,9 +1105,9 @@ private fun ExperimentalBadge(label: String, active: Boolean) {
 
 
 @Composable
-private fun ExperimentalIdeaTile(title: String, idea: ExperimentalIdea, state: ExperimentalState, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
-    Column(modifier.height(118.dp).clip(tileShape).background(NothingSurface).clickable(enabled = enabled, onClick = onClick).padding(14.dp)) {
-        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+private fun ExperimentalIdeaTile(title: String, idea: ExperimentalIdea, state: ExperimentalState, modifier: Modifier, interactive: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Column(modifier.height(118.dp).clip(tileShape).background(NothingSurface).clickable(enabled = interactive, onClick = onClick).padding(14.dp)) {
+        ExperimentalFeaturesTitle(title, enabled, 12.sp)
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(28.dp)) { drawExperimentalIdea(idea) }
         }
@@ -1086,6 +1117,28 @@ private fun ExperimentalIdeaTile(title: String, idea: ExperimentalIdea, state: E
 
 
 private enum class ExperimentalIdea { ONLINE, TRANSFER, DESIGN, IMPORT, SYNC, PRELOAD, RESOLVE }
+
+
+private fun ExperimentalIdea.title(): String = when (this) {
+    ExperimentalIdea.ONLINE -> "ONLINE LISTENING"
+    ExperimentalIdea.TRANSFER -> "LIBRARY TRANSFER"
+    ExperimentalIdea.DESIGN -> "PERSONAL DESIGN"
+    ExperimentalIdea.IMPORT -> "ADVANCED IMPORT"
+    ExperimentalIdea.SYNC -> "LIBRARY SYNC"
+    ExperimentalIdea.PRELOAD -> "STREAM PRELOADER"
+    ExperimentalIdea.RESOLVE -> "SOURCE RESOLVER"
+}
+
+
+private fun ExperimentalIdea.description(): String = when (this) {
+    ExperimentalIdea.ONLINE -> "Remote music sources and online playback"
+    ExperimentalIdea.TRANSFER -> "Import from Spotify, Apple Music, YouTube Music and VK."
+    ExperimentalIdea.DESIGN -> "Edit the appearance of the app."
+    ExperimentalIdea.IMPORT -> "Import additional audio formats."
+    ExperimentalIdea.SYNC -> "Sync the library between devices."
+    ExperimentalIdea.PRELOAD -> "Preload tracks before playback."
+    ExperimentalIdea.RESOLVE -> "Choose the source of a track automatically."
+}
 
 
 private enum class ExperimentalState(val label: String) {
