@@ -116,6 +116,9 @@ data class MotionSettings(
 
     fun resetEffect(effect: MotionEffect): MotionSettings = copy(overrides = overrides - effect)
 
+    /** Reset only Motion preferences, never external Android accessibility or power state. */
+    fun resetAll(): MotionSettings = MotionSettings(systemAllowsMotion = systemAllowsMotion, powerSaving = powerSaving)
+
     fun enabled(effect: MotionEffect): Boolean = enabled && overrideFor(effect).enabled && when (effect) {
         MotionEffect.ARTWORK, MotionEffect.PLAYING_ARTWORK -> animatedArtwork
         MotionEffect.ARTIST_ENTER -> sharedTransitions

@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -77,6 +83,7 @@ internal fun MotionLabPage() {
         singleLine = true,
         label = { Text(labLabel("Search animations", "Поиск анимаций")) },
     )
+    MotionResetAllButton()
     if (shown.isEmpty()) Text(labLabel("No matching animations.", "Ничего не найдено."), color = NothingGray)
     shown.groupBy { it.group }.forEach { (group, effects) ->
         Text(if (russian) russianGroup(group) else group, color = NothingGray, fontSize = 12.sp)
@@ -84,25 +91,60 @@ internal fun MotionLabPage() {
             val expanded = selected == effect.name
             val choice = settings.overrideFor(effect)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NothingSurface)) {
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                        selected = if (expanded) null else effect.name
-                    }.padding(horizontal = 14.dp, vertical = 13.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (russian) effect.russianText().first else effect.title, modifier = Modifier.weight(1f), color = NothingWhite)
-                    Text(
-                        if (choice.enabled) "${settings.duration(effect)} ms" else labLabel("Off", "Выкл."),
-                        color = NothingGray,
-                        fontSize = 12.sp,
-                    )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).clickable(role = Role.Button) {
+                            selected = if (expanded) null else effect.name
+                        }.padding(start = 14.dp, end = 2.dp, top = 13.dp, bottom = 13.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (russian) effect.russianText().first else effect.title, modifier = Modifier.weight(1f), color = NothingWhite)
+                        Text(
+                            if (choice.enabled) "${settings.duration(effect)} ms" else labLabel("Off", "\u0412\u044b\u043a\u043b."),
+                            color = NothingGray,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    IconButton(onClick = { update(settings.resetEffect(effect)) }, enabled = effect in settings.overrides) {
+                        Icon(Icons.Default.Refresh, contentDescription = labLabel("Reset ${effect.title}", "\u0421\u0431\u0440\u043e\u0441: ${effect.russianText().first}"), tint = if (effect in settings.overrides) NothingRed else NothingGray.copy(alpha = .45f))
+                    }
                 }
                 if (expanded) {
                     MotionEditor(effect, settings, choice) { changed -> update(changed) }
                 }
             }
         }
+    }
+}
+
+/** Global reset explicitly requires user confirmation; local resets never do. */
+@Composable
+internal fun MotionResetAllButton() {
+    val settings = LocalMotionSettings.current
+    val update = LocalUpdateMotionSettings.current
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Default.Refresh, contentDescription = null, tint = NothingRed)
+        Text(labLabel("Reset all animations", "\u0421\u0431\u0440\u043e\u0441\u0438\u0442\u044c \u0432\u0441\u0435 \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438"), modifier = Modifier.padding(start = 8.dp), color = NothingRed)
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(labLabel("Reset all animations?", "\u0421\u0431\u0440\u043e\u0441\u0438\u0442\u044c \u0432\u0441\u0435 \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438?")) },
+            text = { Text(labLabel(
+                "This removes every individual customization and restores Standard motion, 30 FPS and the default visual options. Your library and playback settings are unchanged.",
+                "\u0412\u0441\u0435 \u0438\u043d\u0434\u0438\u0432\u0438\u0434\u0443\u0430\u043b\u044c\u043d\u044b\u0435 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0439 \u0431\u0443\u0434\u0443\u0442 \u0441\u0431\u0440\u043e\u0448\u0435\u043d\u044b. \u0411\u0443\u0434\u0443\u0442 \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u044b \u0440\u0435\u0436\u0438\u043c Standard, 30 FPS \u0438 \u0432\u0438\u0437\u0443\u0430\u043b\u044c\u043d\u044b\u0435 \u044d\u0444\u0444\u0435\u043a\u0442\u044b \u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e. \u041c\u0443\u0437\u044b\u043a\u0430 \u0438 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u0432\u043e\u0441\u043f\u0440\u043e\u0438\u0437\u0432\u0435\u0434\u0435\u043d\u0438\u044f \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u044f\u0442\u0441\u044f."
+            )) },
+            confirmButton = {
+                TextButton(onClick = { update(settings.resetAll()); confirm = false }) {
+                    Text(labLabel("Reset all", "\u0421\u0431\u0440\u043e\u0441\u0438\u0442\u044c \u0432\u0441\u0451"), color = NothingRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text(labLabel("Cancel", "\u041e\u0442\u043c\u0435\u043d\u0430")) }
+            },
+        )
     }
 }
 
@@ -133,7 +175,7 @@ private fun MotionEditor(
         MotionPreview(effect, { progress.value })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { replay++ }) { Text(labLabel("Play preview", "Запустить предпросмотр")) }
-            TextButton(onClick = { onChange(settings.resetEffect(effect)) }) { Text(labLabel("Reset", "Сбросить")) }
+            TextButton(onClick = { onChange(settings.resetEffect(effect)); replay++ }) { Text(labLabel("Reset animation", "Сбросить")) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(labLabel("Enabled", "Включено"), color = NothingWhite)

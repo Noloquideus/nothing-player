@@ -120,6 +120,7 @@ import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.LocalUpdateMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.MotionLabPage
+import dev.noloquideus.nothingplayer.ui.motion.MotionResetAllButton
 import dev.noloquideus.nothingplayer.ui.motion.MotionStyle
 import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch
 import dev.noloquideus.nothingplayer.ui.motion.motionPress
@@ -1916,6 +1917,7 @@ private fun MotionPage(onOpenLab: () -> Unit) {
     val settings = LocalMotionSettings.current
     val update = LocalUpdateMotionSettings.current
     SettingsAction(motionLabel("Motion Lab", "Лаборатория анимаций"), motionLabel("Preview and tune each animation", "Предпросмотр и настройка каждой анимации"), onClick = onOpenLab)
+    MotionResetAllButton()
     Text(motionLabel("ANIMATION STYLE", "СТИЛЬ АНИМАЦИЙ"), color = NothingGray, fontWeight = FontWeight.Bold)
     MotionStyle.entries.chunked(2).forEach { styles ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

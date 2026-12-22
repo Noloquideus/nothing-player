@@ -62,4 +62,29 @@ class MotionSettingsTest {
         assertEquals(null, decodeOverride(key, "true||DEFAULT"))
         assertEquals(MotionEffect.entries.size, MotionEffect.entries.map { it.name }.toSet().size)
     }
+    @Test
+    fun resetOneLeavesOtherOverridesAndGlobalChoicesUntouched() {
+        val first = MotionEffect.NAV_INDICATOR
+        val second = MotionEffect.ARTWORK
+        val custom = MotionSettings(style = MotionStyle.SMOOTH, visualizationFps = 60)
+            .withOverride(first, MotionOverride(false, 300, MotionCurve.LINEAR))
+            .withOverride(second, MotionOverride(durationMillis = 600))
+        val reset = custom.resetEffect(first)
+        assertEquals(MotionOverride(), reset.overrideFor(first))
+        assertEquals(custom.overrideFor(second), reset.overrideFor(second))
+        assertEquals(MotionStyle.SMOOTH, reset.style)
+        assertEquals(60, reset.visualizationFps)
+    }
+
+    @Test
+    fun resetAllRestoresMotionDefaultsButPreservesAndroidConstraints() {
+        val custom = MotionSettings(
+            style = MotionStyle.FAST, sharedTransitions = false, animatedArtwork = false,
+            hapticFeedback = false, visualizationFps = 60, systemAllowsMotion = false, powerSaving = true,
+        ).withOverride(MotionEffect.PAGE, MotionOverride(false, 900, MotionCurve.LINEAR))
+        val reset = custom.resetAll()
+        assertEquals(MotionSettings(systemAllowsMotion = false, powerSaving = true), reset)
+        assertTrue(reset.overrides.isEmpty())
+        assertFalse(reset.enabled(MotionEffect.PAGE))
+    }
 }

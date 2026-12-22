@@ -47,3 +47,9 @@ remain authoritative. Settings persist locally. Streaming meters use a bounded
 rise/fall envelope rather than restarting a full tween on every audio sample;
 custom easing modifies its blend without overshoot. Standard platform material
 components outside the named UI motion effects retain their native interactions.
+
+Use the reset icon beside a customized animation or Reset animation in its editor
+to restore that effect to the global preset. Reset all animations (on either
+Motion page) prompts for confirmation, then restores all Motion preferences to
+Standard, 30 FPS and original toggles; cancel makes no change. Android
+accessibility/power settings, music library and playback settings are untouched.
