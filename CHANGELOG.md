@@ -16,6 +16,7 @@ All notable changes to Nothing Player are documented here.
 - Draw a route mark on the Roadmap tile.
 - Turn the Updates tile into a scan that checks GitHub, then downloads and installs a newer release.
 - Remove View Project from the About project page.
+- Finish the update scan animation before showing the result, then return the tile to Updates after the checkmark.
 
 ## [0.10.40] - 2026-12-21
 

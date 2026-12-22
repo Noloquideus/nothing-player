@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.update.AppUpdateController
+import dev.noloquideus.nothingplayer.update.UpdateScanSweepMs
 import dev.noloquideus.nothingplayer.update.UpdateTilePhase
 import kotlin.math.PI
 import kotlin.math.abs
@@ -903,7 +904,7 @@ private fun ScanningMatrix(kind: UpdateMatrixKind, color: Color) {
         return
     }
     val transition = rememberInfiniteTransition(label = "update-scan")
-    val scan by transition.animateFloat(0f, 12f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "scan")
+    val scan by transition.animateFloat(0f, 12f, infiniteRepeatable(tween(UpdateScanSweepMs, easing = LinearEasing), RepeatMode.Reverse), label = "scan")
     MatrixArt(kind, scan, color)
 }
 

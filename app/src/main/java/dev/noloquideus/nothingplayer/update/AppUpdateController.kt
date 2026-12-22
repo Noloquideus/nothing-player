@@ -8,11 +8,13 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +26,9 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+
+
+const val UpdateScanSweepMs = 1_100
 
 
 sealed interface UpdateTilePhase {
@@ -66,7 +71,10 @@ object AppUpdateController {
     fun onInstallStatus(status: Int) {
         val version = offer?.version
         _phase.value = when (status) {
-            PackageInstaller.STATUS_SUCCESS -> UpdateTilePhase.UpToDate
+            PackageInstaller.STATUS_SUCCESS -> {
+                showUpToDate()
+                return
+            }
             PackageInstaller.STATUS_FAILURE_ABORTED -> version?.let { UpdateTilePhase.Available(it) } ?: UpdateTilePhase.Idle
             PackageInstaller.STATUS_PENDING_USER_ACTION -> version?.let { UpdateTilePhase.Ready(it) } ?: UpdateTilePhase.Idle
             else -> UpdateTilePhase.Failed(version)
@@ -77,16 +85,33 @@ object AppUpdateController {
         if (downloadJob?.isActive == true) return
         checkJob?.cancel()
         _phase.value = UpdateTilePhase.Checking
+        val startedAt = SystemClock.elapsedRealtime()
         checkJob = scope.launch {
-            when (val result = GitHubUpdateChecker.lookup()) {
+            val result = GitHubUpdateChecker.lookup()
+            awaitScanCycle(startedAt)
+            when (result) {
                 is UpdateLookup.Available -> {
                     offer = result
                     _phase.value = UpdateTilePhase.Available(result.version)
                 }
-                UpdateLookup.Current -> _phase.value = UpdateTilePhase.UpToDate
+                UpdateLookup.Current -> showUpToDate()
                 UpdateLookup.Offline -> _phase.value = UpdateTilePhase.Offline
             }
         }
+    }
+
+    private fun showUpToDate() {
+        _phase.value = UpdateTilePhase.UpToDate
+        checkJob = scope.launch {
+            delay(1_600)
+            if (_phase.value == UpdateTilePhase.UpToDate) _phase.value = UpdateTilePhase.Idle
+        }
+    }
+
+    private suspend fun awaitScanCycle(startedAt: Long) {
+        val cycle = UpdateScanSweepMs * 2L
+        val remainder = (SystemClock.elapsedRealtime() - startedAt) % cycle
+        if (remainder != 0L) delay(cycle - remainder)
     }
 
     private fun download(context: Context, version: String) {
