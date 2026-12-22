@@ -11,6 +11,7 @@ All notable changes to Nothing Player are documented here.
 ### Changed
 
 - Rebuild Settings as Appearance, Language, Integrations, Playback, Storage, Performance, Privacy and About. Keep Integrations, and move Coming soon into About.
+- Lay the settings tiles out as an asymmetric bento and show the live progress style, language, connected services, used storage, performance mode and version.
 
 ## [0.10.40] - 2026-12-21
 

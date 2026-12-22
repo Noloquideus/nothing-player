@@ -398,11 +398,13 @@ fun NothingPlayerApp(
             AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) })
         }
         composable(Routes.Settings) {
+            val remoteState by remoteMusicViewModel.state.collectAsStateWithLifecycle()
             SettingsScreen(
                 libraryViewModel = libraryViewModel,
                 onBack = navController::popBackStack,
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 progressBarSettings = progressBarSettings,
+                connectedServices = remoteState.accounts.map { it.service }.distinct().size + 1,
                 onOpenIntegrations = { navController.navigate(Routes.Integrations) },
             )
         }

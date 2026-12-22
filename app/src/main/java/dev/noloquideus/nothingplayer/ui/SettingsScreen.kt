@@ -2,6 +2,8 @@ package dev.noloquideus.nothingplayer.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +79,7 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
@@ -91,11 +94,15 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenWrapped: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
+    connectedServices: Int,
     onOpenIntegrations: () -> Unit,
 ) {
     var page by remember { mutableStateOf(SettingsPage.HUB) }
     var protectionOpen by remember { mutableStateOf(false) }
     val protectionBusy by libraryViewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
+    val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
+    val storageUsed = remember { deviceStorageUsed() }
+    val languageName = remember { currentLanguageName() }
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
@@ -118,7 +125,7 @@ fun SettingsScreen(
                 onBack = { if (page == SettingsPage.HUB) onBack() else page = SettingsPage.HUB },
             )
             if (page == SettingsPage.HUB) {
-                SettingsHub(onOpenIntegrations) { page = it }
+                SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { page = it }
             } else {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 180.dp),
@@ -126,9 +133,9 @@ fun SettingsScreen(
                 ) {
                     when (page) {
                         SettingsPage.LANGUAGE -> LanguagePage()
-                        SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings)
+                        SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress)
                         SettingsPage.PLAYBACK -> PlaybackPage()
-                        SettingsPage.STORAGE -> StoragePage(protectionBusy) { protectionOpen = true }
+                        SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy) { protectionOpen = true }
                         SettingsPage.PERFORMANCE -> PerformancePage()
                         SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped)
                         SettingsPage.ABOUT -> AboutPage()
@@ -174,50 +181,64 @@ private fun SettingsHeader(title: String, onBack: () -> Unit) {
 
 
 @Composable
-private fun ColumnScope.SettingsHub(onOpenIntegrations: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+private fun ColumnScope.SettingsHub(
+    barStyle: ProgressBarStyle,
+    languageName: String,
+    connectedServices: Int,
+    storageUsed: String,
+    onOpenIntegrations: () -> Unit,
+    onOpen: (SettingsPage) -> Unit,
+) {
     Column(Modifier.weight(1f).padding(bottom = 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("APPEARANCE", SettingsGlyph.APPEARANCE, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.APPEARANCE) }
-            SettingsTile("LANGUAGE", SettingsGlyph.LANGUAGE, Modifier.weight(1f).fillMaxHeight(), "APP LANGUAGE") { onOpen(SettingsPage.LANGUAGE) }
+        Row(Modifier.fillMaxWidth().weight(1.45f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("APPEARANCE", SettingsGlyph.APPEARANCE, Modifier.weight(1.4f).fillMaxHeight(), barStyle.panelName(), barStyle, connectedServices) { onOpen(SettingsPage.APPEARANCE) }
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsTile("LANGUAGE", SettingsGlyph.LANGUAGE, Modifier.fillMaxWidth().weight(1f), languageName, barStyle, connectedServices) { onOpen(SettingsPage.LANGUAGE) }
+                SettingsTile("PLAYBACK", SettingsGlyph.PLAYBACK, Modifier.fillMaxWidth().weight(1.15f), barStyle = barStyle, links = connectedServices) { onOpen(SettingsPage.PLAYBACK) }
+            }
         }
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("INTEGRATIONS", SettingsGlyph.INTEGRATIONS, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenIntegrations)
-            SettingsTile("PLAYBACK", SettingsGlyph.PLAYBACK, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.PLAYBACK) }
+        Row(Modifier.fillMaxWidth().weight(1.05f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("INTEGRATIONS", SettingsGlyph.INTEGRATIONS, Modifier.weight(1.25f).fillMaxHeight(), serviceCountLabel(connectedServices), barStyle, connectedServices, onOpenIntegrations)
+            SettingsTile("STORAGE", SettingsGlyph.STORAGE, Modifier.weight(0.9f).fillMaxHeight(), storageUsed, barStyle, connectedServices) { onOpen(SettingsPage.STORAGE) }
         }
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("STORAGE", SettingsGlyph.STORAGE, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.STORAGE) }
-            SettingsTile("PERFORMANCE", SettingsGlyph.PERFORMANCE, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.PERFORMANCE) }
-        }
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("PRIVACY", SettingsGlyph.PRIVACY, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.PRIVACY) }
-            SettingsTile("ABOUT", SettingsGlyph.ABOUT, Modifier.weight(1f).fillMaxHeight(), BuildConfig.VERSION_NAME.substringBefore('-')) { onOpen(SettingsPage.ABOUT) }
+        Row(Modifier.fillMaxWidth().weight(1.15f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("PERFORMANCE", SettingsGlyph.PERFORMANCE, Modifier.weight(1.15f).fillMaxHeight(), "Balanced", barStyle, connectedServices) { onOpen(SettingsPage.PERFORMANCE) }
+            SettingsTile("PRIVACY", SettingsGlyph.PRIVACY, Modifier.weight(0.9f).fillMaxHeight(), barStyle = barStyle, links = connectedServices) { onOpen(SettingsPage.PRIVACY) }
+            SettingsTile("ABOUT", SettingsGlyph.ABOUT, Modifier.weight(0.95f).fillMaxHeight(), BuildConfig.VERSION_NAME.substringBefore('-'), barStyle, connectedServices) { onOpen(SettingsPage.ABOUT) }
         }
     }
 }
 
 
 @Composable
-private fun SettingsTile(title: String, glyph: SettingsGlyph, modifier: Modifier, subtitle: String? = null, onClick: () -> Unit) {
+private fun SettingsTile(
+    title: String,
+    glyph: SettingsGlyph,
+    modifier: Modifier,
+    subtitle: String? = null,
+    barStyle: ProgressBarStyle = ProgressBarStyle.WAVEFORM,
+    links: Int = 0,
+    onClick: () -> Unit,
+) {
     Column(
         modifier.clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(14.dp),
     ) {
-        Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 0.4.sp)
+        Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.2.sp, maxLines = 1)
         if (subtitle != null) {
-            Text(subtitle, color = NothingGray, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(subtitle, color = NothingRed, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
-        Spacer(Modifier.weight(1f))
-        SettingsGlyphArt(glyph, Modifier.fillMaxWidth().height(72.dp))
+        SettingsGlyphArt(glyph, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), barStyle, links)
     }
 }
 
 
 @Composable
-private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier) {
+private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier, barStyle: ProgressBarStyle, links: Int) {
     Canvas(modifier) {
         when (glyph) {
-            SettingsGlyph.APPEARANCE -> drawAppearanceBar()
+            SettingsGlyph.APPEARANCE -> drawAppearancePreview(barStyle)
             SettingsGlyph.LANGUAGE -> drawLanguageMark()
-            SettingsGlyph.INTEGRATIONS -> drawIntegrationGraph()
+            SettingsGlyph.INTEGRATIONS -> drawIntegrationGraph(links)
             SettingsGlyph.PLAYBACK -> drawPlaybackMark()
             SettingsGlyph.STORAGE -> drawStorageStack()
             SettingsGlyph.PERFORMANCE -> drawPerformanceChip()
@@ -228,34 +249,81 @@ private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier) {
 }
 
 
-private fun DrawScope.drawAppearanceBar() {
-    val colors = listOf(Color.White, Color.White, Color(0xFFD5D5D5), Color(0xFF8A8A8A), NothingRed, NothingRed, NothingRed)
-    val gap = 4.dp.toPx()
-    val height = 16.dp.toPx()
-    val width = (size.width - gap * (colors.size - 1)) / colors.size
-    val top = size.height - height
-    colors.forEachIndexed { index, color ->
-        drawRoundRect(color, Offset(index * (width + gap), top), Size(width, height), CornerRadius(3.dp.toPx()))
+private fun DrawScope.drawAppearancePreview(style: ProgressBarStyle) {
+    when (style) {
+        ProgressBarStyle.EQUALIZER -> {
+            val levels = listOf(0.35f, 0.62f, 0.48f, 0.8f, 0.55f, 0.92f)
+            val gap = 5.dp.toPx()
+            val width = (size.width - gap * (levels.size - 1)) / levels.size
+            val bottom = size.height * 0.92f
+            levels.forEachIndexed { index, level ->
+                val barHeight = size.height * 0.7f * level
+                drawRoundRect(
+                    if (index >= levels.lastIndex - 1) NothingRed else NothingWhite,
+                    Offset(index * (width + gap), bottom - barHeight),
+                    Size(width, barHeight),
+                    CornerRadius(2.dp.toPx()),
+                )
+            }
+        }
+        ProgressBarStyle.WAVEFORM -> {
+            val path = Path()
+            val steps = 28
+            val mid = size.height * 0.62f
+            val amplitude = size.height * 0.28f
+            path.moveTo(0f, mid)
+            for (step in 0..steps) {
+                val x = size.width * step / steps
+                val wave = kotlin.math.sin(step / 3.2) * amplitude * (0.45f + (step.toFloat() / steps) * 0.55f)
+                path.lineTo(x, mid - wave.toFloat())
+            }
+            drawPath(path, NothingWhite, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            drawCircle(NothingRed, 4.dp.toPx(), Offset(size.width * 0.72f, mid))
+        }
+        ProgressBarStyle.RADIAL -> {
+            val diameter = size.minDimension * 0.72f
+            val topLeft = Offset((size.width - diameter) / 2f, size.height * 0.18f)
+            drawArc(Color(0xFF3A3A3A), 150f, 240f, false, topLeft, Size(diameter, diameter), style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+            drawArc(NothingRed, 150f, 150f, false, topLeft, Size(diameter, diameter), style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
+        }
+        ProgressBarStyle.LINE -> {
+            val y = size.height * 0.62f
+            drawLine(Color(0xFF3A3A3A), Offset(0f, y), Offset(size.width, y), 4.dp.toPx(), StrokeCap.Round)
+            drawLine(NothingRed, Offset(0f, y), Offset(size.width * 0.62f, y), 4.dp.toPx(), StrokeCap.Round)
+            drawCircle(NothingWhite, 5.dp.toPx(), Offset(size.width * 0.62f, y))
+        }
+        ProgressBarStyle.RECTANGLE -> {
+            val colors = listOf(Color.White, Color.White, Color(0xFFD5D5D5), Color(0xFF8A8A8A), NothingRed, NothingRed, NothingRed)
+            val gap = 4.dp.toPx()
+            val height = 16.dp.toPx()
+            val width = (size.width - gap * (colors.size - 1)) / colors.size
+            val top = size.height * 0.62f
+            colors.forEachIndexed { index, color ->
+                drawRoundRect(color, Offset(index * (width + gap), top), Size(width, height), CornerRadius(3.dp.toPx()))
+            }
+        }
     }
 }
 
 
 private fun DrawScope.drawLanguageMark() {
+    val russian = Locale.getDefault().language == "ru"
     val paint = android.graphics.Paint().apply {
         isAntiAlias = true
-        color = android.graphics.Color.WHITE
-        textSize = 34.dp.toPx()
+        textSize = size.height.coerceAtMost(42.dp.toPx()) * 0.72f
         typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
     }
     val slash = android.graphics.Paint(paint).apply { color = android.graphics.Color.parseColor("#E51D2A") }
-    val baseline = size.height * 0.72f
-    drawContext.canvas.nativeCanvas.drawText("A", size.width * 0.08f, baseline, paint)
-    drawContext.canvas.nativeCanvas.drawText("/", size.width * 0.38f, baseline, slash)
-    drawContext.canvas.nativeCanvas.drawText("Я", size.width * 0.58f, baseline, paint)
+    val baseline = size.height * 0.78f
+    paint.color = if (russian) android.graphics.Color.parseColor("#8A8A8A") else android.graphics.Color.WHITE
+    drawContext.canvas.nativeCanvas.drawText("A", size.width * 0.02f, baseline, paint)
+    drawContext.canvas.nativeCanvas.drawText("/", size.width * 0.34f, baseline, slash)
+    paint.color = if (russian) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#8A8A8A")
+    drawContext.canvas.nativeCanvas.drawText("Я", size.width * 0.52f, baseline, paint)
 }
 
 
-private fun DrawScope.drawIntegrationGraph() {
+private fun DrawScope.drawIntegrationGraph(links: Int) {
     val center = Offset(size.width * 0.5f, size.height * 0.55f)
     val nodes = listOf(
         Offset(size.width * 0.18f, size.height * 0.28f),
@@ -263,9 +331,10 @@ private fun DrawScope.drawIntegrationGraph() {
         Offset(size.width * 0.16f, size.height * 0.78f),
         Offset(size.width * 0.78f, size.height * 0.8f),
     )
-    nodes.forEach { node ->
-        drawLine(NothingWhite, center, node, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-        drawCircle(NothingWhite, 7.dp.toPx(), node, style = Stroke(2.dp.toPx()))
+    nodes.forEachIndexed { index, node ->
+        val live = index < links
+        drawLine(if (live) NothingRed else NothingWhite, center, node, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        if (live) drawCircle(NothingRed, 5.dp.toPx(), node) else drawCircle(NothingWhite, 7.dp.toPx(), node, style = Stroke(2.dp.toPx()))
     }
     drawCircle(NothingRed, 8.dp.toPx(), center)
 }
@@ -358,8 +427,7 @@ private fun LanguagePage() {
 
 
 @Composable
-private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository) {
-    val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
+private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text("PROGRESS BAR", color = NothingWhite, fontWeight = FontWeight.Bold)
@@ -421,8 +489,9 @@ private fun PlaybackPage() {
 
 
 @Composable
-private fun StoragePage(busy: Boolean, onExport: () -> Unit) {
+private fun StoragePage(storageUsed: String, busy: Boolean, onExport: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    SettingsNote("Used on this device: $storageUsed")
     SettingsAction(if (busy) "Library busy" else "Export library", "Create a separate copy of the local library", enabled = !busy, onClick = onExport)
     SettingsLines(
         listOf(
@@ -550,6 +619,31 @@ private fun SettingsAction(title: String, detail: String? = null, enabled: Boole
 
 private fun android.content.Context.openLink(url: String) {
     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+}
+
+
+private fun ProgressBarStyle.panelName(): String = when (this) {
+    ProgressBarStyle.EQUALIZER -> "Equalizer"
+    ProgressBarStyle.WAVEFORM -> "Waveform"
+    ProgressBarStyle.RADIAL -> "Radial"
+    ProgressBarStyle.LINE -> "Line"
+    ProgressBarStyle.RECTANGLE -> "Rectangle"
+}
+
+
+private fun serviceCountLabel(count: Int): String = if (count == 1) "1 service" else "$count services"
+
+
+private fun currentLanguageName(): String {
+    val locale = Locale.getDefault()
+    return locale.getDisplayLanguage(locale).replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+}
+
+
+private fun deviceStorageUsed(): String {
+    val stat = StatFs(Environment.getDataDirectory().absolutePath)
+    val gigabytes = (stat.totalBytes - stat.availableBytes) / 1_073_741_824.0
+    return if (gigabytes >= 10) "${gigabytes.toInt()} GB" else String.format(Locale.US, "%.1f GB", gigabytes)
 }
 
 
