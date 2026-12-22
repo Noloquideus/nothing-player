@@ -38,7 +38,9 @@ enum class DesignTile(val title: String, val group: String) {
     SET_PRIVACY("Privacy", "Settings"), SET_ABOUT("About", "Settings"), SET_EXPERIMENTAL("Experimental", "Settings"),
     ABOUT_PROJECT("Project", "About"), ABOUT_UPDATE("Updates", "About"), ABOUT_CHANGELOG("Changelog", "About"), ABOUT_GITHUB("GitHub", "About"), ABOUT_ROADMAP("Roadmap", "About"), ABOUT_BUILD("Build information", "About"),
     EXP_ONLINE("Online listening", "Experimental"), EXP_TRANSFER("Library transfer", "Experimental"), EXP_DESIGN("Personal design", "Experimental"), EXP_IMPORT("Advanced import", "Experimental"), EXP_SYNC("Library sync", "Experimental"), EXP_PRELOAD("Stream preloader", "Experimental"), EXP_RESOLVE("Source resolver", "Experimental");
-    val canHide: Boolean get() = this != SET_APPEARANCE
+    val canHide: Boolean get() = this != SET_APPEARANCE && this != SET_DIAGNOSTICS
+    val isRetired: Boolean get() = this == SET_PRIVACY
+    companion object { val activeEntries get() = entries.filterNot { it.isRetired } }
 }
 
 @Serializable
@@ -99,12 +101,12 @@ data class DesignTheme(
         return copy(tiles = if (clean == TileDesign()) tiles - id else tiles + (id to clean))
     }
     fun orderedTiles(ids: List<DesignTile>, includeHidden: Boolean = false): List<DesignTile> =
-        ids.withIndex().filter { includeHidden || tile(it.value).visible || !it.value.canHide }
+        ids.withIndex().filter { !it.value.isRetired && (includeHidden || tile(it.value).visible || !it.value.canHide) }
             .sortedWith(compareBy<IndexedValue<DesignTile>> { tile(it.value).order ?: it.index }.thenBy { it.index })
             .map { it.value }
 
     fun moveTile(id: DesignTile, delta: Int): DesignTheme {
-        val group = orderedTiles(DesignTile.entries.filter { it.group == id.group }, includeHidden = true).toMutableList()
+        val group = orderedTiles(DesignTile.activeEntries.filter { it.group == id.group }, includeHidden = true).toMutableList()
         val from = group.indexOf(id)
         if (from < 0) return this
         val to = (from + delta).coerceIn(0, group.lastIndex)

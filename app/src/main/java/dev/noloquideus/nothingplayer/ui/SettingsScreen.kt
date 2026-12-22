@@ -175,11 +175,11 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, RECOGNITION_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PROGRESS_STYLE, RECOGNITION_STYLE, THEME_STUDIO, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
-private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT, EXPERIMENTAL }
+private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, ABOUT, EXPERIMENTAL }
 
 private val tileShape = RoundedCornerShape(18.dp)
 
@@ -196,13 +196,17 @@ fun SettingsScreen(
     connectedServices: Int,
     onOpenIntegrations: () -> Unit,
     onOpenRemote: () -> Unit,
+    performanceMonitor: dev.noloquideus.nothingplayer.performance.PerformanceMonitor,
+    playbackRuntime: dev.noloquideus.nothingplayer.playback.PlaybackRuntime,
+    onOpenDspPerformance: () -> Unit,
+    onOpenDoctor: () -> Unit,
 ) {
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HUB.name) }
     var aboutName by rememberSaveable { mutableStateOf(AboutSection.MAIN.name) }
     val motion = LocalMotionSettings.current
     val theme = LocalDesignState.current.active
     val pageStates = rememberSaveableStateHolder()
-    val page = SettingsPage.valueOf(pageName)
+    val page = if (pageName == "PRIVACY") SettingsPage.PERFORMANCE else SettingsPage.valueOf(pageName)
     val aboutSection = AboutSection.valueOf(aboutName)
     fun openPage(next: SettingsPage) { pageName = next.name }
     fun openAbout(next: AboutSection) { aboutName = next.name }
@@ -229,7 +233,7 @@ fun SettingsScreen(
     BackHandler {
         when {
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
-            page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
+            page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PERFORMANCE)
             page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
             page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
@@ -259,7 +263,6 @@ fun SettingsScreen(
                     page == SettingsPage.PLAYBACK -> "PLAYBACK"
                     page == SettingsPage.STORAGE -> "STORAGE"
                     page == SettingsPage.PERFORMANCE -> "DIAGNOSTICS"
-                    page == SettingsPage.PRIVACY -> "PRIVACY"
                     page == SettingsPage.PERMISSIONS -> "PERMISSIONS"
                     page == SettingsPage.EXPERIMENTAL -> "EXPERIMENTAL"
                     else -> theme.headerTitle(DesignHeader.SETTINGS, tr("SETTINGS"))
@@ -269,7 +272,7 @@ fun SettingsScreen(
                 onBack = {
                     when {
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
-                        page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
+                        page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PERFORMANCE)
                         page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
                         page == SettingsPage.THEME_STUDIO || page == SettingsPage.PROGRESS_STYLE || page == SettingsPage.RECOGNITION_STYLE -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
@@ -314,8 +317,11 @@ fun SettingsScreen(
                                 SettingsPage.MOTION_LAB -> MotionLabPage()
                                 SettingsPage.PLAYBACK -> PlaybackPage(playback)
                                 SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }, onOpenBackup) { protectionOpen = true }
-                                SettingsPage.PERFORMANCE -> PerformancePage()
-                                SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
+                                SettingsPage.PERFORMANCE -> {
+                                    DiagnosticsDashboard(performanceMonitor, playbackRuntime, playback, onOpenDspPerformance, onOpenDoctor) {
+                                        DiagnosticDataActions(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
+                                    }
+                                }
                                 SettingsPage.PERMISSIONS -> PermissionsPage()
                                 SettingsPage.ABOUT -> AboutPage(shownAbout) { openAbout(it) }
                                 SettingsPage.EXPERIMENTAL -> ExperimentalPage(onOpenRemote)
@@ -410,8 +416,7 @@ private fun ColumnScope.SettingsHub(
         SettingsTileEntry(DesignTile.SET_INTEGRATIONS, "INTEGRATIONS", SettingsGlyph.INTEGRATIONS, serviceCountLabel(connectedServices), onOpenIntegrations),
         SettingsTileEntry(DesignTile.SET_PLAYBACK, "PLAYBACK", SettingsGlyph.PLAYBACK, "Resume & queue") { onOpen(SettingsPage.PLAYBACK) },
         SettingsTileEntry(DesignTile.SET_STORAGE, "STORAGE", SettingsGlyph.STORAGE, storageUsed) { onOpen(SettingsPage.STORAGE) },
-        SettingsTileEntry(DesignTile.SET_DIAGNOSTICS, "DIAGNOSTICS", SettingsGlyph.PERFORMANCE, "System report") { onOpen(SettingsPage.PERFORMANCE) },
-        SettingsTileEntry(DesignTile.SET_PRIVACY, "PRIVACY", SettingsGlyph.PRIVACY, "Data & permissions") { onOpen(SettingsPage.PRIVACY) },
+        SettingsTileEntry(DesignTile.SET_DIAGNOSTICS, "DIAGNOSTICS", SettingsGlyph.PERFORMANCE, "Performance & system") { onOpen(SettingsPage.PERFORMANCE) },
         SettingsTileEntry(DesignTile.SET_ABOUT, "ABOUT", SettingsGlyph.ABOUT, BuildConfig.VERSION_NAME.substringBefore('-')) { onOpen(SettingsPage.ABOUT) },
         SettingsTileEntry(DesignTile.SET_EXPERIMENTAL, "EXPERIMENTAL", SettingsGlyph.EXPERIMENTAL, "Experimental functions") { onOpen(SettingsPage.EXPERIMENTAL) },
     ).associateBy { it.id }
@@ -505,7 +510,6 @@ private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier, barStyle:
             SettingsGlyph.PLAYBACK -> drawPlaybackMark(accent)
             SettingsGlyph.STORAGE -> drawStorageStack(accent)
             SettingsGlyph.PERFORMANCE -> drawPerformanceChip(accent)
-            SettingsGlyph.PRIVACY -> drawPrivacyLock(accent)
             SettingsGlyph.ABOUT -> drawVinyl()
             SettingsGlyph.EXPERIMENTAL -> drawExperimentalMark(accent)
         }
@@ -660,14 +664,6 @@ private fun DrawScope.drawPerformanceChip(accent: Color = NothingRed) {
         drawLine(NothingWhite, Offset(left + chip.width * fraction, top - 8.dp.toPx()), Offset(left + chip.width * fraction, top - 2.dp.toPx()), 1.5.dp.toPx())
         drawLine(NothingWhite, Offset(left + chip.width * fraction, top + chip.height + 2.dp.toPx()), Offset(left + chip.width * fraction, top + chip.height + 8.dp.toPx()), 1.5.dp.toPx())
     }
-}
-
-
-private fun DrawScope.drawPrivacyLock(accent: Color = NothingRed) {
-    val bodyTop = size.height * 0.42f
-    drawRoundRect(NothingWhite, Offset(size.width * 0.22f, bodyTop), Size(size.width * 0.56f, size.height * 0.5f), CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
-    drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.32f, size.height * 0.08f), Size(size.width * 0.36f, size.height * 0.48f), style = Stroke(2.dp.toPx()))
-    drawCircle(accent, 4.dp.toPx(), Offset(size.width * 0.5f, bodyTop + size.height * 0.22f))
 }
 
 
@@ -1435,26 +1431,7 @@ private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea, accent: Color
 
 
 @Composable
-private fun PerformancePage() {
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsIntro(tr("System diagnostics"), tr("Export basic device and build information to troubleshoot problems."))
-        val exportTitle = tr("Export system diagnostics")
-        SettingsAction(exportTitle, tr("Version, Android and ABI, without keys or track names")) {
-            val report = buildString {
-                appendLine("Nothing Player ${BuildConfig.VERSION_NAME}")
-                appendLine("Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})")
-                appendLine("ABI ${Build.SUPPORTED_ABIS.joinToString()}")
-            }
-            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
-            context.startActivity(Intent.createChooser(share, exportTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-    }
-}
-
-
-@Composable
-private fun PrivacyPage(
+private fun DiagnosticDataActions(
     onOpenHistory: () -> Unit,
     recognitionRepository: RecognitionRepository,
     remoteMusicViewModel: RemoteMusicViewModel,
@@ -1463,8 +1440,7 @@ private fun PrivacyPage(
     val remoteState by remoteMusicViewModel.state.collectAsStateWithLifecycle()
     var clearOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsIntro(tr("Privacy and permissions"), tr("Review what the player stores and manages on this device."))
-        SettingsSectionLabel(tr("YOUR DATA"))
+        SettingsSectionLabel(tr("DATA & ACCESS"))
         SettingsAction(tr("Listening history"), tr("Open saved history, sessions and tracks"), onClick = onOpenHistory)
         SettingsAction(tr("Android permissions"), tr("Review current permission status"), onClick = onOpenPermissions)
         SettingsSectionLabel(tr("ACCOUNT DATA"))
@@ -1949,7 +1925,7 @@ private fun SettingsLines(lines: List<String>) {
 
 
 @Composable
-private fun SettingsIntro(title: String, description: String) {
+internal fun SettingsIntro(title: String, description: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, color = NothingWhite, style = MaterialTheme.typography.titleLarge)
         Text(description, color = NothingGray, style = MaterialTheme.typography.bodyMedium)
@@ -1957,7 +1933,7 @@ private fun SettingsIntro(title: String, description: String) {
 }
 
 @Composable
-private fun SettingsSectionLabel(title: String) {
+internal fun SettingsSectionLabel(title: String) {
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(NothingRed))
         Text(title, color = NothingRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -1966,7 +1942,7 @@ private fun SettingsSectionLabel(title: String) {
 }
 
 @Composable
-private fun SettingsPanel(accent: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPanel(accent: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val theme = LocalDesignState.current.active
     val shape = RoundedCornerShape(theme.tileRadius.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(theme.surface.copy(alpha = theme.tileAlpha))
@@ -1991,7 +1967,7 @@ private fun SettingsChoice(label: String, selected: Boolean, modifier: Modifier,
 }
 
 @Composable
-private fun SettingsSwitch(title: String, detail: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun SettingsSwitch(title: String, detail: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
         .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -2004,12 +1980,12 @@ private fun SettingsSwitch(title: String, detail: String, checked: Boolean, onCh
 }
 
 @Composable
-private fun SettingsNote(text: String) {
+internal fun SettingsNote(text: String) {
     Text(tr(text), color = NothingGray, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun SettingsAction(title: String, detail: String? = null, enabled: Boolean = true, icon: ImageVector? = null, danger: Boolean = false, onClick: () -> Unit) {
+internal fun SettingsAction(title: String, detail: String? = null, enabled: Boolean = true, icon: ImageVector? = null, danger: Boolean = false, onClick: () -> Unit) {
     val theme = LocalDesignState.current.active
     val accent = if (danger) MaterialTheme.colorScheme.error else theme.accent
     val shape = RoundedCornerShape(theme.tileRadius.dp)

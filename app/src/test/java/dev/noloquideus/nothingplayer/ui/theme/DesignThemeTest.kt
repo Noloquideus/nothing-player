@@ -51,4 +51,12 @@ class DesignThemeTest {
         assertEquals(.15f, normalized.tile(DesignTile.HUB_SEARCH).alpha!!, .001f)
         assertEquals(48f, normalized.tile(DesignTile.HUB_SEARCH).radius!!, .001f)
     }
+    @Test fun retiredPrivacyTileDecodesButNeverAppearsInLayout() {
+        val old = DesignTheme(tiles = mapOf(DesignTile.SET_PRIVACY to TileDesign(title = "Old Privacy")))
+        assertNotNull(decodeSharedDesign(encodeSharedDesign("Old theme", old)))
+        assertFalse(DesignTile.SET_PRIVACY in DesignTile.activeEntries)
+        assertEquals(listOf(DesignTile.SET_DIAGNOSTICS), old.orderedTiles(listOf(DesignTile.SET_PRIVACY, DesignTile.SET_DIAGNOSTICS), includeHidden = true))
+        assertEquals(old, old.moveTile(DesignTile.SET_PRIVACY, 1))
+        assertTrue(DesignTheme().withTile(DesignTile.SET_DIAGNOSTICS, TileDesign(visible = false)).tile(DesignTile.SET_DIAGNOSTICS).visible)
+    }
 }

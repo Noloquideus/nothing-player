@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
                     recognitionRepository = app.recognitionRepository,
                     audioDnaRepository = app.audioDnaRepository,
                     audioDeviceProfiles = app.audioDeviceProfiles,
+                    performanceMonitor = performanceMonitor,
                 )
             }
         }

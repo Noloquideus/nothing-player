@@ -159,6 +159,7 @@ fun NothingPlayerApp(
     recognitionRepository: RecognitionRepository,
     audioDnaRepository: AudioDnaRepository,
     audioDeviceProfiles: AudioDeviceProfileRepository,
+    performanceMonitor: dev.noloquideus.nothingplayer.performance.PerformanceMonitor,
 ) {
     val language by dev.noloquideus.nothingplayer.settings.AppLanguageStore.language.collectAsStateWithLifecycle()
     androidx.compose.runtime.CompositionLocalProvider(dev.noloquideus.nothingplayer.settings.LocalAppLanguage provides language) {
@@ -469,6 +470,10 @@ fun NothingPlayerApp(
                 connectedServices = remoteState.accounts.map { it.service }.distinct().size + 1,
                 onOpenIntegrations = { navController.navigate(Routes.Integrations) },
                 onOpenRemote = { navController.navigate(Routes.Remote) },
+                performanceMonitor = performanceMonitor,
+                playbackRuntime = runtime,
+                onOpenDspPerformance = { navController.navigate(Routes.DspPerformance) },
+                onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
             )
         }
         composable(Routes.DeviceProfiles) { DeviceProfilesScreen(audioDeviceProfiles, navController::popBackStack) }

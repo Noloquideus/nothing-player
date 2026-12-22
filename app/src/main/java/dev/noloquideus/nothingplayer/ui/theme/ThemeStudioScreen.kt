@@ -53,7 +53,8 @@ fun ThemeStudioScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var section by rememberSaveable { mutableStateOf(StudioSection.PRESETS) }
-    var selectedTile by rememberSaveable { mutableStateOf(DesignTile.entries.first()) }
+    var selectedTileSaved by rememberSaveable { mutableStateOf(DesignTile.activeEntries.first()) }
+    val selectedTile = selectedTileSaved.takeUnless { it.isRetired } ?: DesignTile.SET_DIAGNOSTICS
     var previewHeader by rememberSaveable { mutableStateOf(DesignHeader.LIBRARY) }
     var pending by remember { mutableStateOf<ThemePrompt?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -183,8 +184,8 @@ fun ThemeStudioScreen() {
                 Box {
                     OutlinedButton(onClick = { open = true }) { Text("${selectedTile.group} · ${selectedTile.title} ▾") }
                     DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
-                        DesignTile.entries.forEach { tile ->
-                            DropdownMenuItem(text = { Text("${tile.group} · ${tile.title}") }, onClick = { selectedTile = tile; open = false })
+                        DesignTile.activeEntries.forEach { tile ->
+                            DropdownMenuItem(text = { Text("${tile.group} · ${tile.title}") }, onClick = { selectedTileSaved = tile; open = false })
                         }
                     }
                 }
@@ -281,8 +282,8 @@ private fun ThemeHex(label: String, color: Long, reset: (() -> Unit)? = null, pr
 @Composable
 private fun ThemeTileSample(theme: DesignTheme, focused: DesignTile? = null) {
     val columnCount = theme.columns.coerceIn(1, 3)
-    val ids = if (focused == null) theme.orderedTiles(DesignTile.entries.filter { it.group == "Library" }).take(columnCount) else
-        theme.orderedTiles(DesignTile.entries.filter { it.group == focused.group }).let { visible ->
+    val ids = if (focused == null) theme.orderedTiles(DesignTile.activeEntries.filter { it.group == "Library" }).take(columnCount) else
+        theme.orderedTiles(DesignTile.activeEntries.filter { it.group == focused.group }).let { visible ->
             val index = visible.indexOf(focused)
             if (index < 0) emptyList() else visible.drop(index / columnCount * columnCount).take(columnCount)
         }
@@ -388,7 +389,7 @@ private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?, focusedHe
     val columns = theme.columns.coerceIn(1, 3)
     val groupName = focusedTile?.group ?: focusedHeader?.title ?: "Library"
     val header = focusedHeader ?: DesignHeader.entries.firstOrNull { it.title == groupName } ?: DesignHeader.SETTINGS
-    val group = DesignTile.entries.filter { it.group == groupName }
+    val group = DesignTile.activeEntries.filter { it.group == groupName }
     val wholeTileAlpha = groupName == "Hub" || groupName == "Library"
     val ordered = theme.orderedTiles(group)
     val focusedIndex = focusedTile?.let(ordered::indexOf) ?: -1
