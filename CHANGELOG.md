@@ -4,35 +4,30 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.43] - 2026-12-22
+
 ### Added
 
-- Add six selectable recognition button designs with real listening animation, capture progress, matching state, live simulated preview and settings access from Recognize or Appearance. Expand UI previews across visual settings.
+- Add the Nothing Motion System across navigation, the player, library and Studio. Motion Lab exposes 41 independently configurable effects with live previews, individual reset and confirmed global reset.
+- Add Theme Studio with built-in and custom presets, live preview, editable palettes, typography, tile layout and local JSON import/export.
+- Add a shared, full-spectrum RGB/HEX color picker and a persistent reusable palette for Theme Studio and player progress.
+- Expose the full 32-filter FAUST and 64-filter SotF banks with independently saved bands, adjustable filter counts, neutral extra slots and scrollable editors. Reserve capacity for compatible device correction.
+- Expose FFmpeg Loudness and Notch controls and Android AudioFX tone effects backed by its system EQ, including session-scoped dynamics where supported.
+- Add six selectable Recognize button designs: Dot Matrix, Radar, Orbit, Pulse Orb, Signal Pad and Prism. Each has a centered, text-free visual, real listening animation, capture progress, matching state and a simulated settings preview that does not use the microphone.
+- Extend visual previews across Motion Lab, the RGB picker, Theme Studio, Glyph Studio, the track editor and language settings.
+- Add UI, Audio and System tabs to Diagnostics, with local frame timing charts, jank counts, rolling percentiles, reset and refresh controls, engine status, DSP timing, memory, storage, permissions and a previewable diagnostic report.
 
-- Add a shared RGB color picker with full color spectrum, exact RGB/HEX controls and a persistent palette across Theme Studio and player progress; add Off, Played and Full track audio reaction modes.
+### Changed
 
-- Expose the full 32-filter FAUST and 64-filter SotF banks with their own saved bands, adjustable counts, and scrollable editors. Retain neutral slots for safe editing and reserve capacity for compatible device correction.
-- Expose FFmpeg Loudness and Notch controls and add Android AudioFX tone effects backed by its system EQ, plus session-scoped dynamics where supported.
-- Add a Nothing Motion System for navigation, player, library and Studio motion.
-- Add Motion Lab with 41 independently configurable effects, preview, and local/global reset.
-- Add Theme Studio with built-in and custom presets, live preview, editable palette, typography, tile layout and local JSON import/export.
+- Make player progress indicators more dimensional, high-contrast and responsive across the played section, including radial and waveform designs. Add adjustable sensitivity and color, and Off, Played and Full track reaction modes.
+- Redesign Settings with clearer navigation, toggles, selected states and accents. Split Appearance into theme, motion, progress and recognition settings; simplify Playback and remove the duplicate Studio shortcut.
+- Consolidate Privacy into Diagnostics, preserving listening history, permission management and confirmed credential removal. Retire the old Privacy tile from Theme Studio without breaking existing preset imports.
+- Add an Experimental settings page with clearly marked active and planned features, toggleable Online Listening and short descriptions for unfinished ideas. Expand the roadmap with library transfer and personal design.
 
 ### Fixed
 
 - Distinguish idle DSP engines from unavailable backends, keep runtime status tied to the active native instance, and preserve supported system dynamics settings when compression is bypassed.
-
-### Changed
-
-- Give player progress indicators dimensional segments, higher contrast and genuine waveform/spectrum response across the played section, animated settings previews, adjustable sensitivity and custom colors.
-
-- Redesign Settings with distinct navigation, toggle and selected states; split Appearance into theme, motion and player progress, preview real progress styles, clarify Playback and remove the duplicate Studio shortcut. Improve Theme Studio preset cards and preview accuracy.
-- Add library transfer and personal design to the roadmap.
-- Add an Experimental settings page for unfinished work.
-- Show Online Listening and the planned ideas as separate Experimental tiles.
-- Write each Experimental function state on its tile and mark the state with color.
-- Turn experimental features on and off by tapping the Experimental features plaque.
-- Make the Experimental features title glow and shimmer red while experiments are enabled.
-- Turn Online Listening on or off by tap, and open it from its tile.
-- Open a short description from a planned experimental tile. Planned tiles cannot be turned on or off.
+- Keep Recognize artwork centered through idle, listening and matching. Interpolate the drawing in one canvas, remove animated blur and keep controls in a stable layout to reduce transition overhead.
 
 ## [0.10.42] - 2026-12-22
 
