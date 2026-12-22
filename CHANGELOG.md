@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.42] - 2026-12-22
+
 ### Fixed
 
 - Roll back a storage move by deleting only documents created by that move.
