@@ -19,6 +19,7 @@ All notable changes to Nothing Player are documented here.
 - Finish the update scan animation before showing the result, then return the tile to Updates after the checkmark.
 - Keep a found update on the tile until it is installed, and check for releases when the app starts and every six hours.
 - Match the Updates tile to the other About tiles, drop Open-source licenses, and make Build Information its own wide tile.
+- Open the changelog inside About, split by version, instead of sending the tile to GitHub.
 
 ## [0.10.40] - 2026-12-21
 

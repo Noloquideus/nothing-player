@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.update.AppUpdateController
+import dev.noloquideus.nothingplayer.update.parseChangelog
 import dev.noloquideus.nothingplayer.update.UpdateScanSweepMs
 import dev.noloquideus.nothingplayer.update.UpdateTilePhase
 import kotlin.math.PI
@@ -104,7 +105,7 @@ import kotlinx.coroutines.launch
 
 private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
-private enum class AboutSection { MAIN, PROJECT, BUILD, ROADMAP }
+private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
 private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
@@ -144,6 +145,7 @@ fun SettingsScreen(
             SettingsHeader(
                 title = when {
                     page == SettingsPage.ABOUT && aboutSection == AboutSection.PROJECT -> "NOTHING PLAYER"
+                    page == SettingsPage.ABOUT && aboutSection == AboutSection.CHANGELOG -> "CHANGELOG"
                     page == SettingsPage.ABOUT && aboutSection == AboutSection.BUILD -> "BUILD"
                     page == SettingsPage.ABOUT && aboutSection == AboutSection.ROADMAP -> "ROADMAP"
                     page == SettingsPage.ABOUT -> "ABOUT"
@@ -803,6 +805,7 @@ private fun AboutPage(section: AboutSection, onOpen: (AboutSection) -> Unit) {
     when (section) {
         AboutSection.MAIN -> AboutMain(onOpen)
         AboutSection.PROJECT -> ProjectPage()
+        AboutSection.CHANGELOG -> ChangelogPage()
         AboutSection.BUILD -> BuildPage()
         AboutSection.ROADMAP -> RoadmapPage()
     }
@@ -832,7 +835,7 @@ private fun AboutMain(onOpen: (AboutSection) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             UpdateScanTile(Modifier.weight(1f))
-            AboutAction("CHANGELOG", "Version history", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player/releases") }) { drawSheet() }
+            AboutAction("CHANGELOG", "Version history", Modifier.weight(1f), { onOpen(AboutSection.CHANGELOG) }) { drawSheet() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AboutAction("GITHUB", "Source code", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
@@ -977,6 +980,29 @@ private fun PrincipleTile(title: String, modifier: Modifier, art: DrawScope.() -
     ) {
         Canvas(Modifier.size(28.dp)) { art() }
         Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+}
+
+
+@Composable
+private fun ChangelogPage() {
+    val context = LocalContext.current
+    val releases = remember {
+        runCatching {
+            context.assets.open("CHANGELOG.md").bufferedReader().use { parseChangelog(it.readText()) }
+        }.getOrDefault(emptyList())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        releases.forEach { release ->
+            Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(release.version, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                if (!release.date.isNullOrBlank()) Text(release.date, color = NothingRed, fontSize = 12.sp)
+                release.notes.forEach { (heading, lines) ->
+                    if (heading.isNotBlank()) Text(heading.uppercase(), color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    lines.forEach { line -> Text(line, color = NothingGray, fontSize = 14.sp) }
+                }
+            }
+        }
     }
 }
 

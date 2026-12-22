@@ -88,6 +88,7 @@ android {
 
     sourceSets["androidTest"].assets.srcDir("schemas")
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/third-party-assets").get().asFile)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/changelog-assets").get().asFile)
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/sotf-jni").get().asFile)
 }
 
@@ -142,7 +143,12 @@ val packageLoudnessLicenses by tasks.registering(Copy::class) {
     rename("queue.txt", "LIBEBUR128-QUEUE.txt")
 }
 
-tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecognitionLicenses, packageLoudnessLicenses) }
+val packageChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("CHANGELOG.md"))
+    into(layout.buildDirectory.dir("generated/changelog-assets"))
+}
+
+tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecognitionLicenses, packageLoudnessLicenses, packageChangelog) }
 
 dependencies {
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))
