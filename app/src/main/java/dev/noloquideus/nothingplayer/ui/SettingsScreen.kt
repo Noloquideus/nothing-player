@@ -12,11 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,6 +85,8 @@ import kotlinx.coroutines.launch
 
 private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
+private enum class AboutSection { MAIN, PROJECT, LICENSES, BUILD, ROADMAP }
+
 private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
 
 private val tileShape = RoundedCornerShape(18.dp)
@@ -98,6 +101,7 @@ fun SettingsScreen(
     onOpenIntegrations: () -> Unit,
 ) {
     var page by remember { mutableStateOf(SettingsPage.HUB) }
+    var aboutSection by remember { mutableStateOf(AboutSection.MAIN) }
     var protectionOpen by remember { mutableStateOf(false) }
     val protectionBusy by libraryViewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
     val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
@@ -107,41 +111,63 @@ fun SettingsScreen(
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
     BackHandler {
-        if (page == SettingsPage.HUB) onBack() else page = SettingsPage.HUB
+        when {
+            page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> aboutSection = AboutSection.MAIN
+            page == SettingsPage.HUB -> onBack()
+            else -> {
+                page = SettingsPage.HUB
+                aboutSection = AboutSection.MAIN
+            }
+        }
     }
     Surface(Modifier.fillMaxSize(), color = NothingBlack) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)) {
             SettingsHeader(
-                title = when (page) {
-                    SettingsPage.HUB -> "SETTINGS"
-                    SettingsPage.LANGUAGE -> "LANGUAGE"
-                    SettingsPage.APPEARANCE -> "APPEARANCE"
-                    SettingsPage.PLAYBACK -> "PLAYBACK"
-                    SettingsPage.STORAGE -> "STORAGE"
-                    SettingsPage.PERFORMANCE -> "PERFORMANCE"
-                    SettingsPage.PRIVACY -> "PRIVACY"
-                    SettingsPage.ABOUT -> "ABOUT"
+                title = when {
+                    page == SettingsPage.ABOUT && aboutSection == AboutSection.PROJECT -> "NOTHING PLAYER"
+                    page == SettingsPage.ABOUT && aboutSection == AboutSection.LICENSES -> "LICENSES"
+                    page == SettingsPage.ABOUT && aboutSection == AboutSection.BUILD -> "BUILD"
+                    page == SettingsPage.ABOUT && aboutSection == AboutSection.ROADMAP -> "ROADMAP"
+                    page == SettingsPage.ABOUT -> "ABOUT"
+                    page == SettingsPage.LANGUAGE -> "LANGUAGE"
+                    page == SettingsPage.APPEARANCE -> "APPEARANCE"
+                    page == SettingsPage.PLAYBACK -> "PLAYBACK"
+                    page == SettingsPage.STORAGE -> "STORAGE"
+                    page == SettingsPage.PERFORMANCE -> "PERFORMANCE"
+                    page == SettingsPage.PRIVACY -> "PRIVACY"
+                    else -> "SETTINGS"
                 },
-                onBack = { if (page == SettingsPage.HUB) onBack() else page = SettingsPage.HUB },
+                alignStart = page == SettingsPage.ABOUT,
+                showDots = page == SettingsPage.ABOUT && aboutSection == AboutSection.MAIN,
+                onBack = {
+                    when {
+                        page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> aboutSection = AboutSection.MAIN
+                        page == SettingsPage.HUB -> onBack()
+                        else -> {
+                            page = SettingsPage.HUB
+                            aboutSection = AboutSection.MAIN
+                        }
+                    }
+                },
             )
             if (page == SettingsPage.HUB) {
                 SettingsHub(progress.barStyle, languageName, connectedServices, storageUsed, onOpenIntegrations) { page = it }
             } else {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 180.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    when (page) {
-                        SettingsPage.LANGUAGE -> LanguagePage()
-                        SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress)
-                        SettingsPage.PLAYBACK -> PlaybackPage()
-                        SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy) { protectionOpen = true }
-                        SettingsPage.PERFORMANCE -> PerformancePage()
-                        SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped)
-                        SettingsPage.ABOUT -> AboutPage()
-                        SettingsPage.HUB -> Unit
-                    }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 168.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (page) {
+                    SettingsPage.LANGUAGE -> LanguagePage()
+                    SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress)
+                    SettingsPage.PLAYBACK -> PlaybackPage()
+                    SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy) { protectionOpen = true }
+                    SettingsPage.PERFORMANCE -> PerformancePage()
+                    SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped)
+                    SettingsPage.ABOUT -> AboutPage(aboutSection) { aboutSection = it }
+                    SettingsPage.HUB -> Unit
                 }
+            }
             }
         }
     }
@@ -167,15 +193,23 @@ fun SettingsScreen(
 
 
 @Composable
-private fun SettingsHeader(title: String, onBack: () -> Unit) {
+private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolean = false, showDots: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = if (alignStart) NothingWhite else NothingRed)
         }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+        if (alignStart) {
+            Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = if (showDots) 34.sp else 22.sp, letterSpacing = 0.4.sp)
+            if (showDots) {
+                Spacer(Modifier.width(12.dp))
+                Canvas(Modifier.weight(1f).height(8.dp)) { drawDotRow() }
+            }
+        } else {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+            }
+            Spacer(Modifier.size(48.dp))
         }
-        Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -189,23 +223,74 @@ private fun ColumnScope.SettingsHub(
     onOpenIntegrations: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
-    Column(Modifier.weight(1f).padding(bottom = 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().weight(1.45f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("APPEARANCE", SettingsGlyph.APPEARANCE, Modifier.weight(1.4f).fillMaxHeight(), barStyle.panelName(), barStyle, connectedServices) { onOpen(SettingsPage.APPEARANCE) }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SettingsTile("LANGUAGE", SettingsGlyph.LANGUAGE, Modifier.fillMaxWidth().weight(1f), languageName, barStyle, connectedServices) { onOpen(SettingsPage.LANGUAGE) }
-                SettingsTile("PLAYBACK", SettingsGlyph.PLAYBACK, Modifier.fillMaxWidth().weight(1.15f), barStyle = barStyle, links = connectedServices) { onOpen(SettingsPage.PLAYBACK) }
-            }
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 148.dp)) {
+        val gap = 10.dp
+        val tile = minOf((maxWidth - gap) / 2, (maxHeight - gap * 3) / 4)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+        SettingsPair(
+            "APPEARANCE" to { onOpen(SettingsPage.APPEARANCE) },
+            "LANGUAGE" to { onOpen(SettingsPage.LANGUAGE) },
+            SettingsGlyph.APPEARANCE,
+            SettingsGlyph.LANGUAGE,
+            barStyle.panelName(),
+            languageName,
+            barStyle,
+            connectedServices,
+            tile,
+        )
+        SettingsPair(
+            "INTEGRATIONS" to onOpenIntegrations,
+            "PLAYBACK" to { onOpen(SettingsPage.PLAYBACK) },
+            SettingsGlyph.INTEGRATIONS,
+            SettingsGlyph.PLAYBACK,
+            serviceCountLabel(connectedServices),
+            null,
+            barStyle,
+            connectedServices,
+            tile,
+        )
+        SettingsPair(
+            "STORAGE" to { onOpen(SettingsPage.STORAGE) },
+            "PERFORMANCE" to { onOpen(SettingsPage.PERFORMANCE) },
+            SettingsGlyph.STORAGE,
+            SettingsGlyph.PERFORMANCE,
+            storageUsed,
+            "Balanced",
+            barStyle,
+            connectedServices,
+            tile,
+        )
+        SettingsPair(
+            "PRIVACY" to { onOpen(SettingsPage.PRIVACY) },
+            "ABOUT" to { onOpen(SettingsPage.ABOUT) },
+            SettingsGlyph.PRIVACY,
+            SettingsGlyph.ABOUT,
+            null,
+            BuildConfig.VERSION_NAME.substringBefore('-'),
+            barStyle,
+            connectedServices,
+            tile,
+        )
         }
-        Row(Modifier.fillMaxWidth().weight(1.05f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("INTEGRATIONS", SettingsGlyph.INTEGRATIONS, Modifier.weight(1.25f).fillMaxHeight(), serviceCountLabel(connectedServices), barStyle, connectedServices, onOpenIntegrations)
-            SettingsTile("STORAGE", SettingsGlyph.STORAGE, Modifier.weight(0.9f).fillMaxHeight(), storageUsed, barStyle, connectedServices) { onOpen(SettingsPage.STORAGE) }
-        }
-        Row(Modifier.fillMaxWidth().weight(1.15f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("PERFORMANCE", SettingsGlyph.PERFORMANCE, Modifier.weight(1.15f).fillMaxHeight(), "Balanced", barStyle, connectedServices) { onOpen(SettingsPage.PERFORMANCE) }
-            SettingsTile("PRIVACY", SettingsGlyph.PRIVACY, Modifier.weight(0.9f).fillMaxHeight(), barStyle = barStyle, links = connectedServices) { onOpen(SettingsPage.PRIVACY) }
-            SettingsTile("ABOUT", SettingsGlyph.ABOUT, Modifier.weight(0.95f).fillMaxHeight(), BuildConfig.VERSION_NAME.substringBefore('-'), barStyle, connectedServices) { onOpen(SettingsPage.ABOUT) }
-        }
+    }
+}
+
+
+@Composable
+private fun SettingsPair(
+    first: Pair<String, () -> Unit>,
+    second: Pair<String, () -> Unit>,
+    firstGlyph: SettingsGlyph,
+    secondGlyph: SettingsGlyph,
+    firstSubtitle: String?,
+    secondSubtitle: String?,
+    barStyle: ProgressBarStyle,
+    links: Int,
+    tile: androidx.compose.ui.unit.Dp,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsTile(first.first, firstGlyph, Modifier.size(tile), firstSubtitle, barStyle, links, first.second)
+        SettingsTile(second.first, secondGlyph, Modifier.size(tile), secondSubtitle, barStyle, links, second.second)
     }
 }
 
@@ -408,12 +493,95 @@ private fun DrawScope.drawPrivacyLock() {
 
 
 private fun DrawScope.drawVinyl() {
-    val center = Offset(size.width / 2f, size.height / 2f)
-    val radius = size.minDimension * 0.38f
-    drawCircle(Color(0xFF2A2A2A), radius, center)
-    drawCircle(Color(0xFF3A3A3A), radius * 0.72f, center, style = Stroke(1.dp.toPx()))
-    drawCircle(Color(0xFF111111), radius * 0.34f, center)
-    drawCircle(NothingRed, radius * 0.16f, center)
+    drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.38f)
+}
+
+
+private fun DrawScope.drawGroovedVinyl(center: Offset, radius: Float) {
+    drawCircle(Color(0xFF101010), radius, center)
+    drawCircle(NothingWhite, radius, center, style = Stroke(1.5.dp.toPx()))
+    listOf(0.82f, 0.68f, 0.54f, 0.4f).forEach { scale ->
+        drawCircle(Color(0xFFBDBDBD), radius * scale, center, style = Stroke(1.dp.toPx()))
+    }
+    drawCircle(NothingRed, radius * 0.22f, center)
+    drawCircle(Color(0xFF2A2A2A), radius * 0.05f, center)
+}
+
+
+private fun DrawScope.drawDotRow() {
+    val count = 8
+    val radius = 1.6.dp.toPx()
+    val gap = if (count == 1) 0f else (size.width - radius * 2f) / (count - 1)
+    repeat(count) { index ->
+        drawCircle(NothingWhite.copy(alpha = 0.35f + (index.toFloat() / count) * 0.45f), radius, Offset(radius + gap * index, size.height / 2f))
+    }
+}
+
+
+private fun DrawScope.drawChevron() {
+    val path = Path().apply {
+        moveTo(size.width * 0.28f, size.height * 0.18f)
+        lineTo(size.width * 0.72f, size.height * 0.5f)
+        lineTo(size.width * 0.28f, size.height * 0.82f)
+    }
+    drawPath(path, NothingWhite, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round))
+}
+
+
+private fun DrawScope.drawUpdateArrows() {
+    drawArc(NothingRed, 30f, 250f, false, Offset(size.width * 0.12f, size.height * 0.12f), Size(size.width * 0.76f, size.height * 0.76f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.78f, size.height * 0.28f))
+}
+
+
+private fun DrawScope.drawSheet() {
+    drawRoundRect(NothingRed, Offset(size.width * 0.22f, size.height * 0.12f), Size(size.width * 0.56f, size.height * 0.76f), CornerRadius(3.dp.toPx()), style = Stroke(2.dp.toPx()))
+    repeat(3) { index ->
+        val y = size.height * (0.32f + index * 0.16f)
+        drawLine(NothingRed, Offset(size.width * 0.34f, y), Offset(size.width * 0.66f, y), 1.5.dp.toPx())
+    }
+}
+
+
+private fun DrawScope.drawCodeMark() {
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = android.graphics.Color.parseColor("#E51D2A")
+        textSize = size.minDimension * 0.55f
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.MONOSPACE
+    }
+    drawContext.canvas.nativeCanvas.drawText("</>", size.width / 2f, size.height * 0.72f, paint)
+}
+
+
+private fun DrawScope.drawBug() {
+    drawOval(NothingRed, Offset(size.width * 0.28f, size.height * 0.28f), Size(size.width * 0.44f, size.height * 0.5f), style = Stroke(2.dp.toPx()))
+    drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.42f, size.height * 0.46f))
+    drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.58f, size.height * 0.46f))
+    drawLine(NothingRed, Offset(size.width * 0.22f, size.height * 0.42f), Offset(size.width * 0.34f, size.height * 0.5f), 1.5.dp.toPx())
+    drawLine(NothingRed, Offset(size.width * 0.78f, size.height * 0.42f), Offset(size.width * 0.66f, size.height * 0.5f), 1.5.dp.toPx())
+    drawLine(NothingRed, Offset(size.width * 0.5f, size.height * 0.16f), Offset(size.width * 0.5f, size.height * 0.28f), 1.5.dp.toPx())
+}
+
+
+private fun DrawScope.drawLocalDevice() {
+    drawRoundRect(NothingRed, Offset(size.width * 0.22f, size.height * 0.18f), Size(size.width * 0.56f, size.height * 0.64f), CornerRadius(4.dp.toPx()), style = Stroke(2.dp.toPx()))
+    drawCircle(NothingRed, 2.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.7f))
+}
+
+
+private fun DrawScope.drawShield() {
+    val path = Path().apply {
+        moveTo(size.width * 0.5f, size.height * 0.12f)
+        lineTo(size.width * 0.82f, size.height * 0.28f)
+        lineTo(size.width * 0.74f, size.height * 0.68f)
+        lineTo(size.width * 0.5f, size.height * 0.88f)
+        lineTo(size.width * 0.26f, size.height * 0.68f)
+        lineTo(size.width * 0.18f, size.height * 0.28f)
+        close()
+    }
+    drawPath(path, NothingRed, style = Stroke(2.dp.toPx()))
 }
 
 
@@ -548,43 +716,180 @@ private fun PrivacyPage(onOpenHistory: () -> Unit) {
 
 
 @Composable
-private fun AboutPage() {
+private fun AboutPage(section: AboutSection, onOpen: (AboutSection) -> Unit) {
+    when (section) {
+        AboutSection.MAIN -> AboutMain(onOpen)
+        AboutSection.PROJECT -> ProjectPage()
+        AboutSection.LICENSES -> LicensesPage()
+        AboutSection.BUILD -> BuildPage()
+        AboutSection.ROADMAP -> RoadmapPage()
+    }
+}
+
+
+@Composable
+private fun AboutMain(onOpen: (AboutSection) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateStatus by remember { mutableStateOf("Check for updates") }
+    val version = BuildConfig.VERSION_NAME.substringBefore('-')
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SettingsLines(
-        listOf(
-            "Version ${BuildConfig.VERSION_NAME}",
-            "Build ${BuildConfig.VERSION_CODE}",
-            "Libraries: Media3, Jetpack Compose, Room",
-            "Developer: Noloquideus",
-        ),
-    )
-    SettingsAction("Check for updates", updateStatus, onClick = {
-        updateStatus = "CHECKING"
-        scope.launch {
-            val tag = GitHubUpdateChecker.check(context, force = true)
-            updateStatus = if (tag == null) "No newer release" else "Update $tag"
+        Row(
+            Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable { onOpen(AboutSection.PROJECT) }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size(108.dp)) { drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.46f) }
+            Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(92.dp).background(NothingWhite.copy(alpha = 0.45f)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("NOTHING\nPLAYER", color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 28.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Canvas(Modifier.weight(1f).height(8.dp)) { drawDotRow() }
+                }
+                Text(version, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text("Build ${BuildConfig.VERSION_CODE} • Android", color = NothingGray, fontSize = 12.sp)
+            }
         }
-    })
-    SettingsAction("Changelog", onClick = { context.openLink("https://github.com/Noloquideus/nothing-player/releases") })
-    SettingsAction("GitHub", onClick = { context.openLink("https://github.com/Noloquideus/nothing-player") })
-    SettingsAction("Report a bug", onClick = { context.openLink("https://github.com/Noloquideus/nothing-player/issues") })
-    Text("COMING SOON", color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-    SettingsNote("Planned metadata, scrobbling and artwork services. No connections are active yet.")
-    listOf(
-        "ListenBrainz" to "Listening history, recommendations and playlists",
-        "Last.fm" to "Scrobbling, charts and music statistics",
-        "MusicBrainz" to "Artist, release, ISRC and recording identification",
-        "Cover Art Archive" to "Album artwork linked to MusicBrainz releases",
-        "Wikidata" to "Artist, genre and related metadata",
-    ).forEach { (name, description) ->
-        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Text(name, color = NothingWhite, fontWeight = FontWeight.Bold)
-            Text(description, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AboutAction("UPDATES", updateStatus, Modifier.weight(1f), {
+                updateStatus = "Checking"
+                scope.launch {
+                    val tag = GitHubUpdateChecker.check(context, force = true)
+                    updateStatus = if (tag == null) "No newer release" else "Update $tag"
+                }
+            }) { drawUpdateArrows() }
+            AboutAction("CHANGELOG", "Version history", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player/releases") }) { drawSheet() }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AboutAction("GITHUB", "Source code", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player") }) { drawCodeMark() }
+            AboutAction("REPORT ISSUE", "Feedback & bugs", Modifier.weight(1f), { context.openLink("https://github.com/Noloquideus/nothing-player/issues") }) { drawBug() }
+        }
+        AboutLink("OPEN-SOURCE LICENSES", { drawSheet() }) { onOpen(AboutSection.LICENSES) }
+        AboutLink("BUILD INFORMATION", { drawPerformanceChip() }) { onOpen(AboutSection.BUILD) }
+        AboutLink("ROADMAP", { drawDotRow() }) { onOpen(AboutSection.ROADMAP) }
+    }
+}
+
+
+@Composable
+private fun AboutAction(title: String, detail: String, modifier: Modifier, onClick: () -> Unit = {}, art: DrawScope.() -> Unit) {
+    Column(
+        modifier.clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(16.dp).height(132.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(36.dp)) { art() }
+            Spacer(Modifier.weight(1f))
+            Canvas(Modifier.width(28.dp).height(8.dp)) { drawDotRow() }
+        }
+        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text(detail, color = NothingGray, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+
+@Composable
+private fun AboutLink(title: String, art: DrawScope.() -> Unit, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(28.dp)) { art() }
+        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 14.dp).weight(1f))
+        Canvas(Modifier.size(18.dp)) { drawChevron() }
+    }
+}
+
+
+@Composable
+private fun ProjectPage() {
+    val context = LocalContext.current
+    val version = BuildConfig.VERSION_NAME.substringBefore('-')
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Canvas(Modifier.size(148.dp)) { drawGroovedVinyl(Offset(size.width / 2f, size.height / 2f), size.minDimension * 0.46f) }
+            Text("NOTHING PLAYER", color = NothingWhite, fontWeight = FontWeight.Black, fontSize = 22.sp)
+            Text(version, color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Your music. Your sound. Your control.", color = NothingGray, fontSize = 13.sp)
+        }
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("THE PROJECT", color = NothingRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("An independent music player built around local music, advanced audio processing and complete control over your listening experience.", color = NothingWhite, fontSize = 15.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrincipleTile("AUDIO FIRST", Modifier.weight(1f)) { drawPlaybackMark() }
+            PrincipleTile("LOCAL FIRST", Modifier.weight(1f)) { drawLocalDevice() }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrincipleTile("OPEN SOURCE", Modifier.weight(1f)) { drawCodeMark() }
+            PrincipleTile("USER CONTROL", Modifier.weight(1f)) { drawShield() }
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(NothingSurface).clickable { context.openLink("https://github.com/Noloquideus/nothing-player") }.padding(vertical = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size(18.dp)) { drawCodeMark() }
+            Text("VIEW PROJECT", color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
         }
     }
+}
+
+
+@Composable
+private fun PrincipleTile(title: String, modifier: Modifier, art: DrawScope.() -> Unit) {
+    Column(
+        modifier.clip(tileShape).background(NothingSurface).padding(vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Canvas(Modifier.size(28.dp)) { art() }
+        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+}
+
+
+@Composable
+private fun LicensesPage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsNote("Libraries shipped with this build.")
+        SettingsLines(listOf("Media3", "Jetpack Compose", "Room", "OkHttp", "Kotlin"))
+    }
+}
+
+
+@Composable
+private fun BuildPage() {
+    SettingsLines(
+        listOf(
+            "Version ${BuildConfig.VERSION_NAME.substringBefore('-')}",
+            "Build ${BuildConfig.VERSION_CODE}",
+            "Android ${android.os.Build.VERSION.RELEASE}",
+        ),
+    )
+}
+
+
+@Composable
+private fun RoadmapPage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsNote("Planned metadata, scrobbling and artwork services. No connections are active yet.")
+        listOf(
+            "ListenBrainz" to "Listening history, recommendations and playlists",
+            "Last.fm" to "Scrobbling, charts and music statistics",
+            "MusicBrainz" to "Artist, release, ISRC and recording identification",
+            "Cover Art Archive" to "Album artwork linked to MusicBrainz releases",
+            "Wikidata" to "Artist, genre and related metadata",
+        ).forEach { (name, description) ->
+            Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp)) {
+                Text(name, color = NothingWhite, fontWeight = FontWeight.Bold)
+                Text(description, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
