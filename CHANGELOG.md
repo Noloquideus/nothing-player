@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.41] - 2026-12-22
+
 ### Fixed
 
 - Restore the previous DSP engine with its own format and settings after a failed pre-audio replacement.
