@@ -11,6 +11,10 @@ All notable changes to Nothing Player are documented here.
 - Resume or roll back an interrupted storage move from a journal, and ask before moving files.
 - Write the update APK off the main thread and ignore a second install tap while installation is running.
 
+### Changed
+
+- Show the library, saved-files and backup paths as Storage buttons.
+
 ## [0.10.41] - 2026-12-22
 
 ### Fixed
