@@ -121,9 +121,11 @@ import dev.noloquideus.nothingplayer.BuildConfig
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
+import dev.noloquideus.nothingplayer.progress.ProgressReactionMode
 import dev.noloquideus.nothingplayer.progress.DEFAULT_PROGRESS_COLOR
 import dev.noloquideus.nothingplayer.progress.PROGRESS_THEME_ACCENT
-import dev.noloquideus.nothingplayer.progress.parseProgressColor
+import dev.noloquideus.nothingplayer.ui.components.RgbColorField
+import androidx.compose.ui.graphics.toArgb
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
@@ -920,7 +922,7 @@ private fun AppearancePage(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = NothingRed)
         }
         StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
-            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 44.dp, intensity = progress.intensity, colorArgb = progress.colorArgb, onSeekFinished = {})
+            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 44.dp, intensity = progress.intensity, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode, onSeekFinished = {})
     }
 }
 
@@ -938,7 +940,7 @@ private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository
         }
         Text(tr("Example track"), color = NothingWhite, style = MaterialTheme.typography.titleMedium)
         StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
-            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 156.dp else 68.dp, animatePreview = true, intensity = intensityDraft, colorArgb = progress.colorArgb, onSeekFinished = {})
+            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 156.dp else 68.dp, animatePreview = true, intensity = intensityDraft, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode, onSeekFinished = {})
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("0:42", color = NothingGray, style = MaterialTheme.typography.bodySmall)
             Text("3:18", color = NothingGray, style = MaterialTheme.typography.bodySmall)
@@ -946,13 +948,26 @@ private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository
     }
     SettingsSectionLabel(tr("REACTION & COLOR"))
     SettingsPanel {
+        Text(tr("Music reaction"), style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(ProgressReactionMode.OFF to "Off", ProgressReactionMode.PLAYED to "Played", ProgressReactionMode.ALL to "Full track").forEach { (mode, label) ->
+                SettingsChoice(tr(label), progress.reactionMode == mode, Modifier.weight(1f)) {
+                    scope.launch { progressBarSettings.setReactionMode(mode) }
+                }
+            }
+        }
+        Text(tr(when (progress.reactionMode) {
+            ProgressReactionMode.OFF -> "The progress indicator does not react to music."
+            ProgressReactionMode.PLAYED -> "Only the played section reacts to music."
+            ProgressReactionMode.ALL -> "The entire indicator reacts; color still shows playback position."
+        }), style = MaterialTheme.typography.bodySmall, color = NothingGray)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Music sensitivity"), style = MaterialTheme.typography.titleMedium, color = NothingWhite)
             Text("${(intensityDraft * 100).toInt()}%", color = NothingRed, style = MaterialTheme.typography.titleMedium)
         }
-        Text(tr("Controls how strongly the played section reacts to music."), style = MaterialTheme.typography.bodySmall, color = NothingGray)
+        Text(tr("Controls how strongly the indicator reacts to music."), style = MaterialTheme.typography.bodySmall, color = NothingGray)
         Slider(value = intensityDraft, onValueChange = { intensityDraft = it }, valueRange = .5f..2f, steps = 14,
-            enabled = supportsSegments, onValueChangeFinished = { scope.launch { progressBarSettings.setIntensity(intensityDraft) } },
+            enabled = supportsSegments && progress.reactionMode != ProgressReactionMode.OFF, onValueChangeFinished = { scope.launch { progressBarSettings.setIntensity(intensityDraft) } },
             modifier = Modifier.semantics { contentDescription = trNow("Music sensitivity") })
         if (!supportsSegments) Text(tr("Select a reactive style to adjust sensitivity."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(color = NothingDarkGray)
@@ -974,7 +989,7 @@ private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository
                         if (selected) Icon(Icons.Default.Check, null, tint = NothingRed, modifier = Modifier.size(18.dp))
                     }
                     StyledProgressBar("style-" + style.name, 42_000L, 198_000L, false, style, progress.segmentStyle,
-                        height = 50.dp, intensity = intensityDraft, colorArgb = progress.colorArgb, onSeekFinished = {})
+                        height = 50.dp, intensity = intensityDraft, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode, onSeekFinished = {})
                 }
             }
             if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -1007,9 +1022,6 @@ private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository
 private fun ProgressColorControl(colorArgb: Int, onColor: (Int) -> Unit) {
     val theme = LocalDesignState.current.active
     val current = if (colorArgb == PROGRESS_THEME_ACCENT) theme.accent else Color(colorArgb)
-    val hex = if (colorArgb == PROGRESS_THEME_ACCENT) "" else String.format(java.util.Locale.ROOT, "#%06X", colorArgb and 0xFFFFFF)
-    var draft by remember(colorArgb) { mutableStateOf(hex) }
-    val parsed = parseProgressColor(draft)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(tr("Progress color"), color = NothingWhite, style = MaterialTheme.typography.titleMedium)
         Box(Modifier.size(28.dp).clip(CircleShape).background(current).border(1.dp, NothingGray, CircleShape))
@@ -1030,11 +1042,7 @@ private fun ProgressColorControl(colorArgb: Int, onColor: (Int) -> Unit) {
         }
     }
     SettingsChoice(tr("Use theme accent"), colorArgb == PROGRESS_THEME_ACCENT, Modifier.fillMaxWidth()) { onColor(PROGRESS_THEME_ACCENT) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(draft, { draft = it.take(7) }, label = { Text(tr("Custom HEX color")) },
-            singleLine = true, isError = draft.isNotEmpty() && parsed == null, modifier = Modifier.weight(1f))
-        androidx.compose.material3.TextButton(onClick = { parsed?.let(onColor) }, enabled = parsed != null && parsed != colorArgb) { Text(tr("Apply")) }
-    }
+    RgbColorField("Custom RGB color", current.toArgb(), onApply = onColor)
 }
 
 @Composable

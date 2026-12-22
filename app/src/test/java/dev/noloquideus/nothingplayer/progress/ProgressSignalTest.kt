@@ -58,6 +58,15 @@ class ProgressSignalTest {
         assertNull(parseProgressColor("-00001"))
     }
 
+    @Test fun reactionModesControlTheWholeTrackIndependentlyOfProgress() {
+        val signal = floatArrayOf(.2f, .5f, .8f)
+        for (index in 0 until 8) assertEquals(0f, ProgressSignal.levelAt(ProgressReactionMode.OFF, signal, index, 8, 3), 0f)
+        assertEquals(.8f, ProgressSignal.levelAt(ProgressReactionMode.PLAYED, signal, 2, 8, 3), .001f)
+        assertEquals(0f, ProgressSignal.levelAt(ProgressReactionMode.PLAYED, signal, 7, 8, 3), 0f)
+        assertEquals(.8f, ProgressSignal.levelAt(ProgressReactionMode.ALL, signal, 7, 8, 3), .001f)
+        assertEquals(.2f, ProgressSignal.levelAt(ProgressReactionMode.ALL, signal, 0, 8, 0), .001f)
+    }
+
     @Test fun previewMovesAndInvalidSamplesAreBounded() {
         assertFalse(ProgressSignal.demo(ProgressBarStyle.WAVEFORM, .1f).contentEquals(ProgressSignal.demo(ProgressBarStyle.WAVEFORM, .4f)))
         val values = ProgressSignal.levels(ProgressBarStyle.WAVEFORM, AudioAnalysisFrame(waveform = listOf(Float.NaN, Float.POSITIVE_INFINITY, -2f)))

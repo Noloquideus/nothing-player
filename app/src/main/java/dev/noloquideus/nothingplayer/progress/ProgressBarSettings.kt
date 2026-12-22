@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.map
 
 enum class ProgressSegmentStyle { FULL, DOT, SQUARE }
 enum class ProgressBarStyle { EQUALIZER, WAVEFORM, RADIAL, LINE, RECTANGLE }
+enum class ProgressReactionMode { OFF, PLAYED, ALL }
 
 const val DEFAULT_PROGRESS_COLOR = 0xFFFF101B.toInt()
 const val PROGRESS_THEME_ACCENT = 0
@@ -28,6 +29,7 @@ data class ProgressBarSettings(
     val barStyle: ProgressBarStyle = ProgressBarStyle.WAVEFORM,
     val intensity: Float = 1f,
     val colorArgb: Int = DEFAULT_PROGRESS_COLOR,
+    val reactionMode: ProgressReactionMode = ProgressReactionMode.PLAYED,
 )
 
 private val Context.progressDataStore by preferencesDataStore("progress_bar_settings")
@@ -40,6 +42,7 @@ class ProgressBarSettingsRepository(private val context: Context) {
             barStyle = p[STYLE]?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: ProgressBarStyle.WAVEFORM,
             intensity = progressIntensity(p[INTENSITY] ?: 1f),
             colorArgb = p[COLOR] ?: DEFAULT_PROGRESS_COLOR,
+            reactionMode = p[REACTION]?.let { runCatching { ProgressReactionMode.valueOf(it) }.getOrNull() } ?: ProgressReactionMode.PLAYED,
         )
     }
 
@@ -48,12 +51,14 @@ class ProgressBarSettingsRepository(private val context: Context) {
     suspend fun setBarStyle(value: ProgressBarStyle) = context.progressDataStore.edit { it[STYLE] = value.name }
     suspend fun setIntensity(value: Float) = context.progressDataStore.edit { it[INTENSITY] = progressIntensity(value) }
     suspend fun setColor(value: Int) = context.progressDataStore.edit { it[COLOR] = if (value == PROGRESS_THEME_ACCENT) value else value or 0xFF000000.toInt() }
+    suspend fun setReactionMode(value: ProgressReactionMode) = context.progressDataStore.edit { it[REACTION] = value.name }
     suspend fun reset() = context.progressDataStore.edit { preferences ->
         preferences[USE_GLOBAL] = true
         preferences[SEGMENTS] = ProgressSegmentStyle.DOT.name
         preferences[STYLE] = ProgressBarStyle.WAVEFORM.name
         preferences.remove(INTENSITY)
         preferences.remove(COLOR)
+        preferences.remove(REACTION)
     }
 
     private companion object {
@@ -62,5 +67,6 @@ class ProgressBarSettingsRepository(private val context: Context) {
         val STYLE = stringPreferencesKey("style")
         val INTENSITY = floatPreferencesKey("progress_intensity")
         val COLOR = intPreferencesKey("progress_color")
+        val REACTION = stringPreferencesKey("progress_reaction_mode")
     }
 }

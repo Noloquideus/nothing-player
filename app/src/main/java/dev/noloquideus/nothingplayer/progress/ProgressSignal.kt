@@ -48,6 +48,13 @@ internal object ProgressSignal {
 
     fun adjustIntensity(level: Float, intensity: Float): Float = 1f - (1f - level.coerceIn(0f, 1f)).pow(progressIntensity(intensity))
 
+    fun levelAt(mode: ProgressReactionMode, levels: FloatArray, index: Int, count: Int, playedCount: Int): Float =
+        when (mode) {
+            ProgressReactionMode.OFF -> 0f
+            ProgressReactionMode.PLAYED -> playedLevel(levels, index, playedCount)
+            ProgressReactionMode.ALL -> playedLevel(levels, index, count)
+        }
+
     /** Stretch the current audio response over the entire played section, not just its first bins. */
     fun playedLevel(levels: FloatArray, index: Int, playedCount: Int): Float {
         if (levels.isEmpty() || index !in 0 until playedCount) return 0f

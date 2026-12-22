@@ -40,6 +40,7 @@ import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSignal
+import dev.noloquideus.nothingplayer.progress.ProgressReactionMode
 import dev.noloquideus.nothingplayer.progress.DEFAULT_PROGRESS_COLOR
 import dev.noloquideus.nothingplayer.progress.PROGRESS_THEME_ACCENT
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
@@ -63,13 +64,14 @@ fun StyledProgressBar(
     animatePreview: Boolean = false,
     intensity: Float = 1f,
     colorArgb: Int = DEFAULT_PROGRESS_COLOR,
+    reactionMode: ProgressReactionMode = ProgressReactionMode.PLAYED,
     modifier: Modifier = Modifier, height: Dp = 64.dp,
     onSeekFinished: (Long) -> Unit,
 ) {
     val duration = durationMs.coerceAtLeast(1L)
     var drag by remember(trackKey) { mutableFloatStateOf(Float.NaN) }
     val seek by rememberUpdatedState(onSeekFinished)
-    val reactive = style == ProgressBarStyle.WAVEFORM || style == ProgressBarStyle.EQUALIZER || style == ProgressBarStyle.RADIAL
+    val reactive = reactionMode != ProgressReactionMode.OFF && (style == ProgressBarStyle.WAVEFORM || style == ProgressBarStyle.EQUALIZER || style == ProgressBarStyle.RADIAL)
     val rest = remember { FloatArray(ProgressSignal.COUNT) }
     val live = remember(trackKey, style, playing) { mutableStateOf(rest) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -142,7 +144,7 @@ fun StyledProgressBar(
                     drawRoundRect(lerp(accent, NothingWhite, .22f), top + Offset(0f, 1.dp.toPx()), Size(w, h * .22f), CornerRadius(2.dp.toPx()))
                 }
             }
-            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, amplitudes, inactive, accent, intensity, paint)
+            ProgressBarStyle.RADIAL -> radial(progress, segments, positionMs, amplitudes, inactive, accent, intensity, reactionMode, paint)
             ProgressBarStyle.EQUALIZER, ProgressBarStyle.WAVEFORM -> {
                 val equalizer = style == ProgressBarStyle.EQUALIZER
                 // Make each dot physically legible, including the small style-picker tiles.
@@ -152,7 +154,7 @@ fun StyledProgressBar(
                 val baseline = if (equalizer) size.height * .91f else size.height / 2f
                 val playedCount = (progress * count).roundToInt().coerceIn(0, count)
                 repeat(count) { index ->
-                    val amp = ProgressSignal.adjustIntensity(ProgressSignal.playedLevel(amplitudes, index, playedCount), intensity)
+                    val amp = ProgressSignal.adjustIntensity(ProgressSignal.levelAt(reactionMode, amplitudes, index, count, playedCount), intensity)
                     val x = spacing * (index + .5f)
                     val h = maxOf(width, size.height * (.10f + amp * .78f))
                     val centerY = if (equalizer) baseline - h / 2f else baseline
@@ -211,7 +213,7 @@ private fun DrawScope.drawBead(center: Offset, width: Float, color: Color, style
     }
 }
 
-private fun DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, amplitudes: FloatArray, inactive: Color, accent: Color, intensity: Float, paint: android.graphics.Paint) {
+private fun DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, positionMs: Long, amplitudes: FloatArray, inactive: Color, accent: Color, intensity: Float, reactionMode: ProgressReactionMode, paint: android.graphics.Paint) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val radius = size.minDimension * .245f
     val rim = size.minDimension * .465f
@@ -224,7 +226,7 @@ private fun DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, po
     repeat(count) { i ->
         val angle = i.toFloat() / count * (2f * Math.PI.toFloat()) - Math.PI.toFloat() / 2f
         val unit = Offset(cos(angle), sin(angle))
-        val amp = ProgressSignal.adjustIntensity(ProgressSignal.playedLevel(amplitudes, i, playedCount), intensity)
+        val amp = ProgressSignal.adjustIntensity(ProgressSignal.levelAt(reactionMode, amplitudes, i, count, playedCount), intensity)
         val length = (rim - radius - width) * (.18f + amp * .82f)
         val start = center + unit * radius
         val end = center + unit * (radius + length)
@@ -235,8 +237,12 @@ private fun DrawScope.radial(progress: Float, segments: ProgressSegmentStyle, po
             drawCircle(lerp(color, NothingWhite, .20f), width * .24f, end)
         } else {
             val pitch = width * 1.40f
-            val pieces = (length / pitch).toInt() + 1
-            repeat(pieces) { piece -> drawBead(start + unit * (piece * pitch), width, color, segments) }
+            val rows = length / pitch
+            val pieces = ceil(rows).toInt() + 1
+            repeat(pieces) { piece ->
+                val fill = (rows - piece + 1f).coerceIn(0f, 1f)
+                if (fill > .01f) drawBead(start + unit * (piece * pitch), width * (.76f + amp * .24f) * fill, color, segments)
+            }
         }
     }
     val markerAngle = progress * (2f * Math.PI.toFloat()) - Math.PI.toFloat() / 2f

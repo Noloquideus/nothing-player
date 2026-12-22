@@ -6,6 +6,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Add a shared RGB color picker with full color spectrum, exact RGB/HEX controls and a persistent palette across Theme Studio and player progress; add Off, Played and Full track audio reaction modes.
+
 - Expose the full 32-filter FAUST and 64-filter SotF banks with their own saved bands, adjustable counts, and scrollable editors. Retain neutral slots for safe editing and reserve capacity for compatible device correction.
 - Expose FFmpeg Loudness and Notch controls and add Android AudioFX tone effects backed by its system EQ, plus session-scoped dynamics where supported.
 - Add a Nothing Motion System for navigation, player, library and Studio motion.

@@ -755,6 +755,7 @@ private fun PlayerDock(track: Track?, state: PlaybackState, analysis: kotlinx.co
                     playing = state.isPlaying,
                     intensity = globalProgress.intensity,
                     colorArgb = globalProgress.colorArgb,
+                    reactionMode = globalProgress.reactionMode,
                     onSeekFinished = seek,
                 )
             }

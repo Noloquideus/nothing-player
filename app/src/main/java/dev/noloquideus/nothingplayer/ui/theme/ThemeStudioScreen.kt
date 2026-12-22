@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.settings.tr
+import dev.noloquideus.nothingplayer.ui.components.RgbColorField
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -260,40 +261,9 @@ private fun ThemeName(label: String, value: String, apply: (String) -> Unit) {
     }
 }
 
-private val paletteSwatches = listOf(0xFFFF3347L, 0xFFE6A756L, 0xFF9FC7BBL, 0xFF89A9FFL, 0xFFBA9CF1L, 0xFFF4F3EFL, 0xFF44484FL, 0xFF15161AL)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeHex(label: String, color: Long, reset: (() -> Unit)? = null, apply: (Long) -> Unit) {
-    val hex = String.format(Locale.ROOT, "#%08X", color and 0xFFFFFFFFL)
-    var draft by remember(color) { mutableStateOf(hex) }
-    val value = draft.removePrefix("#").let { digits ->
-        when (digits.length) {
-            6 -> digits.toLongOrNull(16)?.or(0xFF000000L)
-            8 -> digits.toLongOrNull(16)
-            else -> null
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(
-                draft, { draft = it.take(9) }, label = { Text(tr(label)) }, singleLine = true,
-                isError = value == null, modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { value?.let(apply) }, enabled = value != null && value != color) { Text(tr("Apply")) }
-            if (reset != null) TextButton(onClick = reset) { Text(tr("Inherit")) }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (listOf(color) + paletteSwatches).distinct().forEach { argb ->
-                val swatch = String.format(Locale.ROOT, "#%08X", argb and 0xFFFFFFFFL)
-                Box(
-                    Modifier.size(36.dp).semantics { contentDescription = swatch }.clip(CircleShape)
-                        .background(Color(argb.toInt())).border(if (argb == color) 2.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                        .clickable { draft = swatch; apply(argb) },
-                )
-            }
-        }
-    }
+    RgbColorField(label, color.toInt(), onReset = reset) { apply(it.toLong() and 0xFFFFFFFFL) }
 }
 
 @Composable
