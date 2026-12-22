@@ -54,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -66,13 +67,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -993,7 +998,7 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
                 Canvas(Modifier.size(28.dp)) { drawExperimentalMark() }
                 ExperimentalBadge(tr(if (experimentsEnabled) "Enabled" else "Disabled"), experimentsEnabled)
             }
-            Text(tr("Experimental features"), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            ExperimentalFeaturesTitle(experimentsEnabled)
             Text(tr("Try upcoming features before their stable release."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
         }
         listOf(
@@ -1019,6 +1024,44 @@ private fun ExperimentalPage(onOpenOnline: () -> Unit) {
             }
         }
     }
+}
+
+
+@Composable
+private fun ExperimentalFeaturesTitle(enabled: Boolean) {
+    val title = tr("Experimental features")
+    if (!enabled) {
+        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        return
+    }
+    val paused = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    var width by remember { mutableFloatStateOf(1f) }
+    val shift: Float
+    val glow: Float
+    if (paused) {
+        shift = 0.5f
+        glow = 1f
+    } else {
+        val transition = rememberInfiniteTransition(label = "experimental-title")
+        val animatedShift by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "experimental-shift")
+        val animatedGlow by transition.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "experimental-glow")
+        shift = animatedShift
+        glow = animatedGlow
+    }
+    Text(
+        title,
+        modifier = Modifier.onGloballyPositioned { width = it.size.width.toFloat().coerceAtLeast(1f) },
+        style = TextStyle(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFB01620), NothingRed, Color(0xFFFFD0D3), NothingRed, Color(0xFFB01620)),
+                start = Offset(-width * 0.7f + shift * width * 1.7f, 0f),
+                end = Offset(shift * width * 1.7f, 0f),
+            ),
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            shadow = Shadow(Color(0xFFFF4A54).copy(alpha = 0.55f + glow * 0.45f), Offset.Zero, 16f + glow * 22f),
+        ),
+    )
 }
 
 
