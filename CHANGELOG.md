@@ -6,6 +6,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Reorganize navigation around Library, Discover, Recognize, Studio and Settings. Library has direct local/imported source switching, favorites and listening stats; Discover contains online browsing, radio, network and discovery mix; Studio has Sound and Visual tabs, device profiles, Glyph, Live Cover, progress and recognition styling. Add a global online mini-player and direct queue builder access from Now Playing. Keep legacy theme preset identifiers compatible. Replace all four illustrated navigation tiles with the same theme-aware icon, title and description cards.
+
 - Add an independent Live Cover RGB lighting switch that removes all colored overlays while keeping the artwork pulse and progress-bar reaction.
 
 - Link Live Cover and progress bar by default: one interpolated audio response, shared RGB and sensitivity, optional independent settings, and a combined preview.

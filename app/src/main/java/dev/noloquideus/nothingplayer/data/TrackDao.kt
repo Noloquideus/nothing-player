@@ -20,6 +20,7 @@ interface TrackDao {
         WHERE deletedAt IS NULL
           AND (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
           AND (:artistId IS NULL OR artistId = :artistId OR artist LIKE '%' || :artistName || '%' COLLATE NOCASE)
+          AND (:sortMode != 'favorites' OR favorite = 1)
         ORDER BY
           CASE WHEN :sortMode = 'title' THEN lower(title) END ASC,
           CASE WHEN :sortMode = 'artist' THEN lower(artist) END ASC,

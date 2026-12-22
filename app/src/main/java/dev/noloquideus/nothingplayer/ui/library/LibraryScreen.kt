@@ -2,7 +2,6 @@ package dev.noloquideus.nothingplayer.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,6 +47,9 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import dev.noloquideus.nothingplayer.ui.NavigationTile
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,9 +84,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,7 +107,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.model.Track
-import dev.noloquideus.nothingplayer.R
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.ui.components.NothingLabel
 import dev.noloquideus.nothingplayer.ui.components.NothingDotTitle
@@ -116,14 +114,10 @@ import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
 import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
 import dev.noloquideus.nothingplayer.ui.theme.DesignTile
 import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
-import dev.noloquideus.nothingplayer.ui.theme.ResolvedTile
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
@@ -132,7 +126,7 @@ import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenGlyph: () -> Unit, onOpenEqualizer: () -> Unit, onOpenRadio: () -> Unit, onOpenNetwork: () -> Unit, onOpenIdentify: () -> Unit, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenImported: () -> Unit, onOpenStats: () -> Unit, onOpenQueueBuilder: () -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
     val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -159,8 +153,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     val theme = LocalDesignState.current.active
     val columns = theme.columns.coerceAtLeast(1)
     val libraryRows = theme.orderedTiles(listOf(
-        DesignTile.LIB_ARTISTS, DesignTile.LIB_PLAYLISTS, DesignTile.LIB_NETWORK, DesignTile.LIB_RADIO,
+        DesignTile.LIB_ARTISTS, DesignTile.LIB_PLAYLISTS,
     )).chunked(columns)
+    val showStats = DesignTile.HUB_STATS in theme.orderedTiles(listOf(DesignTile.HUB_STATS))
     val listState = rememberLazyListState()
     val motion = LocalMotionSettings.current
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -186,7 +181,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
-        val searchItemIndex = libraryRows.size + if (folderProgress == null) 0 else 1
+        val searchItemIndex = 1 + libraryRows.size + (if (showStats) 1 else 0) + (if (folderProgress == null) 0 else 1)
         val showPinnedSearch by remember(searchItemIndex) {
             derivedStateOf { listState.firstVisibleItemIndex > searchItemIndex }
         }
@@ -197,30 +192,32 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             contentPadding = PaddingValues(top = 16.dp, bottom = 190.dp),
             verticalArrangement = Arrangement.spacedBy(theme.spacing.dp),
         ) {
+            item(key = "library-sources") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(theme.headerTitle(DesignHeader.LIBRARY, tr("LIBRARY")), color = theme.text, style = MaterialTheme.typography.headlineLarge)
+                    LibrarySources(imported = false, onLocal = {}, onImported = onOpenImported)
+                }
+            }
             libraryRows.forEach { row ->
                 item(key = "library-tiles:${row.joinToString(":") { it.name }}") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
                         row.forEach { id ->
-                            val (image, icon, action) = when (id) {
-                                DesignTile.LIB_ARTISTS -> Triple(R.drawable.tile_artists, Icons.Default.People, viewModel::openArtists)
-                                DesignTile.LIB_PLAYLISTS -> Triple(R.drawable.tile_playlists, Icons.Default.Album, onOpenAlbums)
-                                DesignTile.LIB_NETWORK -> Triple(R.drawable.tile_network, Icons.Default.Hub, onOpenNetwork)
-                                DesignTile.LIB_RADIO -> Triple(R.drawable.tile_radio, Icons.Default.Radio, onOpenRadio)
-                                else -> error("Not a Library tile: $id")
+                            val (subtitle, icon, action) = when (id) {
+                                DesignTile.LIB_ARTISTS -> Triple(tr("Browse music by artist"), Icons.Default.People, viewModel::openArtists)
+                                DesignTile.LIB_PLAYLISTS -> Triple(tr("Your saved collections"), Icons.Default.Album, onOpenAlbums)
+                                else -> error("Not a Library tile: " + id.name)
                             }
-                            val custom = theme.tile(id)
-                            LibraryTile(
-                                imageRes = image,
-                                icon = icon,
-                                tile = theme.resolveTile(id, tr(id.title), defaultRadius = theme.tileRadius),
-                                useRaster = custom.title == null && custom.surfaceArgb == null && custom.accentArgb == null,
-                                onClick = action,
-                                modifier = Modifier.weight(1f),
+                            NavigationTile(
+                                theme.resolveTile(id, tr(id.title), defaultRadius = theme.tileRadius),
+                                subtitle, icon, Modifier.weight(1f), action, compact = row.size == 1,
                             )
                         }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        if (row.size > 1) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+            }
+            if (showStats) item(key = "library-stats") {
+                NavigationTile(theme.resolveTile(DesignTile.HUB_STATS, tr("Listening stats")), tr("History, sessions and tracks"), Icons.Default.GraphicEq, Modifier.fillMaxWidth(), onOpenStats, compact = true)
             }
             folderProgress?.let { (completed, total) -> item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -244,9 +241,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             }
             item {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(theme.headerTitle(DesignHeader.LIBRARY, tr("My tracks")), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (libraryFilter == LibraryFilter.FAVORITES) tr("Favorites") else tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
-                Text("${allTracks.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                Text((if (libraryFilter == LibraryFilter.FAVORITES) allTracks.count { it.favorite } else allTracks.size).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { filterMenuOpen = !filterMenuOpen }) {
                     Icon(filterIcon(libraryFilter), "Filter: ${libraryFilter.title}", tint = if (filterMenuOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -277,7 +274,22 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                   }
               }
             }
-            if (allTracks.isEmpty()) {
+            item(key = "library-quick-filters") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(false to tr("All tracks"), true to tr("Favorites")).forEach { (favorite, label) ->
+                        FilterChip(
+                            selected = (libraryFilter == LibraryFilter.FAVORITES) == favorite,
+                            onClick = { viewModel.setLibraryFilter(if (favorite) LibraryFilter.FAVORITES else LibraryFilter.DEFAULT) },
+                            label = { Text(label) },
+                            leadingIcon = if (favorite) ({ Icon(Icons.Default.Favorite, null, modifier = Modifier.size(16.dp)) }) else null,
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = .18f), selectedLabelColor = MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                }
+            }
+            if (libraryFilter == LibraryFilter.FAVORITES && allTracks.none { it.favorite }) {
+                item { Text(tr("No favorites yet. Tap the heart on a track."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 20.dp)) }
+            } else if (allTracks.isEmpty()) {
                 item { EmptyLibrary(onImport = viewModel::openCreateSong) }
             } else {
                 items(
@@ -354,6 +366,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
             onDiscovery = { queueMenuOpen = false; onDiscoveryQueue() },
             onDna = { queueMenuOpen = false; onDnaQueue() },
             onHarmony = { queueMenuOpen = false; onHarmonyQueue() },
+            onOpenQueueBuilder = { queueMenuOpen = false; onOpenQueueBuilder() },
             onDismiss = { queueMenuOpen = false },
         )
     }
@@ -450,44 +463,14 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
 }
 
 @Composable
-private fun LibraryTile(
-    imageRes: Int,
-    icon: ImageVector,
-    tile: ResolvedTile,
-    useRaster: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val theme = LocalDesignState.current.active
-    val shape = RoundedCornerShape(tile.radius.dp)
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .aspectRatio(1328f / 1184f)
-            .alpha(tile.alpha)
-            .clip(shape)
-            .background(tile.surface)
-            .semantics { contentDescription = tile.title }
-            .motionPress(interactionSource)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
-    ) {
-        if (useRaster) Image(
-            painter = painterResource(imageRes),
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.16f
-                    scaleY = 1.16f
-                },
-            contentScale = ContentScale.FillBounds,
-        ) else {
-            Column(Modifier.fillMaxSize().padding(tile.padding.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Icon(icon, null, tint = tile.accent, modifier = Modifier.size(24.dp))
-                Text(tile.title, color = theme.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+internal fun LibrarySources(imported: Boolean, onLocal: () -> Unit, onImported: () -> Unit) {
+    NothingSegmentedControl(
+        options = listOf(tr("Local music"), tr("Imported playlists")),
+        selectedIndex = if (imported) 1 else 0,
+        onSelected = { if (it == 0) onLocal() else onImported() },
+        selectedColor = MaterialTheme.colorScheme.primary,
+        selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+    )
 }
 
 @Composable
@@ -713,6 +696,7 @@ private fun filterIcon(filter: LibraryFilter) = when (filter) {
     LibraryFilter.TITLE, LibraryFilter.ARTIST -> Icons.Default.SortByAlpha
     LibraryFilter.MOST_PLAYED, LibraryFilter.LEAST_PLAYED -> Icons.Default.TrendingUp
     LibraryFilter.RECENT -> Icons.Default.Schedule
+    LibraryFilter.FAVORITES -> Icons.Default.Favorite
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -722,11 +706,13 @@ private fun LibraryQueueSheet(
     onDiscovery: () -> Unit,
     onDna: () -> Unit,
     onHarmony: () -> Unit,
+    onOpenQueueBuilder: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("QUEUE"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            LibraryQueueAction(Icons.Default.QueueMusic, tr("Queue builder"), tr("Create and edit playback queues"), onOpenQueueBuilder)
             LibraryQueueAction(Icons.Default.Shuffle, tr("Random"), tr("Shuffle the whole library"), onRandom)
             LibraryQueueAction(Icons.Default.Schedule, tr("Discovery"), tr("Least played first"), onDiscovery)
             LibraryQueueAction(Icons.Default.GraphicEq, tr("DNA queue"), tr("Queue by acoustic similarity to the current track"), onDna)

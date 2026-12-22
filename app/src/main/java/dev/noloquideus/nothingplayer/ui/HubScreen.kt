@@ -35,6 +35,10 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -60,17 +64,12 @@ import dev.noloquideus.nothingplayer.settings.tr
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun HubScreen(
-    onBack: () -> Unit,
-    onOpenSettings: () -> Unit,
+fun DiscoverScreen(
     onOpenRemote: () -> Unit,
-    onOpenLibrary: () -> Unit,
-    onOpenWrapped: () -> Unit,
-    onOpenQueueBuilder: () -> Unit,
-    onOpenDoctor: () -> Unit,
-    onOpenBackup: () -> Unit,
+    onOpenRadio: () -> Unit,
+    onOpenNetwork: () -> Unit,
     onOpenSmartSearch: () -> Unit,
-    onOpenAcousticLab: () -> Unit,
+    onDiscoverMix: () -> Unit,
 ) {
     val theme = LocalDesignState.current.active
     val columns = theme.columns.coerceAtLeast(1)
@@ -80,32 +79,25 @@ fun HubScreen(
         verticalArrangement = Arrangement.spacedBy(theme.spacing.dp),
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
-                Spacer(Modifier.weight(1f))
-                Text(theme.headerTitle(DesignHeader.HUB, tr("HUB")), color = theme.text, style = MaterialTheme.typography.titleLarge)
-            }
+            Text(theme.headerTitle(DesignHeader.HUB, tr("DISCOVER")), color = theme.text, style = MaterialTheme.typography.headlineLarge)
+            Text(tr("Find something new to listen to"), color = theme.muted, style = MaterialTheme.typography.bodyMedium)
         }
-        theme.orderedTiles(listOf(
-            DesignTile.HUB_QUEUE, DesignTile.HUB_STATS, DesignTile.HUB_BACKUP,
-            DesignTile.HUB_ONLINE, DesignTile.HUB_DOCTOR, DesignTile.HUB_SEARCH, DesignTile.HUB_ACOUSTIC,
-        )).chunked(columns).forEach { row ->
-            item(key = "hub-tiles:${row.joinToString(":") { it.name }}") {
+        theme.orderedTiles(listOf(DesignTile.HUB_ONLINE, DesignTile.LIB_RADIO, DesignTile.HUB_SEARCH, DesignTile.LIB_NETWORK, DesignTile.STUDIO_DISCOVERY)).chunked(columns).forEach { row ->
+            item(key = "discover-tiles:" + row.joinToString(":") { it.name }) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
                     row.forEach { id ->
                         val (subtitle, icon, action) = when (id) {
-                            DesignTile.HUB_QUEUE -> Triple(tr("Create and edit playback queues"), Icons.Default.QueueMusic, onOpenQueueBuilder)
-                            DesignTile.HUB_STATS -> Triple(tr("History, sessions and tracks"), Icons.Default.GraphicEq, onOpenWrapped)
-                            DesignTile.HUB_BACKUP -> Triple(tr("Protect the local library"), Icons.Default.Backup, onOpenBackup)
-                            DesignTile.HUB_ONLINE -> Triple(tr("Online player & imported library"), Icons.Default.Language, onOpenRemote)
-                            DesignTile.HUB_DOCTOR -> Triple(tr("Check library health"), Icons.Default.Build, onOpenDoctor)
+                            DesignTile.HUB_ONLINE -> Triple(tr("Search streaming services"), Icons.Default.Language, onOpenRemote)
+                            DesignTile.LIB_RADIO -> Triple(tr("Listen to live stations"), Icons.Default.Radio, onOpenRadio)
                             DesignTile.HUB_SEARCH -> Triple(tr("Search the whole library"), Icons.Default.Search, onOpenSmartSearch)
-                            DesignTile.HUB_ACOUSTIC -> Triple(tr("Device profiles and correction"), Icons.Default.Tune, onOpenAcousticLab)
-                            else -> error("Not a Hub tile: $id")
+                            DesignTile.LIB_NETWORK -> Triple(tr("Explore connections between tracks"), Icons.Default.Hub, onOpenNetwork)
+                            DesignTile.STUDIO_DISCOVERY -> Triple(tr("Rediscover your least-played tracks"), Icons.Default.Explore, onDiscoverMix)
+                            else -> error("Not a Discover tile: " + id.name)
                         }
-                        HubTile(theme.resolveTile(id, tr(id.title)), subtitle, icon, Modifier.weight(1f), action)
+                        val tile = theme.resolveTile(id, tr(id.title))
+                        NavigationTile(tile, subtitle, icon, Modifier.weight(1f), action, compact = row.size == 1)
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    if (row.size > 1) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -113,7 +105,7 @@ fun HubScreen(
 }
 
 @Composable
-private fun HubTile(tile: ResolvedTile, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+internal fun NavigationTile(tile: ResolvedTile, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit, compact: Boolean = false) {
     val theme = LocalDesignState.current.active
     val motion = LocalMotionSettings.current
     val source = remember { MutableInteractionSource() }
@@ -121,15 +113,19 @@ private fun HubTile(tile: ResolvedTile, subtitle: String, icon: ImageVector, mod
     val surface by animateColorAsState(if (pressed && motion.enabled(MotionEffect.TILE_COLOR)) lerp(tile.surface, tile.accent, 0.10f) else tile.surface, motion.tween(MotionEffect.TILE_COLOR, 180), label = "tile-surface")
     val border by animateColorAsState(if (pressed && motion.enabled(MotionEffect.TILE_COLOR)) tile.accent.copy(alpha = .7f) else theme.border.copy(alpha = .38f), motion.tween(MotionEffect.TILE_COLOR, 180), label = "tile-border")
     val shape = RoundedCornerShape(tile.radius.dp)
-    Column(
-        modifier.then(if (theme.columns == 2) Modifier.aspectRatio(1f) else Modifier.height(126.dp)).alpha(tile.alpha).motionPress(source).clip(shape).background(surface).border(1.dp, border, shape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(tile.padding.dp),
-        verticalArrangement = Arrangement.spacedBy(theme.spacing.dp),
-    ) {
+    val base = modifier.then(if (compact) Modifier.height(76.dp) else if (theme.columns == 2) Modifier.aspectRatio(1328f / 1184f) else Modifier.height(126.dp))
+        .alpha(tile.alpha).motionPress(source).clip(shape).background(surface).border(1.dp, border, shape)
+        .clickable(interactionSource = source, indication = null, onClick = onClick).padding(tile.padding.dp)
+    if (compact) Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, null, tint = tile.accent, modifier = Modifier.size(28.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(tile.title, color = theme.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = theme.muted, fontSize = (11f * theme.bodyScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tile.accent)
+    } else Column(base, verticalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
         Icon(icon, null, tint = tile.accent, modifier = Modifier.size(28.dp))
         Text(tile.title, color = theme.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(subtitle, color = theme.muted, fontSize = (11f * theme.bodyScale).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
-
-

@@ -18,6 +18,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
+import dev.noloquideus.nothingplayer.settings.tr
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -62,7 +75,7 @@ import dev.noloquideus.nothingplayer.ui.dsp.DspPerformanceScreen
 import dev.noloquideus.nothingplayer.ui.mixer.MixerScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioViewModel
-import dev.noloquideus.nothingplayer.ui.HubScreen
+import dev.noloquideus.nothingplayer.ui.remote.OnlineTab
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicScreen
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
@@ -91,12 +104,17 @@ import androidx.compose.material3.MaterialTheme
 
 private object Routes {
     const val Library = "library"
+    const val LibraryOnline = "library_online"
     const val Player = "player"
     const val Glyph = "glyph"
     const val Equalizer = "equalizer"
     const val AudioLab = "audio_lab"
     const val Mixer = "mixer"
     const val Studio = "studio"
+    const val StudioVisual = "studio_visual"
+    const val VisualCover = "visual_cover"
+    const val VisualProgress = "visual_progress"
+    const val VisualRecognition = "visual_recognition"
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
     const val Hub = "hub"
@@ -106,6 +124,7 @@ private object Routes {
     const val SmartSearch = "smart_search"
     const val CustomDnaQueue = "custom_dna_queue"
     const val Remote = "remote"
+    const val RemotePlayer = "remote_player"
     const val Identify = "identify"
     const val Wrapped = "wrapped"
     const val AudioDna = "audio_dna/{uri}"
@@ -119,10 +138,10 @@ private object Routes {
 }
 
 private fun navigationIndex(route: String?): Int = when (route) {
-    Routes.Library -> 0
+    Routes.Library, Routes.LibraryOnline -> 0
     Routes.Hub -> 1
     Routes.Identify -> 2
-    Routes.Studio, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.DspPerformance, Routes.PlayerAudio -> 3
+    Routes.Studio, Routes.StudioVisual, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.DspPerformance, Routes.PlayerAudio -> 3
     Routes.Settings -> 4
     else -> -1
 }
@@ -135,7 +154,7 @@ private fun navigationDirection(initialRoute: String?, targetRoute: String?): In
     } else 0
 }
 
-private fun isPlayerRoute(route: String?) = route == Routes.Player || route == Routes.PlayerAudio
+private fun isPlayerRoute(route: String?) = route == Routes.Player || route == Routes.PlayerAudio || route == Routes.RemotePlayer
 
 private fun routeMotion(from: String?, to: String?): MotionEffect = when {
     isPlayerRoute(from) || isPlayerRoute(to) -> MotionEffect.PLAYER_EXPAND
@@ -182,20 +201,25 @@ fun NothingPlayerApp(
         if (currentTrack != null && playing) nowPlayingRevealed = true
     }
     val showNowPlaying = currentTrack != null && nowPlayingRevealed
-    val isMainScreen = currentRoute == Routes.Library ||
+    val remoteDockFlow = remember(remoteMusicViewModel) {
+        remoteMusicViewModel.state.map { it.nowPlayingTrack to it.playRequested }.distinctUntilChanged()
+    }
+    val remoteDock by remoteDockFlow.collectAsStateWithLifecycle(initialValue = null to false)
+    val remoteTrack = remoteDock.first
+    val isMainScreen = currentRoute == Routes.Library || currentRoute == Routes.LibraryOnline ||
         currentRoute == Routes.Hub ||
         currentRoute == Routes.Identify ||
-        currentRoute == Routes.Studio ||
+        currentRoute == Routes.Studio || currentRoute == Routes.StudioVisual ||
         currentRoute == Routes.Settings
     val showDock = isMainScreen && currentRoute != Routes.Albums
     // The dock is only part of the five primary navigation screens.
-    val showMiniPlayer = showNowPlaying && isMainScreen
+    val showMiniPlayer = (showNowPlaying || remoteTrack != null) && isMainScreen
     var lastMiniTrack by remember { mutableStateOf<dev.noloquideus.nothingplayer.model.Track?>(null) }
     LaunchedEffect(currentTrack) { if (currentTrack != null) lastMiniTrack = currentTrack }
     val selectedSection = when {
         currentRoute == Routes.Hub -> Routes.Hub
         currentRoute == Routes.Identify -> Routes.Identify
-        currentRoute == Routes.Studio || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.DspPerformance || currentRoute == Routes.PlayerAudio -> Routes.Studio
+        currentRoute == Routes.Studio || currentRoute == Routes.StudioVisual || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.DspPerformance || currentRoute == Routes.PlayerAudio -> Routes.Studio
         currentRoute == Routes.Settings -> Routes.Settings
         else -> Routes.Library
     }
@@ -206,6 +230,15 @@ fun NothingPlayerApp(
             launchSingleTop = true
             restoreState = true
         }
+    }
+    fun openImportedLibrary() {
+        if (currentRoute != Routes.LibraryOnline) navController.navigate(Routes.LibraryOnline) {
+            popUpTo(Routes.Library) { saveState = false }
+            launchSingleTop = true
+        }
+    }
+    fun openLocalLibrary() {
+        if (!navController.popBackStack(Routes.Library, inclusive = false)) openSection(Routes.Library)
     }
     val openAudioDna: (String) -> Unit = { uri -> navController.navigate("audio_dna/${Uri.encode(uri)}") }
     val editTrack: (dev.noloquideus.nothingplayer.model.Track) -> Unit = { track ->
@@ -279,18 +312,22 @@ fun NothingPlayerApp(
         composable(Routes.Library) {
             LibraryScreen(
                 viewModel = libraryViewModel,
-                onOpenPlayer = { navController.navigate(Routes.Player) },
-                onOpenGlyph = { navController.navigate(Routes.Studio) },
-                onOpenEqualizer = { navController.navigate(Routes.Equalizer) },
-                onOpenRadio = { navController.navigate(Routes.Radio) },
-                onOpenNetwork = { navController.navigate(Routes.Network) },
-                onOpenIdentify = { navController.navigate(Routes.Identify) },
                 onOpenAlbums = { navController.navigate(Routes.Albums) },
+                onOpenImported = ::openImportedLibrary,
+                onOpenStats = { navController.navigate(Routes.Wrapped) },
+                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
                 onOpenAudioDna = openAudioDna,
                 onRandomQueue = playerViewModel::startRandomQueue,
                 onDiscoveryQueue = playerViewModel::startDiscoveryQueue,
                 onDnaQueue = playerViewModel::startDnaQueue,
                 onHarmonyQueue = playerViewModel::startHarmonyQueue,
+            )
+        }
+        composable(Routes.LibraryOnline) {
+            RemoteMusicScreen(
+                remoteMusicViewModel, progressBarSettings, glyphViewModel.analysis,
+                onBack = ::openLocalLibrary, initialTab = OnlineTab.LIBRARY, onOpenLocal = ::openLocalLibrary,
+                dockPadding = if (showMiniPlayer) 190.dp else 100.dp,
             )
         }
         composable(Routes.Player) {
@@ -316,6 +353,7 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
+                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
                 onEditTrack = editTrack,
                 progressBarSettings = progressBarSettings,
             )
@@ -343,12 +381,13 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
+                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
                 onEditTrack = editTrack,
                 openAudioOnStart = true,
                 progressBarSettings = progressBarSettings,
             )
         }
-        composable(Routes.Studio) {
+        listOf(Routes.Studio, Routes.StudioVisual).forEach { studioRoute -> composable(studioRoute) {
             StudioScreen(
                 playerViewModel = playerViewModel,
                 glyphViewModel = glyphViewModel,
@@ -361,8 +400,17 @@ fun NothingPlayerApp(
                 onOpenAudioLab = { navController.navigate(Routes.AudioLab) },
                 onOpenMixer = { navController.navigate(Routes.Mixer) },
                 onOpenDspPerformance = { navController.navigate(Routes.DspPerformance) },
+                onOpenDeviceProfiles = { navController.navigate(Routes.DeviceProfiles) },
+                onOpenLiveCover = { navController.navigate(Routes.VisualCover) },
+                onOpenProgress = { navController.navigate(Routes.VisualProgress) },
+                onOpenRecognitionStyle = { navController.navigate(Routes.VisualRecognition) },
+                progressBarSettings = progressBarSettings,
+                initialVisual = studioRoute == Routes.StudioVisual,
             )
-        }
+        } }
+        composable(Routes.VisualCover) { VisualSettingsScreen(VisualPage.COVER, progressBarSettings, navController::popBackStack) }
+        composable(Routes.VisualProgress) { VisualSettingsScreen(VisualPage.PROGRESS, progressBarSettings, navController::popBackStack) }
+        composable(Routes.VisualRecognition) { VisualSettingsScreen(VisualPage.RECOGNITION, progressBarSettings, navController::popBackStack) }
         composable(Routes.Glyph) {
             GlyphStudioScreen(viewModel = glyphViewModel, onBack = navController::popBackStack)
         }
@@ -371,17 +419,12 @@ fun NothingPlayerApp(
         composable(Routes.Mixer) { MixerScreen(playerViewModel, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
         composable(Routes.Hub) {
-            HubScreen(
-                onBack = navController::popBackStack,
-                onOpenSettings = { navController.navigate(Routes.Shazam) },
+            DiscoverScreen(
                 onOpenRemote = { navController.navigate(Routes.Remote) },
-                onOpenLibrary = { navController.navigate(Routes.Library) },
-                onOpenWrapped = { navController.navigate(Routes.Wrapped) },
-                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
-                onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
-                onOpenBackup = { navController.navigate(Routes.BackupRecovery) },
+                onOpenRadio = { navController.navigate(Routes.Radio) },
+                onOpenNetwork = { navController.navigate(Routes.Network) },
                 onOpenSmartSearch = { navController.navigate(Routes.SmartSearch) },
-                onOpenAcousticLab = { navController.navigate(Routes.DeviceProfiles) },
+                onDiscoverMix = { playerViewModel.startDiscoveryQueue(); navController.navigate(Routes.Player) },
             )
         }
         composable(Routes.DspPerformance) {
@@ -422,7 +465,13 @@ fun NothingPlayerApp(
         composable(Routes.BackupRecovery) {
             BackupRecoveryScreen(trackRepository = trackRepository, audioDnaRepository = audioDnaRepository, onBack = navController::popBackStack)
         }
-        composable(Routes.Remote) { RemoteMusicScreen(remoteMusicViewModel, progressBarSettings, glyphViewModel.analysis, navController::popBackStack) }
+        composable(Routes.Remote) {
+            RemoteMusicScreen(remoteMusicViewModel, progressBarSettings, glyphViewModel.analysis, navController::popBackStack, onOpenImported = ::openImportedLibrary)
+        }
+        composable(Routes.RemotePlayer) {
+            RemoteMusicScreen(remoteMusicViewModel, progressBarSettings, glyphViewModel.analysis,
+                navController::popBackStack, initialTab = OnlineTab.PLAYER, onOpenImported = ::openImportedLibrary)
+        }
         composable(Routes.Identify) {
             RecognitionScreen(
                 onBack = navController::popBackStack,
@@ -474,6 +523,7 @@ fun NothingPlayerApp(
                 playbackRuntime = runtime,
                 onOpenDspPerformance = { navController.navigate(Routes.DspPerformance) },
                 onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
+                onOpenVisualStudio = { navController.navigate(Routes.StudioVisual) },
             )
         }
         composable(Routes.DeviceProfiles) { DeviceProfilesScreen(audioDeviceProfiles, navController::popBackStack) }
@@ -509,7 +559,22 @@ fun NothingPlayerApp(
                 enter = if (motion.enabled(MotionEffect.MINI_PLAYER)) slideInVertically(motion.tween(MotionEffect.MINI_PLAYER, 250)) { it } + fadeIn(motion.tween(MotionEffect.MINI_PLAYER, 180)) else EnterTransition.None,
                 exit = if (motion.enabled(MotionEffect.MINI_PLAYER)) slideOutVertically(motion.tween(MotionEffect.MINI_PLAYER, 220)) { it } + fadeOut(motion.tween(MotionEffect.MINI_PLAYER, 180)) else ExitTransition.None,
             ) {
-                (currentTrack ?: lastMiniTrack)?.let { track ->
+                if (remoteTrack != null) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { navController.navigate(Routes.RemotePlayer) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(remoteTrack.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                            Text(remoteTrack.artist + " · " + tr("Online"), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = remoteMusicViewModel::togglePlayback) {
+                            Icon(if (remoteDock.second) Icons.Default.Pause else Icons.Default.PlayArrow, tr("Play or pause"))
+                        }
+                    }
+                } else (currentTrack ?: lastMiniTrack)?.let { track ->
                     val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
                     val visibility = this
                     val share = motion.enabled(MotionEffect.PLAYER_EXPAND) && motion.sharedTransitions

@@ -57,6 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import dev.noloquideus.nothingplayer.ui.library.LibrarySources
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.DesignHeader
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisFrame
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
@@ -70,17 +74,27 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurfaceHigh
 import dev.noloquideus.nothingplayer.settings.tr
 
-private enum class OnlineTab { BROWSE, LIBRARY, PLAYER }
+enum class OnlineTab { BROWSE, LIBRARY, PLAYER }
 
 @Composable
-fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, progressBarSettings: ProgressBarSettingsRepository, analysis: StateFlow<AudioAnalysisFrame>, onBack: () -> Unit) {
+fun RemoteMusicScreen(
+    viewModel: RemoteMusicViewModel,
+    progressBarSettings: ProgressBarSettingsRepository,
+    analysis: StateFlow<AudioAnalysisFrame>,
+    onBack: () -> Unit,
+    initialTab: OnlineTab = OnlineTab.BROWSE,
+    onOpenLocal: (() -> Unit)? = null,
+    onOpenImported: (() -> Unit)? = null,
+    dockPadding: Dp = 0.dp,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(OnlineTab.BROWSE) }
+    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    val inLibrary = onOpenLocal != null
     val selected = library.playlists.firstOrNull { it.id == library.selectedId }
     val back: () -> Unit = {
         if (tab == OnlineTab.LIBRARY && selected != null) viewModel.selectPlaylist(null)
-        else if (tab == OnlineTab.PLAYER) tab = OnlineTab.BROWSE
+        else if (tab == OnlineTab.PLAYER && initialTab != OnlineTab.PLAYER) tab = OnlineTab.BROWSE
         else onBack()
     }
     BackHandler(onBack = back)
@@ -94,11 +108,13 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, progressBarSettings: Prog
 
     val sourceName = state.accounts.firstOrNull { it.id == state.selectedAccount }?.name ?: "Audius"
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(tr("ONLINE."), tr("STREAMING LIBRARY"), back) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val header = if (inLibrary) LocalDesignState.current.active.headerTitle(DesignHeader.LIBRARY, tr("LIBRARY"))
+            else if (initialTab == OnlineTab.PLAYER) tr("ONLINE PLAYER") else tr("ONLINE.")
+        ScreenChrome(header, if (inLibrary) null else tr("STREAMING LIBRARY"), if (inLibrary) null else back, headerAtStart = inLibrary) {
+            Column(Modifier.fillMaxSize().padding(bottom = dockPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (inLibrary) LibrarySources(imported = true, onLocal = onOpenLocal!!, onImported = {}) else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(OnlineTab.BROWSE to "Browse", OnlineTab.LIBRARY to "Library", OnlineTab.PLAYER to "Player").forEach { (value, label) ->
-                        FilterChip(selected = tab == value, onClick = { tab = value },
+                        FilterChip(selected = tab == value, onClick = { if (value == OnlineTab.LIBRARY && onOpenImported != null) onOpenImported() else tab = value },
                             label = { Text(tr(label), style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                             modifier = Modifier.weight(1f),
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary))
@@ -169,7 +185,7 @@ fun RemoteMusicScreen(viewModel: RemoteMusicViewModel, progressBarSettings: Prog
                 }
                 }
                 val current = state.nowPlayingTrack?.takeIf { state.nowPlayingId == "remote:${it.accountId}:${it.id}" }
-                if (current != null && tab != OnlineTab.PLAYER) {
+                if (current != null && tab != OnlineTab.PLAYER && !inLibrary) {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NothingSurfaceHigh).clickable { tab = OnlineTab.PLAYER }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)

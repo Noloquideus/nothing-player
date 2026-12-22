@@ -26,6 +26,7 @@ fun ScreenChrome(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    headerAtStart: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -39,11 +40,11 @@ fun ScreenChrome(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, dev.noloquideus.nothingplayer.settings.tr("Back"), tint = NothingRed)
                 }
             }
-            Spacer(Modifier.weight(1f))
+            if (!headerAtStart) Spacer(Modifier.weight(1f))
             androidx.compose.material3.Text(
                 dev.noloquideus.nothingplayer.settings.tr(title),
                 color = MaterialTheme.colorScheme.onBackground,
-                style = MaterialTheme.typography.titleLarge,
+                style = if (headerAtStart) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge,
             )
         }
         content()

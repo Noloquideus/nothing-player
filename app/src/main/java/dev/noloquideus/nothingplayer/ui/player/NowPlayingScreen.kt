@@ -38,6 +38,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -109,7 +110,7 @@ import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 @Composable
-fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false, sharedArtworkModifier: Modifier = Modifier, sharedTitleModifier: Modifier = Modifier) {
+fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenQueueBuilder: () -> Unit = {}, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false, sharedArtworkModifier: Modifier = Modifier, sharedTitleModifier: Modifier = Modifier) {
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
@@ -308,6 +309,7 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             onDiscovery = { showQueueMenu = false; viewModel.startDiscoveryQueue() },
             onDna = { showQueueMenu = false; viewModel.startDnaQueue() },
             onHarmony = { showQueueMenu = false; viewModel.startHarmonyQueue() },
+            onOpenQueueBuilder = { showQueueMenu = false; onOpenQueueBuilder() },
             onEditTrack = { showQueueMenu = false; track?.let(onEditTrack) },
             onDismiss = { showQueueMenu = false },
         )
@@ -332,6 +334,7 @@ private fun QueueAndSettingsSheet(
     onDiscovery: () -> Unit,
     onDna: () -> Unit,
     onHarmony: () -> Unit,
+    onOpenQueueBuilder: () -> Unit,
     onEditTrack: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -344,6 +347,7 @@ private fun QueueAndSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(tr("QUEUE"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            QueueMenuAction(Icons.Default.QueueMusic, tr("Queue builder"), tr("Create and edit playback queues"), onOpenQueueBuilder, false)
             QueueMenuAction(Icons.Default.Shuffle, if (randomEnabled) tr("Random · ON") else tr("Random"), tr("Shuffle order"), onRandom, randomEnabled)
             QueueMenuAction(Icons.Default.Explore, tr("Discovery"), tr("Tracks with the fewest plays"), onDiscovery, false)
             QueueMenuAction(Icons.Default.GraphicEq, tr("DNA queue"), tr("Queue by acoustic similarity"), onDna, false)

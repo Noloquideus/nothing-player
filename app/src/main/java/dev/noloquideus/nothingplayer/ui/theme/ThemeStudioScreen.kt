@@ -390,7 +390,7 @@ private fun ThemePreview(theme: DesignTheme, focusedTile: DesignTile?, focusedHe
     val groupName = focusedTile?.group ?: focusedHeader?.title ?: "Library"
     val header = focusedHeader ?: DesignHeader.entries.firstOrNull { it.title == groupName } ?: DesignHeader.SETTINGS
     val group = DesignTile.activeEntries.filter { it.group == groupName }
-    val wholeTileAlpha = groupName == "Hub" || groupName == "Library"
+    val wholeTileAlpha = groupName == "Discover" || groupName == "Library"
     val ordered = theme.orderedTiles(group)
     val focusedIndex = focusedTile?.let(ordered::indexOf) ?: -1
     val preview = ordered.drop(if (focusedIndex < 0) 0 else focusedIndex / columns * columns).take(columns)

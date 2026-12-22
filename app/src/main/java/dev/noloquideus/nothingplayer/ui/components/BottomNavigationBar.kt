@@ -30,7 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -65,8 +68,8 @@ fun NothingBottomNavigation(
 ) {
     val items = listOf(
         BottomNavItem("library", Icons.Default.MusicNote, tr("Library"), onLibrary),
-        BottomNavItem("hub", Icons.Default.Hub, tr("Hub"), onHub),
-        BottomNavItem("identify", null, "Shazam", onShazam),
+        BottomNavItem("hub", Icons.Default.Explore, tr("Discover"), onHub),
+        BottomNavItem("identify", null, tr("Recognize"), onShazam),
         BottomNavItem("studio", Icons.Default.Tune, tr("Studio"), onStudio),
         BottomNavItem("settings", Icons.Default.Settings, tr("Settings"), onSettings),
     )
@@ -80,7 +83,7 @@ fun NothingBottomNavigation(
     ) {
         val cell = maxWidth / items.size
         Box(
-            Modifier.size(52.dp).graphicsLayer {
+            Modifier.width((cell - 4.dp).coerceAtLeast(32.dp)).height(64.dp).graphicsLayer {
                 translationX = (cell.toPx() * (position + .5f) - size.width / 2f)
             }.background(NothingRed, RoundedCornerShape((design.dockRadius - 2f).coerceAtLeast(0f).dp)),
         )
@@ -98,9 +101,12 @@ fun NothingBottomNavigation(
                         .clickable(interactionSource = source, indication = null, onClick = item.action),
                     contentAlignment = Alignment.Center,
                 ) {
-                    when (item.route) {
-                        "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
-                        else -> Icon(item.icon!!, tr(item.description), tint = iconColor, modifier = Modifier.size(28.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        when (item.route) {
+                            "identify" -> Icon(painterResource(R.drawable.ic_shazam_bars), null, tint = iconColor, modifier = Modifier.size(25.dp))
+                            else -> Icon(item.icon!!, null, tint = iconColor, modifier = Modifier.size(25.dp))
+                        }
+                        Text(item.description, color = iconColor, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

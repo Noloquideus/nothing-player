@@ -17,6 +17,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.layout.size
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettings
+import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
+import dev.noloquideus.nothingplayer.settings.LiveCoverRepository
+import dev.noloquideus.nothingplayer.settings.LiveCoverSettings
+import dev.noloquideus.nothingplayer.settings.linkedTo
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.components.LiveCoverPreview
+import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
+import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionButton
+import dev.noloquideus.nothingplayer.ui.recognition.RecognitionStage
+import dev.noloquideus.nothingplayer.ui.recognition.rememberRecognitionAppearance
+import dev.noloquideus.nothingplayer.recognition.RecognitionButtonStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,6 +125,12 @@ fun StudioScreen(
     onOpenAudioLab: () -> Unit,
     onOpenMixer: () -> Unit,
     onOpenDspPerformance: () -> Unit,
+    onOpenDeviceProfiles: () -> Unit,
+    onOpenLiveCover: () -> Unit,
+    onOpenProgress: () -> Unit,
+    onOpenRecognitionStyle: () -> Unit,
+    progressBarSettings: ProgressBarSettingsRepository,
+    initialVisual: Boolean = false,
 ) {
     val effectiveStudioStateFlow = remember(playerViewModel, glyphViewModel, equalizerViewModel) {
         combine(
@@ -136,15 +166,26 @@ fun StudioScreen(
 
     val theme = LocalDesignState.current.active
     val columns = theme.columns.coerceIn(1, 4)
-    val tiles = theme.orderedTiles(listOf(
-        DesignTile.STUDIO_GLYPH, DesignTile.STUDIO_EQ, DesignTile.STUDIO_DSP,
-        DesignTile.STUDIO_AUDIO_LAB, DesignTile.STUDIO_MIXER, DesignTile.STUDIO_SPEED,
+    var visual by rememberSaveable(initialVisual) { mutableStateOf(initialVisual) }
+    val tiles = theme.orderedTiles(if (visual) listOf(
+        DesignTile.STUDIO_GLYPH, DesignTile.STUDIO_COVER, DesignTile.STUDIO_PROGRESS, DesignTile.STUDIO_RECOGNIZE,
+    ) else listOf(
+        DesignTile.STUDIO_EQ, DesignTile.STUDIO_DSP,
+        DesignTile.STUDIO_AUDIO_LAB, DesignTile.STUDIO_MIXER, DesignTile.STUDIO_SPEED, DesignTile.HUB_ACOUSTIC,
     ))
+    val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = ProgressBarSettings())
+    val context = LocalContext.current.applicationContext
+    val coverRepo = remember(context) { LiveCoverRepository(context) }
+    val cover by coverRepo.settings.collectAsStateWithLifecycle(initialValue = LiveCoverSettings())
+    val coverPreview = cover.linkedTo(progress, NothingRed.toArgb())
     val gap = theme.spacing.dp
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(theme.headerTitle(DesignHeader.STUDIO, tr("STUDIO")), tr("Make music feel different"), onBack) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+        ScreenChrome(theme.headerTitle(DesignHeader.STUDIO, tr("STUDIO")), onBack = if (initialVisual) onBack else null, headerAtStart = true) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 180.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
+                NothingSegmentedControl(listOf(tr("Sound"), tr("Visual")), if (visual) 1 else 0, { visual = it == 1 },
+                    selectedColor = MaterialTheme.colorScheme.primary, selectedContentColor = MaterialTheme.colorScheme.onPrimary)
+                Text(tr(if (visual) "Make music visible" else "Shape your sound"), color = theme.muted, style = MaterialTheme.typography.bodyMedium)
                 tiles.chunked(columns).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         row.forEach { id ->
@@ -155,6 +196,22 @@ fun StudioScreen(
                                         if (studioState.glyphIsLive) studioState.glyphFrame else staticFrame,
                                         onOpenGlyph, modifier,
                                     )
+                                    DesignTile.STUDIO_COVER -> StudioNamedTile(id, "Live Cover", onOpenLiveCover, modifier) {
+                                        LiveCoverPreview(coverPreview, Modifier.fillMaxSize())
+                                    }
+                                    DesignTile.STUDIO_PROGRESS -> StudioNamedTile(id, tr("Player progress"), onOpenProgress, modifier) {
+                                        StyledProgressBar("studio-progress", 55_000L, 160_000L, false, progress.barStyle, progress.segmentStyle,
+                                            animatePreview = true, intensity = progress.intensity, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode,
+                                            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 90.dp else 44.dp, onSeekFinished = {})
+                                    }
+                                    DesignTile.STUDIO_RECOGNIZE -> StudioNamedTile(id, tr("Recognition button"), onOpenRecognitionStyle, modifier) {
+                                        val recognition = rememberRecognitionAppearance()
+                                        val style by recognition.buttonStyle.collectAsStateWithLifecycle(initialValue = RecognitionButtonStyle.DEFAULT)
+                                        RecognitionButton(style, RecognitionStage.LISTENING, Modifier.fillMaxSize(), demo = true, animate = false)
+                                    }
+                                    DesignTile.HUB_ACOUSTIC -> StudioNamedTile(id, tr("Acoustic lab"), onOpenDeviceProfiles, modifier) {
+                                        Icon(Icons.Default.Headphones, null, tint = LocalStudioAccent.current, modifier = Modifier.size(56.dp))
+                                    }
                                     DesignTile.STUDIO_EQ -> StudioAudioFxTile(studioState.equalizer, onOpenEqualizer, modifier)
                                     DesignTile.STUDIO_DSP -> StudioDspPerformanceTile(onOpenDspPerformance, modifier)
                                     DesignTile.STUDIO_AUDIO_LAB -> StudioAudioLabTile(studioState.inputSignalMetrics, studioState.signalMetrics, onOpenAudioLab, modifier)

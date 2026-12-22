@@ -200,6 +200,7 @@ fun SettingsScreen(
     playbackRuntime: dev.noloquideus.nothingplayer.playback.PlaybackRuntime,
     onOpenDspPerformance: () -> Unit,
     onOpenDoctor: () -> Unit,
+    onOpenVisualStudio: () -> Unit,
 ) {
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HUB.name) }
     var aboutName by rememberSaveable { mutableStateOf(AboutSection.MAIN.name) }
@@ -306,10 +307,7 @@ fun SettingsScreen(
                             when (shownPage) {
                                 SettingsPage.LANGUAGE -> LanguagePage()
                                 SettingsPage.APPEARANCE -> AppearancePage(
-                                    progress,
-                                    onOpenProgress = { openPage(SettingsPage.PROGRESS_STYLE) },
-                                    onOpenLiveCover = { openPage(SettingsPage.LIVE_COVER) },
-                                    onOpenRecognitionStyle = { openPage(SettingsPage.RECOGNITION_STYLE) },
+                                    onOpenVisualStudio = onOpenVisualStudio,
                                     onOpenMotion = { openPage(SettingsPage.MOTION) },
                                     onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
                                 )
@@ -889,17 +887,14 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 
 @Composable
 private fun AppearancePage(
-    progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings,
-    onOpenProgress: () -> Unit,
-    onOpenLiveCover: () -> Unit,
-    onOpenRecognitionStyle: () -> Unit,
+    onOpenVisualStudio: () -> Unit,
     onOpenMotion: () -> Unit,
     onOpenThemeStudio: () -> Unit,
 ) {
     val design = LocalDesignState.current
     val theme = design.active
     val selectedName = design.presets.firstOrNull { it.id == design.selectedPresetId }?.name ?: tr("Custom theme")
-    SettingsIntro(tr("Make it yours"), tr("Choose how the player looks, moves and displays playback progress."))
+    SettingsIntro(tr("Make it yours"), tr("Choose the app theme, layout and motion."))
     SettingsSectionLabel(tr("THEME"))
     SettingsPanel(accent = true) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -923,24 +918,11 @@ private fun AppearancePage(
     SettingsSectionLabel(tr("MOTION"))
     SettingsAction(motionLabel("Motion", "Анимации"), tr("Transitions, artwork and haptics"), icon = Icons.Default.Tune, onClick = onOpenMotion)
     SettingsSectionLabel(tr("PLAYER"))
-    SettingsPanel(onClick = onOpenProgress) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(tr("Player progress"), color = NothingWhite, style = MaterialTheme.typography.titleMedium)
-                Text(progress.barStyle.panelName() + " · " + tr(progress.segmentStyle.name), color = NothingRed, style = MaterialTheme.typography.bodySmall)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = NothingRed)
-        }
-        StyledProgressBar("appearance-preview", 42_000L, 198_000L, false, progress.barStyle, progress.segmentStyle,
-            height = if (progress.barStyle == ProgressBarStyle.RADIAL) 108.dp else 44.dp, intensity = progress.intensity, colorArgb = progress.colorArgb, reactionMode = progress.reactionMode, onSeekFinished = {})
-    }
-    SettingsAction("Live Cover", tr("Music-reactive album artwork"), icon = Icons.Default.Palette, onClick = onOpenLiveCover)
-    SettingsSectionLabel(tr("RECOGNIZE"))
-    RecognitionStyleLink(onOpenRecognitionStyle)
+    SettingsAction(tr("Visual studio"), tr("Live Cover, progress, Glyph and recognition visuals"), icon = Icons.Default.Palette, onClick = onOpenVisualStudio)
 }
 
 @Composable
-private fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
+internal fun ProgressStylePage(progressBarSettings: ProgressBarSettingsRepository, progress: dev.noloquideus.nothingplayer.progress.ProgressBarSettings) {
     val scope = rememberCoroutineScope()
     var resetOpen by remember { mutableStateOf(false) }
     var intensityDraft by remember(progress.intensity) { mutableFloatStateOf(progress.intensity) }

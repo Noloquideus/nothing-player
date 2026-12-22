@@ -51,6 +51,18 @@ class DesignThemeTest {
         assertEquals(.15f, normalized.tile(DesignTile.HUB_SEARCH).alpha!!, .001f)
         assertEquals(48f, normalized.tile(DesignTile.HUB_SEARCH).radius!!, .001f)
     }
+    @Test fun movedNavigationTilesKeepPresetIdentity() {
+        val theme = DesignTheme(tiles = mapOf(DesignTile.HUB_STATS to TileDesign(title = "My stats"), DesignTile.LIB_RADIO to TileDesign(alpha = .4f), DesignTile.HUB_QUEUE to TileDesign(title = "Old queue")))
+        val decoded = decodeSharedDesign(encodeSharedDesign("Legacy", theme))!!.theme
+        assertEquals("Library", DesignTile.HUB_STATS.group)
+        assertEquals("Discover", DesignTile.LIB_RADIO.group)
+        assertEquals("Studio", DesignTile.HUB_ACOUSTIC.group)
+        assertEquals("My stats", decoded.tile(DesignTile.HUB_STATS).title)
+        assertEquals(.4f, decoded.tile(DesignTile.LIB_RADIO).alpha!!, .001f)
+        assertFalse(DesignTile.HUB_QUEUE in DesignTile.activeEntries)
+        assertEquals("Old queue", decoded.tile(DesignTile.HUB_QUEUE).title)
+    }
+
     @Test fun retiredPrivacyTileDecodesButNeverAppearsInLayout() {
         val old = DesignTheme(tiles = mapOf(DesignTile.SET_PRIVACY to TileDesign(title = "Old Privacy")))
         assertNotNull(decodeSharedDesign(encodeSharedDesign("Old theme", old)))

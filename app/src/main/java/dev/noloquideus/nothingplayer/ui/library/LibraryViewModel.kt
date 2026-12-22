@@ -62,6 +62,7 @@ enum class LibraryFilter(val title: String, val sortKey: String) {
     MOST_PLAYED(trNow("Most played"), "most_played"),
     LEAST_PLAYED(trNow("Least played"), "least_played"),
     RECENT(trNow("Recently added"), "recent"),
+    FAVORITES(trNow("Favorites"), "favorites"),
 }
 
 enum class ArtistSortMode(val title: String) {
@@ -393,7 +394,7 @@ class LibraryViewModel(
         }
     }
 
-    fun play(track: Track) = playback.playTrack(track, allTracks.value.filter(Track::isAvailable).sortedBy { it.sortOrder })
+    fun play(track: Track) = playback.playTrack(track, allTracks.value.filter { it.isAvailable && (_libraryFilter.value != LibraryFilter.FAVORITES || it.favorite) }.sortedBy { it.sortOrder })
     fun playArtist(tracks: List<Track>, shuffle: Boolean = false) {
         val queue = tracks.filter(Track::isAvailable).let { if (shuffle) it.shuffled() else it }
         queue.firstOrNull()?.let { playback.playTrack(it, queue) }
