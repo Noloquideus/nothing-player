@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.44] - 2026-12-22
+
 ### Changed
 
 - Simplify Add Music into clear local-file, folder, catalog-search, link and metadata-only routes. Keep cancelled document selection in the chooser, validate links before importing, confirm metadata-only additions, show search source selection on demand and provide a clear import completion action.
