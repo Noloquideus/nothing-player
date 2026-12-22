@@ -58,3 +58,20 @@ the media, preserves the actual audio format and imports via the existing
 library pipeline with artwork and lyrics. No account password, DRM bypass,
 signed content URL, or third-party module is stored in the playlist.
 The original playlist can still be searched manually.
+
+## Import without developer credentials
+
+For Spotify, request the personal account export or paste a playlist using
+**Paste track list**. For Apple Music, export an XML/TXT playlist in Music or
+iTunes, or request Apple Media Services information at https://privacy.apple.com/.
+The parser accepts Apple Music Library Tracks JSON and supported nested ZIP
+containers. When playlist records reference track identifiers in the same archive,
+it restores playlist order and duplicate positions. Separate playlist JSON with
+only IDs needs the tracks file bundled in the same archive. The parser ignores
+listening history and unrelated data; archive formats can vary, and large
+archives should be extracted to the specific library files first.
+
+Paste a personal playlist as one Artist - Title per line, or a tab-separated
+Title, Artist and optional Album, or headered CSV. Review the parsed tracks before
+saving; optional automatic matching, artwork and lyrics are unchanged.
+No browser session cookies, password interception or private API calls are used.

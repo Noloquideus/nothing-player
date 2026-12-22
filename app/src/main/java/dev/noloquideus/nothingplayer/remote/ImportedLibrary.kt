@@ -45,6 +45,7 @@ data class ImportedSong(
     val searchQuery: String get() = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
     fun originalUrl(provider: ImportProvider): String? = when (provider) {
         ImportProvider.SPOTIFY -> externalId?.takeIf { SPOTIFY_ID.matches(it) }?.let { "https://open.spotify.com/track/$it" }
+        ImportProvider.APPLE -> externalId?.takeIf { it.matches(Regex("[1-9][0-9]{1,14}")) }?.let { "https://music.apple.com/song/$it" }
         ImportProvider.YOUTUBE -> externalId?.takeIf { VIDEO_ID.matches(it) }?.let { "https://music.youtube.com/watch?v=$it" }
         else -> null
     }
@@ -77,7 +78,7 @@ internal fun importedPlaylist(provider: ImportProvider, name: String, songs: Lis
 internal object ImportedLibraryParser {
     fun parse(provider: ImportProvider, name: String, input: InputStream): List<ImportedPlaylist> {
         val result = if (name.endsWith(".zip", true)) parseZip(provider, input) else {
-            val text = readBounded(input, MAX_ENTRY_BYTES).toString(Charsets.UTF_8).removePrefix("﻿")
+            val text = decodeText(readBounded(input, if (provider == ImportProvider.APPLE && name.startsWith("Apple Music Library ", true)) 32 * 1024 * 1024 else MAX_ENTRY_BYTES))
             parseFile(provider, name, text)
         }
         require(result.isNotEmpty()) { "No playlist tracks found. Select a supported library export." }
@@ -85,7 +86,42 @@ internal object ImportedLibraryParser {
         return result.distinctBy { it.id }
     }
 
+    fun parsePasted(provider: ImportProvider, name: String, text: String): List<ImportedPlaylist> {
+        require(provider == ImportProvider.APPLE || provider == ImportProvider.SPOTIFY) { "Unsupported source." }
+        require(text.length <= 250_000) { "Pasted list is too large; use an export file instead." }
+        val cleanText = text.removePrefix("\ufeff").trim()
+        require(cleanText.isNotBlank()) { "Paste the track list first." }
+        val csvList = if (cleanText.lineSequence().first().contains(Regex("[,;\\t]"))) csv(provider, cleanText, name) else emptyList()
+        if (csvList.isNotEmpty()) {
+            require(csvList.sumOf { it.songs.size } <= MAX_TRACKS && csvList.size <= MAX_PLAYLISTS && csvList.all { it.songs.all { song -> song.title.isNotBlank() && song.artist.isNotBlank() } }) { "Track title and artist are required." }
+            return csvList
+        }
+        val songs = cleanText.lineSequence().mapNotNull { raw ->
+            val line = raw.trim()
+            if (line.isBlank()) return@mapNotNull null
+            val tab = line.split('\t')
+            val pair = if (tab.size >= 2) tab[0] to tab[1] else {
+                val separator = listOf(" \u2014 ", " \u2013 ", " - ", " | ").firstOrNull { line.contains(it) }
+                    ?: throw IllegalArgumentException("Use one artist - title per line, or a tab-separated title and artist.")
+                line.substringAfter(separator) to line.substringBefore(separator)
+            }
+            require(pair.first.isNotBlank() && pair.second.isNotBlank() && !pair.first.contains("://") && !pair.second.contains("://")) {
+                "Track title and artist are required; links alone cannot be imported."
+            }
+            ImportedSong(clean(pair.first), clean(pair.second), if (tab.size >= 3) clean(tab[2]) else "")
+        }.toList()
+        require(songs.isNotEmpty() && songs.size <= MAX_TRACKS) { "No valid tracks or too many tracks." }
+        return listOf(importedPlaylist(provider, name, songs))
+    }
+
+    private fun decodeText(bytes: ByteArray): String = when {
+        bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> bytes.toString(Charsets.UTF_16LE)
+        bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() -> bytes.toString(Charsets.UTF_16BE)
+        else -> bytes.toString(Charsets.UTF_8)
+    }.removePrefix("\ufeff")
+
     private fun parseZip(provider: ImportProvider, input: InputStream): List<ImportedPlaylist> {
+        if (provider == ImportProvider.APPLE) return appleZip(input)
         val result = mutableListOf<ImportedPlaylist>()
         var totalBytes = 0
         var entries = 0
@@ -97,7 +133,7 @@ internal object ImportedLibraryParser {
                 val name = entry.name.substringAfterLast('/').substringAfterLast('\\')
                 val allowed = when (provider) {
                     ImportProvider.SPOTIFY -> name.matches(Regex("(?i)(Playlist\\d*|YourLibrary)\\.json"))
-                    ImportProvider.APPLE -> name.endsWith(".xml", true) || name.endsWith(".csv", true) && entry.name.contains("library", true)
+                    ImportProvider.APPLE -> false // handled by appleZip
                     ImportProvider.YOUTUBE -> name.endsWith(".csv", true) && (entry.name.split('/').any { it.equals("playlists", true) || it.equals("плейлисты", true) } || name.equals("music-library-songs.csv", true))
                     ImportProvider.VK -> name.endsWith(".csv", true) && name.contains("music", true) || name.endsWith(".m3u8", true) || name.endsWith(".m3u", true)
                 }
@@ -105,7 +141,7 @@ internal object ImportedLibraryParser {
                 if (allowed) {
                     val bytes = readBounded(zip, minOf(MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES - totalBytes))
                     totalBytes += bytes.size
-                    result += parseFile(provider, name, bytes.toString(Charsets.UTF_8).removePrefix("﻿"))
+                    result += parseFile(provider, name, decodeText(bytes))
                     require(result.size <= MAX_PLAYLISTS && result.sumOf { it.songs.size } <= MAX_TRACKS) { "Too many imported tracks." }
                 } else {
                     val buffer = ByteArray(8192)
@@ -121,6 +157,102 @@ internal object ImportedLibraryParser {
         }
         return result
     }
+
+    private fun appleZip(input: InputStream): List<ImportedPlaylist> {
+        val files = mutableListOf<Pair<String, String>>()
+        var budget = 64 * 1024 * 1024
+        var entries = 0
+        fun consume(count: Int) {
+            budget -= count
+            require(budget >= 0) { "Apple archive is too large. Extract Apple Music Library Tracks/Playlists files and choose them instead." }
+        }
+        fun scan(stream: InputStream, depth: Int) {
+            require(depth <= 3) { "Archive nesting is too deep." }
+            ZipInputStream(stream).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    require(++entries <= 2048) { "Archive has too many entries." }
+                    if (entry.isDirectory) continue
+                    val name = entry.name.substringAfterLast('/').substringAfterLast('\\')
+                    val lower = name.lowercase(Locale.ROOT)
+                    val libraryJson = lower == "apple music library tracks.json" || lower == "apple music library playlists.json"
+                    val libraryFile = libraryJson || (lower.endsWith(".xml") && !entry.name.contains("Apple_Media_Services", true) && !entry.name.contains("Apple Music Activity", true)) || (lower.endsWith(".xml") || lower.endsWith(".csv") || lower.endsWith(".txt")) && (lower.contains("library") || lower.contains("playlist"))
+                    val nested = lower in setOf("apple_media_services.zip", "apple media services information.zip", "apple music library tracks.json.zip", "apple music library playlists.json.zip", "apple music activity.zip")
+                    if (libraryFile || nested) {
+                        val bytes = readBounded(zip, minOf(budget, if (nested) 64 * 1024 * 1024 else 32 * 1024 * 1024))
+                        consume(bytes.size)
+                        if (nested) scan(bytes.inputStream(), depth + 1)
+                        else files += name to decodeText(bytes)
+                    } else {
+                        // Only consume bytes to advance the ZIP; no history, device or account records are parsed.
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            consume(count)
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+        }
+        scan(input, 0)
+        val trackFiles = files.filter { it.first.equals("Apple Music Library Tracks.json", true) }
+        val playlistFiles = files.filter { it.first.equals("Apple Music Library Playlists.json", true) }
+        val tracks = trackFiles.flatMap { applePrivacyRows(Json.parseToJsonElement(it.second), "tracks") }
+        val byId = mutableMapOf<String, ImportedSong>()
+        require(tracks.size <= MAX_TRACKS * 2) { "Too many library records." }
+        val all = tracks.mapNotNull { row ->
+            val song = applePrivacySong(row) ?: return@mapNotNull null
+            appleTrackIds(row).forEach { byId.putIfAbsent(it, song) }
+            song
+        }
+        val result = mutableListOf<ImportedPlaylist>()
+        if (all.isNotEmpty()) result += importedPlaylist(ImportProvider.APPLE, "Apple Music Library", all.distinctBy { listOf(it.title, it.artist, it.album, it.durationMs.toString(), it.externalId.orEmpty()) })
+        playlistFiles.forEach { (_, text) -> result += applePrivacyPlaylists(Json.parseToJsonElement(text), byId) }
+        files.filterNot { it in trackFiles || it in playlistFiles }.forEach { (name, text) -> result += parseFile(ImportProvider.APPLE, name, text) }
+        return result
+    }
+
+    private fun appleField(row: JsonObject, vararg names: String): String = names.firstNotNullOfOrNull { name ->
+        row.entries.firstOrNull { normField(it.key) == normField(name) }?.value?.let { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
+    }.orEmpty()
+    private fun normField(value: String) = value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+    private fun appleArray(row: JsonObject, vararg names: String): JsonArray? = names.firstNotNullOfOrNull { name ->
+        row.entries.firstOrNull { normField(it.key) == normField(name) }?.value as? JsonArray
+    }
+    private fun applePrivacyRows(root: JsonElement, kind: String): List<JsonObject> {
+        val rows = root as? JsonArray ?: (root as? JsonObject)?.let {
+            appleArray(it, kind, "Apple Music Library " + kind, "data", "items", "records")
+        } ?: return emptyList()
+        return rows.mapNotNull { it as? JsonObject }
+    }
+    private fun appleTrackIds(row: JsonObject): List<String> = listOf("Track Identifier", "Library Track Identifier", "Song Identifier", "Apple Music Track Identifier", "Purchased Track Identifier", "Tag Matched Track Identifier", "Track ID", "id").mapNotNull {
+        appleField(row, it).takeIf { id -> id.isNotBlank() && id != "0" && id.length <= 100 }
+    }.distinct()
+    private fun applePrivacySong(row: JsonObject): ImportedSong? {
+        val attr = row.obj("attributes") ?: row
+        val title = appleField(attr, "Track Name", "Song Name", "Track Title", "Name", "Title", "Content Name")
+        val artist = appleField(attr, "Artist Name", "Artist", "Track Artist", "Song Artist", "Album Artist")
+        if (title.isBlank() || artist.isBlank()) return null
+        if (appleField(row, "Is Deleted", "Deleted").equals("true", true) || appleField(row, "Is Deleted", "Deleted") == "1") return null
+        val album = appleField(attr, "Album Name", "Album", "Collection Name")
+        val duration = appleField(attr, "Duration In Milliseconds", "DurationMs", "Media Duration In Milliseconds", "Total Time", "Track Duration Milliseconds").toLongOrNull()?.coerceAtLeast(0) ?: 0L
+        val external = appleField(row, "Apple Music Track Identifier", "Purchased Track Identifier", "Store ID").takeIf { it.matches(Regex("[1-9][0-9]{1,14}")) }
+        return ImportedSong(clean(title), clean(artist), clean(album), duration, external)
+    }
+    private fun applePrivacyPlaylists(root: JsonElement, byId: Map<String, ImportedSong>): List<ImportedPlaylist> =
+        applePrivacyRows(root, "playlists").mapNotNull { row ->
+            val name = appleField(row, "Playlist Name", "Name", "Title")
+            if (name.isBlank() || appleField(row, "Is Deleted", "Deleted").equals("true", true)) return@mapNotNull null
+            val entries = appleArray(row, "Playlist Tracks", "Playlist Items", "Tracks", "Track Identifiers", "Track IDs", "Items") ?: return@mapNotNull null
+            val songs = entries.mapNotNull { element ->
+                val item = element as? JsonObject
+                if (item != null) applePrivacySong(item) ?: appleTrackIds(item).firstNotNullOfOrNull(byId::get)
+                else (element as? JsonPrimitive)?.contentOrNull?.let(byId::get)
+            }
+            if (songs.isEmpty()) null else importedPlaylist(ImportProvider.APPLE, name, songs)
+        }
 
     private fun readBounded(input: InputStream, limit: Int): ByteArray {
         require(limit > 0) { "Archive is too large." }
@@ -141,6 +273,15 @@ internal object ImportedLibraryParser {
             name.endsWith(".json", true) || text.trimStart().startsWith('{') || text.trimStart().startsWith('[') ->
                 when (provider) {
                     ImportProvider.SPOTIFY -> spotifyJson(text, base)
+                    ImportProvider.APPLE -> {
+                        val root = Json.parseToJsonElement(text)
+                        if (base.equals("Apple Music Library Playlists", true)) applePrivacyPlaylists(root, emptyMap())
+                        else {
+                            val songs = applePrivacyRows(root, "tracks").mapNotNull(::applePrivacySong)
+                            if (songs.isNotEmpty()) listOf(importedPlaylist(provider, if (base.equals("Apple Music Library Tracks", true)) "Apple Music Library" else base, songs))
+                            else jsonTracks(provider, text, base)
+                        }
+                    }
                     else -> jsonTracks(provider, text, base)
                 }
             name.endsWith(".xml", true) || text.trimStart().startsWith("<?xml") ->
@@ -243,10 +384,11 @@ internal object ImportedLibraryParser {
         val header = rows.first().map { it.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]"), "") }
         fun column(vararg keys: String): Int = keys.firstNotNullOfOrNull { k -> header.indexOf(k).takeIf { it >= 0 } } ?: -1
         val titleCol = column("trackname", "songname", "tracktitle", "title", "name", "track", "song", "videotitle", "trackdescription", "название", "трек", "песня")
-        val artistCol = column("artistname", "artist", "artists", "artistnames", "author", "channel", "channelname", "исполнитель", "артист")
+        val artistCol = column("artistname", "artist", "trackartist", "songartist", "artists", "artistnames", "author", "channel", "channelname", "исполнитель", "артист")
         val albumCol = column("albumname", "album", "альбом")
         val playlistCol = column("playlistname", "playlist", "плейлист")
-        val idCol = column("videoid", "trackid", "spotifyuri", "uri", "id")
+        val idCol = column("videoid", "trackid", "spotifyuri", "uri", "id", "applemusictrackidentifier", "storeid")
+        val durationCol = column("durationms", "durationinmillis", "total time".replace(" ", ""), "durationmilliseconds", "trackdurationmilliseconds")
         if (titleCol < 0 && !(provider == ImportProvider.YOUTUBE && idCol >= 0)) return emptyList()
         val groups = linkedMapOf<String, MutableList<ImportedSong>>()
         rows.drop(1).forEach { row ->
@@ -255,11 +397,12 @@ internal object ImportedLibraryParser {
             val id = when (provider) {
                 ImportProvider.YOUTUBE -> at(idCol).takeIf { VIDEO_ID.matches(it) }
                 ImportProvider.SPOTIFY -> at(idCol).removePrefix("spotify:track:").takeIf { SPOTIFY_ID.matches(it) }
+                ImportProvider.APPLE -> at(idCol).takeIf { it.matches(Regex("[1-9][0-9]{1,14}")) }
                 else -> null
             }
             if (title.isBlank() && id == null) return@forEach
             val playlist = at(playlistCol).ifBlank { name.removeSuffix("-videos") }
-            groups.getOrPut(playlist) { mutableListOf() } += ImportedSong(clean(title), clean(at(artistCol)), clean(at(albumCol)), externalId = id)
+            groups.getOrPut(playlist) { mutableListOf() } += ImportedSong(clean(title), clean(at(artistCol)), clean(at(albumCol)), durationMs = at(durationCol).toLongOrNull()?.coerceAtLeast(0) ?: 0L, externalId = id)
         }
         return groups.map { (playlist, songs) -> importedPlaylist(provider, playlist, songs) }
     }

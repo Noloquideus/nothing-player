@@ -10,6 +10,55 @@ class ImportedLibraryTest {
     private fun parse(provider: ImportProvider, name: String, text: String) =
         ImportedLibraryParser.parse(provider, name, text.byteInputStream())
 
+
+    @Test fun applePrivacyExportReadsLibraryAndJoinsOrderedPlaylistsAcrossNestedZip() {
+        fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
+            val stream = ByteArrayOutputStream()
+            ZipOutputStream(stream).use { out ->
+                entries.forEach { (name, bytes) -> out.putNextEntry(ZipEntry(name)); out.write(bytes); out.closeEntry() }
+            }
+            return stream.toByteArray()
+        }
+        val tracks = """[{"Track Identifier":"7","Apple Music Track Identifier":"123456789","Track Name":"One","Artist Name":"A","Album Name":"Album","Duration In Milliseconds":180000},{"Track Identifier":8,"Track Name":"Two","Artist":"B"},{"Track Identifier":9,"Track Name":"Deleted","Artist":"C","Is Deleted":true}]"""
+        val lists = """{"Playlists":[{"Playlist Name":"Ordered","Track Identifiers":[8,7,8,9,999]}]}"""
+        val inner = zip(
+            "Apple Music Activity/Apple Music Library Tracks.json.zip" to zip("Apple Music Library Tracks.json" to tracks.toByteArray()),
+            "Apple Music Activity/Apple Music Library Playlists.json" to lists.toByteArray(),
+            "Apple Music Activity/Apple Music Play Activity.csv" to "Track Name,Artist\nPrivate listening,Private person".toByteArray(),
+            "Apple Music Activity/Account.json" to "not even json".toByteArray()
+        )
+        val result = ImportedLibraryParser.parse(ImportProvider.APPLE, "Apple Media Services information.zip",
+            zip("Apple_Media_Services.zip" to inner).inputStream())
+        assertEquals(listOf("Apple Music Library", "Ordered"), result.map { it.name })
+        assertEquals(listOf("One","Two"), result.first().songs.map { it.title })
+        assertEquals(listOf("Two","One","Two"), result.last().songs.map { it.title })
+        assertEquals(180_000L, result.first().songs.first().durationMs)
+        assertEquals("123456789", result.first().songs.first().externalId)
+    }
+
+    @Test fun applePrivacyDirectJsonAndUtf16TextPlaylist() {
+        val json = """{"Apple Music Library Tracks":[{"Track Name":"First","Artist":"A","Album":"Record"}]}"""
+        assertEquals("First", parse(ImportProvider.APPLE, "Apple Music Library Tracks.json", json).single().songs.single().title)
+        val text = "\ufeffName\tArtist\tAlbum\tTotal Time\r\nExample\tSinger\tDisc\t200123"
+        val song = ImportedLibraryParser.parse(ImportProvider.APPLE, "export.txt", text.toByteArray(Charsets.UTF_16LE).inputStream()).single().songs.single()
+        assertEquals("Example", song.title)
+        assertEquals("Singer", song.artist)
+        assertEquals(200123L, song.durationMs)
+    }
+
+    @Test fun pastedListsPreserveOrderAndRejectLinksAlone() {
+        val result = ImportedLibraryParser.parsePasted(ImportProvider.SPOTIFY, "My list", "A - One\nB - Two\nA - One")
+        assertEquals(listOf("One", "Two", "One"), result.single().songs.map { it.title })
+        assertEquals(listOf("A", "B", "A"), result.single().songs.map { it.artist })
+        val apple = ImportedLibraryParser.parsePasted(ImportProvider.APPLE, "List", "First\tA\tAlbum\nSecond\tB\tDisc")
+        assertEquals("Album", apple.single().songs.first().album)
+        val csv = ImportedLibraryParser.parsePasted(ImportProvider.SPOTIFY, "CSV", "Title,Artist,Album\nExample,A,Disc")
+        assertEquals("Example", csv.single().songs.single().title)
+        assertThrows(IllegalArgumentException::class.java) {
+            ImportedLibraryParser.parsePasted(ImportProvider.SPOTIFY, "Links", "https://open.spotify.com/playlist/abc")
+        }
+    }
+
     @Test fun spotifyExportPreservesOrderAndDuplicatesAndOriginalLinks() {
         val json = """{"playlists":[{"name":"Morning","items":[
           {"track":{"trackName":"First","artistName":"Artist","albumName":"Album","trackUri":"spotify:track:0123456789ABCDEFGHIJKL"}},

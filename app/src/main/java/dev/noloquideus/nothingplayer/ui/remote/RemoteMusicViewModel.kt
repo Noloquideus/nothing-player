@@ -280,6 +280,13 @@ class RemoteMusicViewModel(
         _library.update { it.copy(preview = playlists) }
     }
 
+    fun importPasted(provider: ImportProvider, name: String, text: String) = runLibraryWork {
+        val playlists = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            dev.noloquideus.nothingplayer.remote.ImportedLibraryParser.parsePasted(provider, name, text)
+        }
+        _library.update { it.copy(preview = playlists) }
+    }
+
     fun importYouTubePlaylist(link: String, key: String) = runLibraryWork {
         val playlist = importClient.importYouTubePlaylist(link, key)
         _library.update { it.copy(preview = listOf(playlist)) }

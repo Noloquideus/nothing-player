@@ -10,6 +10,8 @@ All notable changes to Nothing Player are documented here.
 
 - Automatically find exact local/online matches, artwork and lyrics at import; display track assets and queue creator-authorized Audius/Jamendo offline downloads through the local library pipeline.
 
+- Expand keyless Apple Music imports with nested privacy-library archives, track ID playlist mapping, UTF-16 exports, and personal pasted track lists for Spotify and Apple Music.
+
 ## [0.10.43] - 2026-12-22
 
 ### Added

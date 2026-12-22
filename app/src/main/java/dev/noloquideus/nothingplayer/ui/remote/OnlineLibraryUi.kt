@@ -178,6 +178,7 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     var spotifyDialog by rememberSaveable { mutableStateOf(false) }
     var youtubeDialog by rememberSaveable { mutableStateOf(false) }
+    var pasteDialog by rememberSaveable { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         provider?.let { p -> if (uri != null) vm.prepareImport(p, uri, key) }
@@ -200,8 +201,8 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text(option.label, fontWeight = FontWeight.Bold)
                                     Text(tr(when (option) {
-                                        ImportProvider.SPOTIFY -> "Spotify export or official sign-in"
-                                        ImportProvider.APPLE -> "Apple Music / iTunes XML or CSV"
+                                        ImportProvider.SPOTIFY -> "Spotify export, pasted list or official sign-in"
+                                        ImportProvider.APPLE -> "Apple privacy ZIP, XML, CSV or pasted list"
                                         ImportProvider.YOUTUBE -> "Takeout CSV / ZIP or public playlist"
                                         ImportProvider.VK -> "CSV / M3U metadata export"
                                     }), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -212,6 +213,23 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClose) { Text(tr("CLOSE")) } },
+        )
+    } else if (pasteDialog) {
+        val defaultName = p.label + " " + tr("Imported tracks")
+        var name by remember(p) { mutableStateOf(defaultName) }
+        var pasted by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pasteDialog = false }, title = { Text(tr("Paste track list")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("Paste your own playlist as Artist - Title, one song per line, or tab-separated Title, Artist and optional Album. CSV with column headers also works. Links alone are not track lists."), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it.take(200) }, label = { Text(tr("Playlist name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pasted, { if (it.length <= 250_000) pasted = it }, label = { Text(tr("Track list")) },
+                        minLines = 5, maxLines = 9, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { Button({ vm.importPasted(p, name, pasted); onClose() }, enabled = pasted.isNotBlank()) { Text(tr("IMPORT")) } },
+            dismissButton = { TextButton({ pasteDialog = false }) { Text(tr("CANCEL")) } },
         )
     } else if (spotifyDialog) {
         var clientId by remember { mutableStateOf("") }
@@ -254,11 +272,13 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(tr(when (p) {
                         ImportProvider.SPOTIFY -> "Download account data from Spotify Privacy. Choose Playlist JSON, YourLibrary.json or their ZIP. Or sign in with a registered Spotify client."
-                        ImportProvider.APPLE -> "In Music or iTunes, choose File > Library > Export Library (XML), or export a playlist. The file contains song metadata, not DRM audio."
+                        ImportProvider.APPLE -> "Choose an Apple Data & Privacy export (Apple Media Services ZIP or Library Tracks JSON), or export an XML/TXT playlist in Music or iTunes. No developer token is required."
                         ImportProvider.YOUTUBE -> "Export YouTube and YouTube Music playlists with Google Takeout. Video-only exports keep video IDs; add a Data API key below to fetch titles."
                         ImportProvider.VK -> "Choose a CSV or M3U metadata export with artist and title. Direct VK Music account access is not available in this build."
                     }), style = MaterialTheme.typography.bodyMedium)
                     if (p == ImportProvider.YOUTUBE) OutlinedTextField(key, { key = it }, label = { Text(tr("YouTube Data API key (optional)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (p == ImportProvider.SPOTIFY || p == ImportProvider.APPLE) OutlinedButton({ pasteDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Paste track list")) }
+                    if (p == ImportProvider.APPLE) OutlinedButton({ openBrowser(context, "https://privacy.apple.com/") }, Modifier.fillMaxWidth()) { Text(tr("Request Apple data export")) }
                     if (p == ImportProvider.SPOTIFY) OutlinedButton({ spotifyDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Connect Spotify")) }
                     if (p == ImportProvider.YOUTUBE) OutlinedButton({ youtubeDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Import public playlist URL")) }
                     val help = when (p) {

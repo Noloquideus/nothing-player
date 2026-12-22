@@ -1496,5 +1496,13 @@
   "All identifiable tracks have been checked. Use manual matching for the rest.": "Все треки с названием и исполнителем проверены. Остальные можно сопоставить вручную.",
   "Audio is already in your library.": "Аудио уже есть в вашей библиотеке.",
   "Download queued. See Downloads for progress.": "Загрузка в очереди. Следите за прогрессом в Downloads.",
-  "Some sources did not respond. Manual matching remains available.": "Некоторые источники не ответили. Ручной поиск доступен."
+  "Some sources did not respond. Manual matching remains available.": "Некоторые источники не ответили. Ручной поиск доступен.",
+  "Spotify export, pasted list or official sign-in": "Экспорт Spotify, вставка списка или официальный вход",
+  "Apple privacy ZIP, XML, CSV or pasted list": "Архив Apple, XML, CSV или вставка списка",
+  "Imported tracks": "Импортированные треки",
+  "Paste track list": "Вставить список треков",
+  "Paste your own playlist as Artist - Title, one song per line, or tab-separated Title, Artist and optional Album. CSV with column headers also works. Links alone are not track lists.": "Вставьте свой плейлист: Исполнитель - Название, одна песня на строку, или Название, Исполнитель и Альбом через табуляцию. Поддерживаются CSV с заголовками. Одних ссылок недостаточно.",
+  "Track list": "Список треков",
+  "Choose an Apple Data & Privacy export (Apple Media Services ZIP or Library Tracks JSON), or export an XML/TXT playlist in Music or iTunes. No developer token is required.": "Выберите экспорт Apple Data & Privacy (архив Apple Media Services или Library Tracks JSON), либо XML/TXT плейлист из Music или iTunes. Ключ разработчика не нужен.",
+  "Request Apple data export": "Запросить выгрузку Apple"
 }
