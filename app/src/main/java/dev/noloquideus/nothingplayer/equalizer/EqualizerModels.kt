@@ -66,7 +66,7 @@ data class EqualizerSettings(
         get() = selectedEngine
 
     val engineEffectsAvailable: Boolean
-        get() = engine != AudioEngineType.ANDROID_AUDIO_FX
+        get() = engine.implemented
 
     /** Returns a copy using the legacy representation understood by old code. */
     fun withEngine(value: AudioEngineType): EqualizerSettings = when (value) {

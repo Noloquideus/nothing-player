@@ -6,6 +6,7 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Expose FFmpeg Loudness and Notch controls and add Android AudioFX tone effects backed by its system EQ, plus session-scoped dynamics where supported.
 - Add a Nothing Motion System for navigation, player, library and Studio motion.
 - Add Motion Lab with 41 independently configurable effects, preview, and local/global reset.
 - Add Theme Studio with built-in and custom presets, live preview, editable palette, typography, tile layout and local JSON import/export.

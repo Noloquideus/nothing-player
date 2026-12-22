@@ -36,7 +36,7 @@ class AudioEngineTypeTest {
         assertEquals(true, faust.engineEffectsAvailable)
         assertEquals(true, sotf.engineEffectsAvailable)
         assertEquals(true, EqualizerSettings().withEngine(AudioEngineType.NOTHING_DSP).engineEffectsAvailable)
-        assertEquals(false, EqualizerSettings().withEngine(AudioEngineType.ANDROID_AUDIO_FX).engineEffectsAvailable)
+        assertEquals(true, EqualizerSettings().withEngine(AudioEngineType.ANDROID_AUDIO_FX).engineEffectsAvailable)
         assertEquals(true, AudioEngineType.FFMPEG_AUDIO_ENGINE.implemented)
         assertEquals(true, AudioEngineType.FIR_CONVOLUTION_ENGINE.implemented)
     }

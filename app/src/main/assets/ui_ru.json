@@ -1252,5 +1252,12 @@
   "Disconnect?": "Отключить?",
   "Saved credentials for this source are removed. Local music and history stay.": "Сохранённые данные этого источника будут удалены. Локальная музыка и история останутся.",
   "DIAGNOSTICS": "ДИАГНОСТИКА",
-  "Only temporary cache files are removed. The update package, music, backups and presets stay.": "Удаляются только временные файлы кэша. Пакет обновления, музыка, копии и пресеты остаются."
+  "Only temporary cache files are removed. The update package, music, backups and presets stay.": "Удаляются только временные файлы кэша. Пакет обновления, музыка, копии и пресеты остаются.",
+  "Tone effects use the system equalizer bands; dynamics use the device audio effect when available.": "Тембровые эффекты используют полосы системного эквалайзера, динамические — системный аудиоэффект при его наличии.",
+  "Adaptive low-band compression with makeup gain": "Адаптивная компрессия низких частот с компенсацией усиления",
+  "Threshold and ratio": "Порог и коэффициент компрессии",
+  "System dynamics processing is unavailable on this audio session.": "Системная обработка динамики недоступна в этой аудиосессии.",
+  "Stereo width is not supported by native Android AudioFX.": "Системный Android AudioFX не поддерживает изменение ширины стерео.",
+  "Parametric filter shapes are not exposed by the system equalizer.": "Системный эквалайзер не поддерживает настройку типов параметрических фильтров.",
+  "Waiting for an active AudioFX session": "Ожидание активной аудиосессии AudioFX"
 }

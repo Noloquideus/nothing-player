@@ -76,6 +76,8 @@ import dev.noloquideus.nothingplayer.settings.trNow
 fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val runtimeStatuses by DspRuntimeStatusRegistry.statuses.collectAsStateWithLifecycle()
+    val audioFxDynamics by AndroidAudioFxController.dynamicsSupport.collectAsStateWithLifecycle()
+    val isAudioFx = settings.engine == AudioEngineType.ANDROID_AUDIO_FX
     var effectsTab by remember { mutableStateOf(false) }
     var presetMenu by remember { mutableStateOf(false) }
     var selectedBand by remember { mutableStateOf(0) }
@@ -177,30 +179,32 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                             }
                         }
                     }
-                } else if (!settings.engineEffectsAvailable) {
-                    Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
-                        Text(tr("Android AudioFX uses the phone's system equalizer for this playback session. Band gains follow the selected preset and custom curve."), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 } else {
+                    if (isAudioFx) {
+                        Text(tr("Tone effects use the system equalizer bands; dynamics use the device audio effect when available."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
                     AudioFxSlider(tr("Bass boost"), "${settings.bassBoostDb.toInt()} dB", settings.bassBoostDb, 0f..6f, viewModel::setBassBoost)
-                    if (settings.engine != AudioEngineType.FFMPEG_AUDIO_ENGINE) {
-                        EffectSwitch(tr("Loudness"), tr("Gentle low/high contour at low volume"), settings.loudnessEnabled, viewModel::setLoudnessEnabled)
-                    }
-                    EffectSwitch(tr("Dynamic bass"), tr("Adaptive low-frequency reinforcement"), settings.dynamicBassEnabled, viewModel::setDynamicBassEnabled)
+                    EffectSwitch(tr("Loudness"), tr("Gentle low/high contour at low volume"), settings.loudnessEnabled, viewModel::setLoudnessEnabled)
+                    if (!isAudioFx || audioFxDynamics.available) EffectSwitch(tr("Dynamic bass"), tr(if (isAudioFx) "Adaptive low-band compression with makeup gain" else "Adaptive low-frequency reinforcement"), settings.dynamicBassEnabled, viewModel::setDynamicBassEnabled)
                     EffectSwitch(tr("Clarity"), tr("Presence lift for vocals and instruments"), settings.clarityEnabled, viewModel::setClarityEnabled)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) { Text(tr("Compressor"), style = MaterialTheme.typography.titleMedium); Text(tr("2:1 · 20 ms attack · 150 ms release"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Switch(checked = settings.compressorEnabled, onCheckedChange = viewModel::setCompressorEnabled)
+                    if (!isAudioFx || audioFxDynamics.available) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) { Text(tr("Compressor"), style = MaterialTheme.typography.titleMedium); Text(tr("Threshold and ratio"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Switch(checked = settings.compressorEnabled, onCheckedChange = viewModel::setCompressorEnabled)
+                        }
+                        if (settings.compressorEnabled) {
+                            AudioFxSlider(tr("Threshold"), "${settings.compressorThresholdDb.toInt()} dB", settings.compressorThresholdDb, -36f..0f, viewModel::setCompressorThreshold)
+                            AudioFxSlider(tr("Ratio"), "${"%.1f".format(settings.compressorRatio)}:1", settings.compressorRatio, 1f..6f, viewModel::setCompressorRatio)
+                        }
+                        if (!isAudioFx) AudioFxSlider(tr("Stereo width"), "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, .8f..1.2f, viewModel::setStereoWidth)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) { Text(tr("Limiter"), style = MaterialTheme.typography.titleMedium); Text(tr("Dynamic peak protection · -1 dB ceiling"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Switch(checked = settings.limiterEnabled, onCheckedChange = viewModel::setLimiterEnabled)
+                        }
+                    } else {
+                        Text(tr("System dynamics processing is unavailable on this audio session."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (settings.compressorEnabled) {
-                        AudioFxSlider(tr("Threshold"), "${settings.compressorThresholdDb.toInt()} dB", settings.compressorThresholdDb, -36f..0f, viewModel::setCompressorThreshold)
-                        AudioFxSlider(tr("Ratio"), "${"%.1f".format(settings.compressorRatio)}:1", settings.compressorRatio, 1f..6f, viewModel::setCompressorRatio)
-                    }
-                    AudioFxSlider(tr("Stereo width"), "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, .8f..1.2f, viewModel::setStereoWidth)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) { Text(tr("Limiter"), style = MaterialTheme.typography.titleMedium); Text(tr("Dynamic peak protection · -1 dB ceiling"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Switch(checked = settings.limiterEnabled, onCheckedChange = viewModel::setLimiterEnabled)
-                    }
+                    if (isAudioFx) Text(tr("Stereo width is not supported by native Android AudioFX."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 if (!effectsTab) {
                     if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
@@ -212,7 +216,7 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                                 viewModel.setGain(index, (gain / 12f).coerceIn(-1f, 1f))
                             }
                         }
-                        ParametricBandControls(settings, selectedBand, viewModel, settings.engine != AudioEngineType.FFMPEG_AUDIO_ENGINE)
+                        ParametricBandControls(settings, selectedBand, viewModel)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             settings.gains.forEachIndexed { index, gain ->
                                 VerticalBand(
@@ -226,8 +230,9 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
                     }
                 }
                 if (!effectsTab) {
-                    if (settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
-                        Text(tr("Preamp and parametric filter shapes are not exposed by this device's Android AudioFX."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    if (isAudioFx) {
+                        Text(tr("Parametric filter shapes are not exposed by the system equalizer."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        if (audioFxDynamics.available) AudioFxSlider(tr("Preamp"), "${settings.preampDb.toInt()} dB", settings.preampDb, -12f..6f, viewModel::setPreamp)
                     } else {
                         AudioFxSlider(tr("Preamp"), "${settings.preampDb.toInt()} dB", settings.preampDb, -12f..6f, viewModel::setPreamp)
                     }
@@ -245,7 +250,12 @@ fun EqualizerScreen(viewModel: EqualizerViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun AndroidAudioFxPanel(settings: EqualizerSettings, viewModel: EqualizerViewModel) {
-    val capabilities = remember { AndroidAudioFxController.queryCapabilities() }
+    val currentCapabilities by AndroidAudioFxController.sessionCapabilities.collectAsStateWithLifecycle()
+    val capabilities = currentCapabilities
+    if (capabilities == null) {
+        Text(tr("Waiting for an active AudioFX session"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
     Surface(Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -295,7 +305,7 @@ private fun AndroidAudioFxPanel(settings: EqualizerSettings, viewModel: Equalize
                     }
                 }
                 Text(
-                    "${capabilities.minLevelDb.toInt()}…+${capabilities.maxLevelDb.toInt()} dB · filter shapes, Q and preamp are not exposed by Android AudioFX",
+                    "${capabilities.minLevelDb.toInt()}…+${capabilities.maxLevelDb.toInt()} dB · filter shapes and Q are not exposed by Android AudioFX",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -388,7 +398,7 @@ private fun nearestBand(settings: EqualizerSettings, x: Float, width: Float): In
 }
 
 @Composable
-private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: Int, viewModel: EqualizerViewModel, allowNotch: Boolean) {
+private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: Int, viewModel: EqualizerViewModel) {
     val index = selectedBand.coerceIn(0, settings.gains.lastIndex.coerceAtLeast(0))
     var typeMenu by remember(index) { mutableStateOf(false) }
     val frequency = settings.frequenciesHz.getOrElse(index) { 1_000f }
@@ -411,7 +421,7 @@ private fun ParametricBandControls(settings: EqualizerSettings, selectedBand: In
                     }
                 }
                 DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                    ParametricFilterType.entries.filter { allowNotch || it != ParametricFilterType.NOTCH }.forEach { type ->
+                    ParametricFilterType.entries.forEach { type ->
                         DropdownMenuItem(text = { Text(type.displayName) }, onClick = { viewModel.setFilterType(index, type); typeMenu = false })
                     }
                 }

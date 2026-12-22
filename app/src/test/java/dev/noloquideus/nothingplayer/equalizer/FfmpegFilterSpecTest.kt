@@ -64,6 +64,9 @@ class FfmpegFilterSpecTest {
             bandEnabled = listOf(true),
         ).toFfmpegFilterSpec(2)
 
+        assertTrue(spec.contains("bandreject(f=1000.0:width_type=q:w=1.0)"))
+        assertTrue(spec.contains("bass(g=3:f=100:p=1)"))
+        assertTrue(spec.contains("treble(g=2:f=6000:p=1)"))
         assertTrue(spec.contains("aformat(sample_fmts=flt)"))
         assertTrue(spec.split(';').all { it.matches(Regex("[a-z0-9_]+\\(.*\\)")) })
     }

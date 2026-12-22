@@ -49,6 +49,23 @@ class RustAudioIntegrationTest {
         } finally { FfmpegNative.releaseFilterGraph(handle) }
     }
 
+    @Test fun ffmpegLoudnessAndNotchChangeRealPcm() {
+        val flat = EqualizerSettings(enabled = true, limiterEnabled = false).withEngine(AudioEngineType.FFMPEG_AUDIO_ENGINE)
+        fun processed(settings: EqualizerSettings, hz: Double): Double {
+            val graph = FfmpegNative.createFilterGraph(48_000, 2, settings.toFfmpegFilterSpec(2))
+            assertTrue("FFmpeg rejected ${settings.toFfmpegFilterSpec(2)}", graph != 0L)
+            try {
+                val input = FloatArray(24_000) { i -> (.1 * kotlin.math.sin(2.0 * Math.PI * hz * (i / 2) / 48_000)).toFloat() }
+                val output = FfmpegNative.processFilterGraph(graph, input)
+                assertNotNull(output)
+                return output!!.takeLast(4_800).map { it * it }.average()
+            } finally { FfmpegNative.releaseFilterGraph(graph) }
+        }
+        assertTrue(processed(flat.copy(loudnessEnabled = true), 50.0) > processed(flat, 50.0) * 1.2)
+        val notch = flat.copy(gains = listOf(0f), frequenciesHz = listOf(1_000f), q = listOf(2f), filterTypes = listOf(ParametricFilterType.NOTCH), bandEnabled = listOf(true))
+        assertTrue(processed(notch, 1_000.0) < processed(flat, 1_000.0) * .1)
+    }
+
     @Test fun ffmpegNativeGraphAppliesLiveGainAndHonorsQ() {
         val initial = EqualizerSettings(
             enabled = true,
