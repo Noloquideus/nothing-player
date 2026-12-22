@@ -75,3 +75,24 @@ Paste a personal playlist as one Artist - Title per line, or a tab-separated
 Title, Artist and optional Album, or headered CSV. Review the parsed tracks before
 saving; optional automatic matching, artwork and lyrics are unchanged.
 No browser session cookies, password interception or private API calls are used.
+
+## VK, Yandex Music and SoundCloud transfers without API credentials
+
+Choose the provider inside **Import library** and supply a personal metadata
+export (JSON, CSV, TXT, M3U or supported ZIP). VK also accepts a locally saved
+audio-list HTML document with recognizable title/artist markup. For all three
+providers, **Paste track list** accepts user-supplied artist/title lists and CSV.
+Structured JSON understands playlist containers, track wrappers, artists,
+durations, albums and public track links; duplicate positions are retained.
+Public original links are sanitized to approved track URL shapes, with query
+parameters removed. Streaming URLs, secret share links, cookies and login data
+are never imported. Unrelated archive files and listening-history files are ignored.
+
+VK's data archive can be requested from https://vk.com/data_protection.
+Yandex's data archive can be requested from https://id.yandex.ru/personal/data.
+SoundCloud personal data requests: https://help.soundcloud.com/hc/en-us/articles/360004066174-General-Data-Protection-Regulation-GDPR.
+These official exports can vary and may not include a complete list of songs.
+Extract the specific music-list file from large or password-protected archives.
+Public SoundCloud widgets can play shared content, but do not grant private
+library access; SoundCloud custom streaming API still requires Artist Pro.
+These importers transfer metadata only, not subscription audio.

@@ -1504,5 +1504,12 @@
   "Paste your own playlist as Artist - Title, one song per line, or tab-separated Title, Artist and optional Album. CSV with column headers also works. Links alone are not track lists.": "Вставьте свой плейлист: Исполнитель - Название, одна песня на строку, или Название, Исполнитель и Альбом через табуляцию. Поддерживаются CSV с заголовками. Одних ссылок недостаточно.",
   "Track list": "Список треков",
   "Choose an Apple Data & Privacy export (Apple Media Services ZIP or Library Tracks JSON), or export an XML/TXT playlist in Music or iTunes. No developer token is required.": "Выберите экспорт Apple Data & Privacy (архив Apple Media Services или Library Tracks JSON), либо XML/TXT плейлист из Music или iTunes. Ключ разработчика не нужен.",
-  "Request Apple data export": "Запросить выгрузку Apple"
+  "Request Apple data export": "Запросить выгрузку Apple",
+  "VK metadata export or pasted list": "Экспорт VK или вставка списка",
+  "Yandex Music export or pasted list": "Экспорт Яндекс Музыки или вставка списка",
+  "SoundCloud metadata export or pasted list": "Экспорт SoundCloud или вставка списка",
+  "Choose a personal VK music export: JSON, CSV, TXT, M3U or a saved audio-list HTML file. The parser reads track metadata without signing in.": "Выберите личный список музыки VK: JSON, CSV, TXT, M3U или сохранённый HTML со списком аудио. Парсер читает метаданные без входа.",
+  "Choose a personal Yandex Music playlist export (JSON, CSV, TXT or ZIP). You can request a data archive from Yandex ID; it may not contain complete playlists. Extract the music-list file if the archive is password-protected.": "Выберите личный экспорт плейлиста Яндекс Музыки (JSON, CSV, TXT или ZIP). Архив из Яндекс ID может не содержать все плейлисты. Если архив защищён паролем, извлеките музыкальный список.",
+  "Choose a SoundCloud playlist or likes metadata export (JSON, CSV, TXT or ZIP). You can request your personal data from SoundCloud support; an export of all playlist songs is not guaranteed.": "Выберите выгрузку метаданных плейлиста или лайков SoundCloud (JSON, CSV, TXT или ZIP). Можно запросить личные данные в поддержке; наличие полного списка песен не гарантируется.",
+  "Bring playlists from supported services and match songs with an enabled streaming source.": "Переносите плейлисты из поддерживаемых сервисов и сопоставляйте треки с доступными онлайн-источниками."
 }

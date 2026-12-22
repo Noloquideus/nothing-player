@@ -12,6 +12,8 @@ All notable changes to Nothing Player are documented here.
 
 - Expand keyless Apple Music imports with nested privacy-library archives, track ID playlist mapping, UTF-16 exports, and personal pasted track lists for Spotify and Apple Music.
 
+- Add keyless VK, Yandex Music and SoundCloud metadata transfers from personal JSON/CSV/TXT/ZIP, VK audio-list HTML and pasted lists, with sanitized original track links.
+
 ## [0.10.43] - 2026-12-22
 
 ### Added

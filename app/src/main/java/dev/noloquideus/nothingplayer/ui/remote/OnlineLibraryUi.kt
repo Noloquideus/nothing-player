@@ -65,7 +65,7 @@ internal fun OnlineImportedLibrary(
             }
             Text(tr("Imported playlists"), color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (state.playlists.isEmpty()) {
-                Text(tr("Bring your saved playlists from Spotify, Apple Music, YouTube Music or a VK export. Match songs with an enabled streaming source."), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Bring playlists from supported services and match songs with an enabled streaming source."), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.playlists, key = { it.id }) { item ->
@@ -204,7 +204,9 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                                         ImportProvider.SPOTIFY -> "Spotify export, pasted list or official sign-in"
                                         ImportProvider.APPLE -> "Apple privacy ZIP, XML, CSV or pasted list"
                                         ImportProvider.YOUTUBE -> "Takeout CSV / ZIP or public playlist"
-                                        ImportProvider.VK -> "CSV / M3U metadata export"
+                                        ImportProvider.VK -> "VK metadata export or pasted list"
+                                        ImportProvider.YANDEX -> "Yandex Music export or pasted list"
+                                        ImportProvider.SOUNDCLOUD -> "SoundCloud metadata export or pasted list"
                                     }), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -274,10 +276,12 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                         ImportProvider.SPOTIFY -> "Download account data from Spotify Privacy. Choose Playlist JSON, YourLibrary.json or their ZIP. Or sign in with a registered Spotify client."
                         ImportProvider.APPLE -> "Choose an Apple Data & Privacy export (Apple Media Services ZIP or Library Tracks JSON), or export an XML/TXT playlist in Music or iTunes. No developer token is required."
                         ImportProvider.YOUTUBE -> "Export YouTube and YouTube Music playlists with Google Takeout. Video-only exports keep video IDs; add a Data API key below to fetch titles."
-                        ImportProvider.VK -> "Choose a CSV or M3U metadata export with artist and title. Direct VK Music account access is not available in this build."
+                        ImportProvider.VK -> "Choose a personal VK music export: JSON, CSV, TXT, M3U or a saved audio-list HTML file. The parser reads track metadata without signing in."
+                        ImportProvider.YANDEX -> "Choose a personal Yandex Music playlist export (JSON, CSV, TXT or ZIP). You can request a data archive from Yandex ID; it may not contain complete playlists. Extract the music-list file if the archive is password-protected."
+                        ImportProvider.SOUNDCLOUD -> "Choose a SoundCloud playlist or likes metadata export (JSON, CSV, TXT or ZIP). You can request your personal data from SoundCloud support; an export of all playlist songs is not guaranteed."
                     }), style = MaterialTheme.typography.bodyMedium)
                     if (p == ImportProvider.YOUTUBE) OutlinedTextField(key, { key = it }, label = { Text(tr("YouTube Data API key (optional)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                    if (p == ImportProvider.SPOTIFY || p == ImportProvider.APPLE) OutlinedButton({ pasteDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Paste track list")) }
+                    if (p != ImportProvider.YOUTUBE) OutlinedButton({ pasteDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Paste track list")) }
                     if (p == ImportProvider.APPLE) OutlinedButton({ openBrowser(context, "https://privacy.apple.com/") }, Modifier.fillMaxWidth()) { Text(tr("Request Apple data export")) }
                     if (p == ImportProvider.SPOTIFY) OutlinedButton({ spotifyDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Connect Spotify")) }
                     if (p == ImportProvider.YOUTUBE) OutlinedButton({ youtubeDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Import public playlist URL")) }
@@ -285,7 +289,9 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                         ImportProvider.SPOTIFY -> "https://www.spotify.com/account/privacy/"
                         ImportProvider.APPLE -> "https://support.apple.com/guide/music/save-a-copy-of-a-playlist-mus27cd5060f/mac"
                         ImportProvider.YOUTUBE -> "https://takeout.google.com/"
-                        else -> null
+                        ImportProvider.VK -> "https://vk.com/data_protection"
+                        ImportProvider.YANDEX -> "https://id.yandex.ru/personal/data"
+                        ImportProvider.SOUNDCLOUD -> "https://help.soundcloud.com/hc/en-us/articles/360004066174-General-Data-Protection-Regulation-GDPR"
                     }
                     if (help != null) TextButton({ openBrowser(context, help) }) { Text(tr("Open export instructions")) }
                 }
