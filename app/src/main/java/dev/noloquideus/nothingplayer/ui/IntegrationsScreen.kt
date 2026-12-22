@@ -45,6 +45,7 @@ private val credentialedServices = listOf(
 @Composable
 fun IntegrationsScreen(
     remoteMusicViewModel: RemoteMusicViewModel,
+    onOpenCatalog: () -> Unit,
     onOpenShazam: () -> Unit,
     onOpenDeviceProfiles: () -> Unit,
     onBack: () -> Unit,
@@ -61,6 +62,7 @@ fun IntegrationsScreen(
             ) {
                 Text("ONLINE SOURCES", style = MaterialTheme.typography.titleMedium)
                 Text("Add credentials here and apply them to connect a source. Tokens are not shown after saving.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IntegrationRow("Online catalog", "Browse connected sources", state.accounts.isNotEmpty(), onOpenCatalog)
                 credentialedServices.forEach { item ->
                     val connected = item.service == RemoteService.AUDIUS && state.accounts.any { it.service == RemoteService.AUDIUS } ||
                         state.accounts.any { it.service == item.service }
@@ -69,9 +71,8 @@ fun IntegrationsScreen(
                 IntegrationRow("Internet Archive", "Public catalog · no credentials required", true) { }
 
                 Text("OTHER INTEGRATIONS", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                IntegrationRow("Recognition / Shazam", "AudD, AcoustID and ACRCloud keys", false, onOpenShazam)
-                IntegrationRow("Device profile catalogs", "AutoEQ, OPRA and Spinorama", false, onOpenDeviceProfiles)
-                Text("Planned metadata services (ListenBrainz, Last.fm, MusicBrainz, Cover Art Archive and Wikidata) remain in Coming Soon until their APIs are implemented.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                IntegrationRow("Music recognition", "AudD, AcoustID and ACRCloud keys", false, onOpenShazam)
+                IntegrationRow("Cover and metadata catalogs", "AutoEQ, OPRA and Spinorama device profiles", false, onOpenDeviceProfiles)
             }
         }
     }

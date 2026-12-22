@@ -401,11 +401,8 @@ fun NothingPlayerApp(
             SettingsScreen(
                 libraryViewModel = libraryViewModel,
                 onBack = navController::popBackStack,
-                onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 progressBarSettings = progressBarSettings,
-                recognitionRepository = recognitionRepository,
-                onOpenDeviceProfiles = { navController.navigate(Routes.DeviceProfiles) },
                 onOpenIntegrations = { navController.navigate(Routes.Integrations) },
             )
         }
@@ -413,6 +410,7 @@ fun NothingPlayerApp(
         composable(Routes.Integrations) {
             IntegrationsScreen(
                 remoteMusicViewModel = remoteMusicViewModel,
+                onOpenCatalog = { navController.navigate(Routes.Remote) },
                 onOpenShazam = { navController.navigate(Routes.Shazam) },
                 onOpenDeviceProfiles = { navController.navigate(Routes.DeviceProfiles) },
                 onBack = navController::popBackStack,

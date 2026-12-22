@@ -1,135 +1,138 @@
 package dev.noloquideus.nothingplayer.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
-import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.noloquideus.nothingplayer.BuildConfig
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
 import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressSegmentStyle
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionSource
 import dev.noloquideus.nothingplayer.settings.ApiKeyStore
+import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
+import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
+import dev.noloquideus.nothingplayer.ui.theme.NothingGray
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
+import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
+import dev.noloquideus.nothingplayer.update.GitHubUpdateChecker
 import kotlinx.coroutines.launch
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
+
+private enum class SettingsGlyph { APPEARANCE, LANGUAGE, INTEGRATIONS, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, ABOUT }
+
+private val tileShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun SettingsScreen(
     libraryViewModel: LibraryViewModel,
     onBack: () -> Unit,
-    onOpenRemote: () -> Unit,
     onOpenWrapped: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
-    recognitionRepository: RecognitionRepository,
-    onOpenDeviceProfiles: () -> Unit,
     onOpenIntegrations: () -> Unit,
 ) {
-    var languageOpen by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(SettingsPage.HUB) }
     var protectionOpen by remember { mutableStateOf(false) }
-    var progressOpen by remember { mutableStateOf(false) }
-    var shazamOpen by remember { mutableStateOf(false) }
-    var comingSoonOpen by remember { mutableStateOf(false) }
-    BackHandler {
-        when {
-            languageOpen -> languageOpen = false
-            progressOpen -> progressOpen = false
-            shazamOpen -> shazamOpen = false
-            comingSoonOpen -> comingSoonOpen = false
-            else -> onBack()
-        }
-    }
-    val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     val protectionBusy by libraryViewModel.libraryProtectionBusy.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) libraryViewModel.exportLibrary(uri)
     }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ScreenChrome(if (languageOpen) "LANGUAGE" else if (progressOpen) "PROGRESS BAR" else if (shazamOpen) "SHAZAM" else if (comingSoonOpen) "COMING SOON" else "SETTINGS", onBack = { when { languageOpen -> languageOpen = false; progressOpen -> progressOpen = false; shazamOpen -> shazamOpen = false; comingSoonOpen -> comingSoonOpen = false; else -> onBack() } }) {
-            Column(
-                Modifier.fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (shazamOpen) {
-                    ShazamSettingsContent(recognitionRepository)
-                } else if (comingSoonOpen) {
-                    ComingSoonContent()
-                } else if (progressOpen) {
-                    Text("GLOBAL STYLE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Use global style when no local override exists")
-                        androidx.compose.material3.Switch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
-                    }
-                    Text("SEGMENTS", style = MaterialTheme.typography.titleMedium)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ProgressSegmentStyle.entries.forEach { item ->
-                            androidx.compose.material3.FilterChip(progress.segmentStyle == item, { scope.launch { progressBarSettings.setSegmentStyle(item) } }, label = { Text(item.name) })
-                        }
-                    }
-                    Text("PROGRESS STYLE", style = MaterialTheme.typography.titleMedium)
-                    ProgressBarStyle.entries.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { item ->
-                                androidx.compose.material3.FilterChip(progress.barStyle == item, { scope.launch { progressBarSettings.setBarStyle(item) } }, label = { Text(item.name) }, modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                    Text("The global style is used unless a track or playlist overrides it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (languageOpen) {
-                    Button(onClick = { }, modifier = Modifier.fillMaxWidth()) {
-                        Text("РУССКИЙ", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = { }, modifier = Modifier.fillMaxWidth()) {
-                        Text("ENGLISH", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Button(onClick = onOpenRemote, modifier = Modifier.fillMaxWidth()) { Text("ONLINE LISTENING") }
-                    Button(onClick = onOpenWrapped, modifier = Modifier.fillMaxWidth()) { Text("LISTENING HISTORY") }
-                    Button(onClick = { protectionOpen = true }, enabled = !protectionBusy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (protectionBusy) "LIBRARY BUSY…" else "BACKUP LIBRARY")
-                    }
-                    Button(onClick = { languageOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("LANGUAGE", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = { progressOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("PROGRESS BAR", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = { shazamOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("SHAZAM", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = onOpenDeviceProfiles, modifier = Modifier.fillMaxWidth()) {
-                        Text("ACOUSTIC LAB", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = onOpenIntegrations, modifier = Modifier.fillMaxWidth()) {
-                        Text("INTEGRATIONS", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = { comingSoonOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("COMING SOON", fontWeight = FontWeight.Bold)
+    BackHandler {
+        if (page == SettingsPage.HUB) onBack() else page = SettingsPage.HUB
+    }
+    Surface(Modifier.fillMaxSize(), color = NothingBlack) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)) {
+            SettingsHeader(
+                title = when (page) {
+                    SettingsPage.HUB -> "SETTINGS"
+                    SettingsPage.LANGUAGE -> "LANGUAGE"
+                    SettingsPage.APPEARANCE -> "APPEARANCE"
+                    SettingsPage.PLAYBACK -> "PLAYBACK"
+                    SettingsPage.STORAGE -> "STORAGE"
+                    SettingsPage.PERFORMANCE -> "PERFORMANCE"
+                    SettingsPage.PRIVACY -> "PRIVACY"
+                    SettingsPage.ABOUT -> "ABOUT"
+                },
+                onBack = { if (page == SettingsPage.HUB) onBack() else page = SettingsPage.HUB },
+            )
+            if (page == SettingsPage.HUB) {
+                SettingsHub(onOpenIntegrations) { page = it }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 180.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (page) {
+                        SettingsPage.LANGUAGE -> LanguagePage()
+                        SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings)
+                        SettingsPage.PLAYBACK -> PlaybackPage()
+                        SettingsPage.STORAGE -> StoragePage(protectionBusy) { protectionOpen = true }
+                        SettingsPage.PERFORMANCE -> PerformancePage()
+                        SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped)
+                        SettingsPage.ABOUT -> AboutPage()
+                        SettingsPage.HUB -> Unit
                     }
                 }
             }
@@ -155,26 +158,400 @@ fun SettingsScreen(
     }
 }
 
+
 @Composable
-private fun ComingSoonContent() {
-    Text("INTEGRATIONS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text("Planned metadata, scrobbling and artwork services. No connections are active yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val services = listOf(
+private fun SettingsHeader(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NothingRed)
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
+        }
+        Spacer(Modifier.size(48.dp))
+    }
+}
+
+
+@Composable
+private fun ColumnScope.SettingsHub(onOpenIntegrations: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+    Column(Modifier.weight(1f).padding(bottom = 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("APPEARANCE", SettingsGlyph.APPEARANCE, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.APPEARANCE) }
+            SettingsTile("LANGUAGE", SettingsGlyph.LANGUAGE, Modifier.weight(1f).fillMaxHeight(), "APP LANGUAGE") { onOpen(SettingsPage.LANGUAGE) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("INTEGRATIONS", SettingsGlyph.INTEGRATIONS, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenIntegrations)
+            SettingsTile("PLAYBACK", SettingsGlyph.PLAYBACK, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.PLAYBACK) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("STORAGE", SettingsGlyph.STORAGE, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.STORAGE) }
+            SettingsTile("PERFORMANCE", SettingsGlyph.PERFORMANCE, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.PERFORMANCE) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("PRIVACY", SettingsGlyph.PRIVACY, Modifier.weight(1f).fillMaxHeight()) { onOpen(SettingsPage.PRIVACY) }
+            SettingsTile("ABOUT", SettingsGlyph.ABOUT, Modifier.weight(1f).fillMaxHeight(), BuildConfig.VERSION_NAME.substringBefore('-')) { onOpen(SettingsPage.ABOUT) }
+        }
+    }
+}
+
+
+@Composable
+private fun SettingsTile(title: String, glyph: SettingsGlyph, modifier: Modifier, subtitle: String? = null, onClick: () -> Unit) {
+    Column(
+        modifier.clip(tileShape).background(NothingSurface).clickable(onClick = onClick).padding(14.dp),
+    ) {
+        Text(title, color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 0.4.sp)
+        if (subtitle != null) {
+            Text(subtitle, color = NothingGray, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        SettingsGlyphArt(glyph, Modifier.fillMaxWidth().height(72.dp))
+    }
+}
+
+
+@Composable
+private fun SettingsGlyphArt(glyph: SettingsGlyph, modifier: Modifier) {
+    Canvas(modifier) {
+        when (glyph) {
+            SettingsGlyph.APPEARANCE -> drawAppearanceBar()
+            SettingsGlyph.LANGUAGE -> drawLanguageMark()
+            SettingsGlyph.INTEGRATIONS -> drawIntegrationGraph()
+            SettingsGlyph.PLAYBACK -> drawPlaybackMark()
+            SettingsGlyph.STORAGE -> drawStorageStack()
+            SettingsGlyph.PERFORMANCE -> drawPerformanceChip()
+            SettingsGlyph.PRIVACY -> drawPrivacyLock()
+            SettingsGlyph.ABOUT -> drawVinyl()
+        }
+    }
+}
+
+
+private fun DrawScope.drawAppearanceBar() {
+    val colors = listOf(Color.White, Color.White, Color(0xFFD5D5D5), Color(0xFF8A8A8A), NothingRed, NothingRed, NothingRed)
+    val gap = 4.dp.toPx()
+    val height = 16.dp.toPx()
+    val width = (size.width - gap * (colors.size - 1)) / colors.size
+    val top = size.height - height
+    colors.forEachIndexed { index, color ->
+        drawRoundRect(color, Offset(index * (width + gap), top), Size(width, height), CornerRadius(3.dp.toPx()))
+    }
+}
+
+
+private fun DrawScope.drawLanguageMark() {
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = android.graphics.Color.WHITE
+        textSize = 34.dp.toPx()
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+    }
+    val slash = android.graphics.Paint(paint).apply { color = android.graphics.Color.parseColor("#E51D2A") }
+    val baseline = size.height * 0.72f
+    drawContext.canvas.nativeCanvas.drawText("A", size.width * 0.08f, baseline, paint)
+    drawContext.canvas.nativeCanvas.drawText("/", size.width * 0.38f, baseline, slash)
+    drawContext.canvas.nativeCanvas.drawText("Я", size.width * 0.58f, baseline, paint)
+}
+
+
+private fun DrawScope.drawIntegrationGraph() {
+    val center = Offset(size.width * 0.5f, size.height * 0.55f)
+    val nodes = listOf(
+        Offset(size.width * 0.18f, size.height * 0.28f),
+        Offset(size.width * 0.82f, size.height * 0.22f),
+        Offset(size.width * 0.16f, size.height * 0.78f),
+        Offset(size.width * 0.78f, size.height * 0.8f),
+    )
+    nodes.forEach { node ->
+        drawLine(NothingWhite, center, node, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(NothingWhite, 7.dp.toPx(), node, style = Stroke(2.dp.toPx()))
+    }
+    drawCircle(NothingRed, 8.dp.toPx(), center)
+}
+
+
+private fun DrawScope.drawPlaybackMark() {
+    val top = size.height * 0.22f
+    val triangle = Path().apply {
+        moveTo(size.width * 0.08f, top)
+        lineTo(size.width * 0.34f, size.height * 0.55f)
+        lineTo(size.width * 0.08f, size.height * 0.88f)
+        close()
+    }
+    drawPath(triangle, NothingWhite, style = Stroke(2.dp.toPx()))
+    drawLine(NothingRed, Offset(size.width * 0.46f, top), Offset(size.width * 0.46f, size.height * 0.9f), 2.dp.toPx())
+    val bars = listOf(0.28f, 0.42f, 0.34f, 0.62f, 0.78f)
+    bars.forEachIndexed { index, fraction ->
+        val x = size.width * (0.58f + index * 0.09f)
+        val barHeight = size.height * fraction
+        drawRoundRect(
+            if (index >= 3) NothingRed else Color(0xFFBDBDBD),
+            Offset(x, size.height * 0.9f - barHeight),
+            Size(6.dp.toPx(), barHeight),
+            CornerRadius(2.dp.toPx()),
+        )
+    }
+}
+
+
+private fun DrawScope.drawStorageStack() {
+    val layers = listOf(NothingWhite to false, Color(0xFF8A8A8A) to true, NothingRed to true)
+    layers.forEachIndexed { index, (color, filled) ->
+        val top = size.height * (0.08f + index * 0.28f)
+        val path = Path().apply {
+            moveTo(size.width * 0.5f, top)
+            lineTo(size.width * 0.92f, top + 16.dp.toPx())
+            lineTo(size.width * 0.5f, top + 32.dp.toPx())
+            lineTo(size.width * 0.08f, top + 16.dp.toPx())
+            close()
+        }
+        if (filled) drawPath(path, color) else drawPath(path, color, style = Stroke(2.dp.toPx()))
+    }
+}
+
+
+private fun DrawScope.drawPerformanceChip() {
+    val left = size.width * 0.22f
+    val top = size.height * 0.18f
+    val chip = Size(size.width * 0.56f, size.height * 0.64f)
+    drawRoundRect(NothingWhite, Offset(left, top), chip, CornerRadius(10.dp.toPx()), style = Stroke(2.dp.toPx()))
+    repeat(4) { column ->
+        repeat(3) { row ->
+            val point = Offset(left + chip.width * (0.22f + column * 0.18f), top + chip.height * (0.28f + row * 0.22f))
+            drawCircle(if ((column + row) % 2 == 0) NothingRed else Color(0xFF3A3A3A), 3.dp.toPx(), point)
+        }
+    }
+    val ticks = listOf(0.18f, 0.4f, 0.62f, 0.84f)
+    ticks.forEach { fraction ->
+        drawLine(NothingWhite, Offset(left + chip.width * fraction, top - 8.dp.toPx()), Offset(left + chip.width * fraction, top - 2.dp.toPx()), 1.5.dp.toPx())
+        drawLine(NothingWhite, Offset(left + chip.width * fraction, top + chip.height + 2.dp.toPx()), Offset(left + chip.width * fraction, top + chip.height + 8.dp.toPx()), 1.5.dp.toPx())
+    }
+}
+
+
+private fun DrawScope.drawPrivacyLock() {
+    val bodyTop = size.height * 0.42f
+    drawRoundRect(NothingWhite, Offset(size.width * 0.22f, bodyTop), Size(size.width * 0.56f, size.height * 0.5f), CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
+    drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.32f, size.height * 0.08f), Size(size.width * 0.36f, size.height * 0.48f), style = Stroke(2.dp.toPx()))
+    drawCircle(NothingRed, 4.dp.toPx(), Offset(size.width * 0.5f, bodyTop + size.height * 0.22f))
+}
+
+
+private fun DrawScope.drawVinyl() {
+    val center = Offset(size.width * 0.72f, size.height * 0.62f)
+    val radius = size.minDimension * 0.42f
+    drawCircle(Color(0xFF2A2A2A), radius, center)
+    drawCircle(Color(0xFF3A3A3A), radius * 0.72f, center, style = Stroke(1.dp.toPx()))
+    drawCircle(Color(0xFF111111), radius * 0.34f, center)
+    drawCircle(NothingRed, radius * 0.16f, center)
+}
+
+
+@Composable
+private fun LanguagePage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsNote("Additional localizations are added as they are implemented.")
+        SettingsLines(listOf("System language", "English", "Russian"))
+    }
+}
+
+
+@Composable
+private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository) {
+    val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
+    val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text("PROGRESS BAR", color = NothingWhite, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Use global style", color = NothingWhite)
+        Switch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
+    }
+    Text("SEGMENTS", color = NothingGray, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProgressSegmentStyle.entries.forEach { item ->
+            FilterChip(progress.segmentStyle == item, { scope.launch { progressBarSettings.setSegmentStyle(item) } }, label = { Text(item.name) })
+        }
+    }
+    Text("STYLE", color = NothingGray, fontSize = 12.sp)
+    ProgressBarStyle.entries.chunked(3).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { item ->
+                FilterChip(progress.barStyle == item, { scope.launch { progressBarSettings.setBarStyle(item) } }, label = { Text(item.name) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+    SettingsNote("The global style is used unless a track or playlist overrides it.")
+    SettingsLines(
+        listOf(
+            "Color theme: Black, AMOLED, System",
+            "Accent color",
+            "Mini player style",
+            "Now playing style",
+            "Library card size",
+            "Cover display",
+            "Bottom navigation",
+            "Animation intensity",
+            "Haptic feedback",
+            "Text size",
+        ),
+    )
+    }
+}
+
+
+@Composable
+private fun PlaybackPage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    SettingsNote("Equalizer, crossfade, speed, pitch and DSP stay in Studio. These choices do not change the sound.")
+    SettingsLines(
+        listOf(
+            "Resume playback after restart",
+            "Remember track position",
+            "Play when headphones connect",
+            "Pause when headphones disconnect",
+            "Incoming call behavior",
+            "Headset button actions",
+            "Queue after playback ends",
+            "Player notification",
+        ),
+    )
+    }
+}
+
+
+@Composable
+private fun StoragePage(busy: Boolean, onExport: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    SettingsAction(if (busy) "Library busy" else "Export library", "Create a separate copy of the local library", enabled = !busy, onClick = onExport)
+    SettingsLines(
+        listOf(
+            "Library folders",
+            "Downloads folder",
+            "Directories excluded from scanning",
+            "Cache size",
+            "Cache size limit",
+            "Clear temporary files",
+            "Disk space used",
+            "Automatic library scan",
+        ),
+    )
+    }
+}
+
+
+@Composable
+private fun PerformancePage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    SettingsNote("Performance modes change background work and visuals. They do not reduce audio quality.")
+    SettingsLines(
+        listOf(
+            "Mode: Balanced, Performance, Battery saver",
+            "Limit background DNA analysis",
+            "Limit background scanning",
+            "Visual refresh rate",
+            "Cover cache",
+            "Safe mode",
+            "Diagnostic logs",
+            "Export system diagnostics",
+        ),
+    )
+    }
+}
+
+
+@Composable
+private fun PrivacyPage(onOpenHistory: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    SettingsAction("Listening history", "Open saved history, sessions and tracks", onClick = onOpenHistory)
+    SettingsLines(
+        listOf(
+            "Android permissions",
+            "Save listening statistics",
+            "External API use",
+            "Automatic metadata search",
+            "Clear saved credentials",
+            "Diagnostic data",
+        ),
+    )
+    }
+}
+
+
+@Composable
+private fun AboutPage() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    SettingsLines(
+        listOf(
+            "Version ${BuildConfig.VERSION_NAME}",
+            "Build ${BuildConfig.VERSION_CODE}",
+            "Libraries: Media3, Jetpack Compose, Room",
+            "Developer: Noloquideus",
+        ),
+    )
+    SettingsAction("Check for updates", updateStatus, onClick = {
+        updateStatus = "CHECKING"
+        scope.launch {
+            val tag = GitHubUpdateChecker.check(context, force = true)
+            updateStatus = if (tag == null) "No newer release" else "Update $tag"
+        }
+    })
+    SettingsAction("Changelog", onClick = { context.openLink("https://github.com/Noloquideus/nothing-player/releases") })
+    SettingsAction("GitHub", onClick = { context.openLink("https://github.com/Noloquideus/nothing-player") })
+    SettingsAction("Report a bug", onClick = { context.openLink("https://github.com/Noloquideus/nothing-player/issues") })
+    Text("COMING SOON", color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+    SettingsNote("Planned metadata, scrobbling and artwork services. No connections are active yet.")
+    listOf(
         "ListenBrainz" to "Listening history, recommendations and playlists",
         "Last.fm" to "Scrobbling, charts and music statistics",
         "MusicBrainz" to "Artist, release, ISRC and recording identification",
         "Cover Art Archive" to "Album artwork linked to MusicBrainz releases",
-        "Wikidata" to "Additional artist, genre and related-resource metadata",
-    )
-    services.forEach { (name, description) ->
-        Button(onClick = { }, modifier = Modifier.fillMaxWidth(), enabled = false) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(name, fontWeight = FontWeight.Bold)
-                Text(description, style = MaterialTheme.typography.bodySmall)
-            }
+        "Wikidata" to "Artist, genre and related metadata",
+    ).forEach { (name, description) ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(name, color = NothingWhite, fontWeight = FontWeight.Bold)
+            Text(description, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    }
+}
+
+
+@Composable
+private fun SettingsLines(lines: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        lines.forEach { line ->
+            Text(line, color = NothingGray, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
+
+
+@Composable
+private fun SettingsNote(text: String) {
+    Text(text, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+}
+
+
+@Composable
+private fun SettingsAction(title: String, detail: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).clickable(enabled = enabled, onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, color = if (enabled) NothingWhite else NothingGray, fontWeight = FontWeight.Bold)
+        if (!detail.isNullOrBlank()) Text(detail, color = NothingGray, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+
+private fun android.content.Context.openLink(url: String) {
+    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+}
+
 
 @Composable
 fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) {
@@ -186,6 +563,7 @@ fun ShazamSettingsScreen(repository: RecognitionRepository, onBack: () -> Unit) 
         }
     }
 }
+
 
 @Composable
 private fun ShazamSettingsContent(repository: RecognitionRepository) {
@@ -216,7 +594,7 @@ private fun ShazamSettingsContent(repository: RecognitionRepository) {
                 if (repository.configured(source)) "READY" else "KEY NEEDED",
                 modifier = Modifier.padding(top = 16.dp),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (repository.configured(source)) dev.noloquideus.nothingplayer.ui.theme.NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (repository.configured(source)) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

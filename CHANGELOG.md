@@ -8,6 +8,10 @@ All notable changes to Nothing Player are documented here.
 
 - Restore the previous DSP engine with its own format and settings after a failed pre-audio replacement.
 
+### Changed
+
+- Rebuild Settings as Appearance, Language, Integrations, Playback, Storage, Performance, Privacy and About. Keep Integrations, and move Coming soon into About.
+
 ## [0.10.40] - 2026-12-21
 
 ### Fixed
