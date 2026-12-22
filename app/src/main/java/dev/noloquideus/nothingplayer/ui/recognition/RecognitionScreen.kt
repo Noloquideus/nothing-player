@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,10 +36,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.LinearEasing
@@ -47,7 +46,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
-import androidx.compose.ui.draw.blur
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
@@ -142,30 +140,9 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                     )
                 }
                 val motion = LocalMotionSettings.current
-                val overlay = MotionEffect.RECOGNITION_OVERLAY
                 val result = MotionEffect.RECOGNITION_RESULT
-                val controlsBlur by animateDpAsState(if (state.busy) 16.dp else 0.dp, motion.tween(overlay, 350), label = "recognition-controls-blur")
-                AnimatedVisibility(
-                    visible = !state.busy,
-                    enter = if (motion.enabled(overlay)) fadeIn(motion.tween(overlay, 250)) + scaleIn(motion.tween(overlay, 250), initialScale = .96f) else EnterTransition.None,
-                    exit = if (motion.enabled(overlay)) fadeOut(motion.tween(overlay, 350)) + shrinkVertically(motion.tween(overlay, 350)) else ExitTransition.None,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().blur(controlsBlur),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f).height(52.dp)) {
-                            Text(tr("SHAZAM SETTINGS"), textAlign = TextAlign.Center)
-                        }
-                        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f).height(52.dp)) {
-                            Text(tr("FROM FILE"))
-                        }
-                    }
-                }
-                if (state.busy) {
-                    if (state.status.isNotBlank()) Text(tr(state.status), color = NothingGray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    TextButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) { Text(tr("CANCEL")) }
-                } else if (state.status.isNotBlank()) Text(state.status, color = NothingRed)
+                RecognitionControls(state.busy, state.status, onOpenSettings, { picker.launch(arrayOf("audio/*")) }, vm::cancel)
+                if (!state.busy && state.status.isNotBlank()) Text(state.status, color = NothingRed)
                 state.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 state.results.forEachIndexed { index, match ->
                     val visibility = remember(match) { MutableTransitionState(!motion.enabled(result) && !state.busy) }
@@ -203,4 +180,48 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
     // The legacy full-screen listening overlay remains available in
     // RecognitionListeningOverlay.kt, but the Shazam flow now stays on the
     // animated Nothing button screen.
+}
+
+@Composable
+private fun RecognitionControls(
+    busy: Boolean,
+    status: String,
+    onOpenSettings: () -> Unit,
+    onFile: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val motion = LocalMotionSettings.current
+    val overlay = MotionEffect.RECOGNITION_OVERLAY
+    // Keep controls and listening status in the same slot. A fade/scale
+    // is handled by the compositor instead of applying an animated blur
+    // and remeasuring the scrolling column on every frame.
+    Box(Modifier.fillMaxWidth().heightIn(min = 88.dp), contentAlignment = Alignment.TopCenter) {
+        AnimatedVisibility(
+            visible = !busy,
+            enter = if (motion.enabled(overlay)) fadeIn(motion.tween(overlay, 250)) + scaleIn(motion.tween(overlay, 250), initialScale = .96f) else EnterTransition.None,
+            exit = if (motion.enabled(overlay)) fadeOut(motion.tween(overlay, 250)) + scaleOut(motion.tween(overlay, 250), targetScale = .96f) else ExitTransition.None,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(onClick = onOpenSettings, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
+                    Text(tr("SHAZAM SETTINGS"), textAlign = TextAlign.Center)
+                }
+                OutlinedButton(onClick = onFile, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
+                    Text(tr("FROM FILE"))
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = busy,
+            enter = if (motion.enabled(overlay)) fadeIn(motion.tween(overlay, 250)) else EnterTransition.None,
+            exit = if (motion.enabled(overlay)) fadeOut(motion.tween(overlay, 180)) else ExitTransition.None,
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (status.isNotBlank()) Text(tr(status), color = NothingGray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                TextButton(onClick = onCancel, enabled = busy, modifier = Modifier.fillMaxWidth()) { Text(tr("CANCEL")) }
+            }
+        }
+    }
 }
