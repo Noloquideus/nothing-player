@@ -134,7 +134,7 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
                     onRegenerate = { id -> scope.launch { runCatching { repository.regenerateMeasurement(id) }.onFailure { error = it.message } } },
                 )
                 AcousticLabTab.COMPARE -> ProfileCompare(profiles)
-                AcousticLabTab.CONVOLUTION -> ConvolutionInfo()
+                AcousticLabTab.CONVOLUTION -> ConvolutionStudioPanel()
                 }
             } }
         }
@@ -332,7 +332,6 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
     }
 }
 
-@Composable private fun ConvolutionInfo() { CardColumn { Text(tr("CONVOLUTION"), style = MaterialTheme.typography.headlineSmall); Text(tr("FIR impulse-response processing"), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(tr("The realtime engine supports adaptive FIR lengths and preserves the selected correction chain.")); Text(tr("External WAV impulse import is ready for the next storage layer."), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
 @Composable private fun DeviceList(profiles: List<AudioDeviceProfile>, selected: String?, onAdd: () -> Unit, onImport: () -> Unit, onOpen: (AudioDeviceProfile) -> Unit, onSelect: (AudioDeviceProfile) -> Unit, onDelete: (String) -> Unit) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("MY DEVICES", style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = onAdd) { Text("+ ADD") } }; profiles.forEach { p -> Surface(onClick = { onOpen(p) }, modifier = Modifier.fillMaxWidth(), color = NothingSurface, shape = RoundedCornerShape(14.dp)) { Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)) { Text(p.name, style = MaterialTheme.typography.titleSmall); Text("${p.deviceKind} · ${p.source.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }; FilterChip(selected == p.id, { onSelect(p) }, label = { Text(if (selected == p.id) "ACTIVE" else "USE") }) } } }; OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("IMPORT PROFILE") } }
 

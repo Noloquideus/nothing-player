@@ -24,6 +24,12 @@ class PlaybackRuntime {
     private val _globalEqualizerSettings = MutableStateFlow(EqualizerSettings())
     val globalEqualizerSettings = _globalEqualizerSettings.asStateFlow()
 
+    private val _smartGainPlans = MutableStateFlow<Map<String, SmartGainResult>>(emptyMap())
+    val smartGainPlans = _smartGainPlans.asStateFlow()
+    fun setSmartGainPlans(plans: Map<String, SmartGainResult>) { _smartGainPlans.value = plans }
+    fun smartGainForMediaId(id: String?): SmartGainResult =
+        if (PureAudioState.isBypassed) SmartGainResult() else id?.let { _smartGainPlans.value[it] } ?: SmartGainResult()
+
     private val _pauseAtEnd = MutableStateFlow(false)
     val pauseAtEnd = _pauseAtEnd.asStateFlow()
 

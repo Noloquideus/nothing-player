@@ -41,8 +41,11 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
+    private val smartGainProcessor = SmartGainAudioProcessor()
+    private lateinit var pureAudio: PureAudioController
     private val parametricEq = ParametricEqAudioProcessor()
-    private val nativeDsp = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
+    private val nativeRouter = NativeRealtimeDspRouter()
+    private val nativeDsp = NativeRealtimeAudioProcessor(nativeRouter)
     private val runtime get() = (application as NothingPlayerApplication).playbackRuntime
     private lateinit var audioManager: AudioManager
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -63,6 +66,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
+        pureAudio = PureAudioController(this, runtime)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         playbackPreferences = dev.noloquideus.nothingplayer.settings.PlaybackPreferences(this)
         playbackPreferences.register(playbackPreferenceListener)
@@ -77,8 +81,9 @@ class PlaybackService : MediaLibraryService() {
         }
         equalizer.setParametricProcessor(parametricEq)
         player = ExoPlayer.Builder(this)
-            .setRenderersFactory(ParametricEqRenderersFactory(this, parametricEq, nativeDsp))
+            .setRenderersFactory(PureAudioRenderersFactory(this, pureAudio, smartGainProcessor, parametricEq, nativeDsp))
             .build().also { exoPlayer ->
+            SignalPathTracker.attach(exoPlayer, nativeRouter::signalPathSnapshot)
             exoPlayer.pauseAtEndOfMediaItems = false
             exoPlayer.skipSilenceEnabled = false
             exoPlayer.setAudioAttributes(
@@ -98,12 +103,13 @@ class PlaybackService : MediaLibraryService() {
             })
             exoPlayer.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                    smartGainProcessor.setGain(runtime.smartGainForMediaId(mediaItem?.mediaId).multiplier)
                     errorMediaId = null
                     errorAttempts = 0
                 }
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     runtime.setAudioSessionId(audioSessionId)
-                    equalizer.attach(audioSessionId, runtime.equalizerSettings.value)
+                    if (!PureAudioState.suppressCrossfade) equalizer.attach(audioSessionId, runtime.equalizerSettings.value)
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -150,6 +156,11 @@ class PlaybackService : MediaLibraryService() {
                     if (meaningful) WidgetUpdater.publish(this@PlaybackService, player)
                 }
             })
+        }
+        pureAudio.bind(player) { bypass ->
+            smartGainProcessor.setGain(runtime.smartGainForMediaId(player.currentMediaItem?.mediaId).multiplier)
+            if (bypass) equalizer.suspendSystemEffects()
+            else equalizer.attach(player.audioSessionId, runtime.equalizerSettings.value)
         }
         val sessionActivity = PendingIntent.getActivity(this, 4001, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, object : MediaLibraryService.MediaLibrarySession.Callback {
@@ -198,9 +209,12 @@ class PlaybackService : MediaLibraryService() {
             .build()
         widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
         PcmOwnerCoordinator.setListener {
-            widgetScope.launch { equalizer.apply(runtime.equalizerSettings.value) }
+            widgetScope.launch { if (!PureAudioState.suppressCrossfade) equalizer.apply(runtime.equalizerSettings.value) }
         }
-        widgetScope.launch { runtime.equalizerSettings.collect { nativeDsp.setSettings(it); equalizer.apply(it) } }
+        widgetScope.launch {
+            runtime.smartGainPlans.collect { smartGainProcessor.setGain(runtime.smartGainForMediaId(player.currentMediaItem?.mediaId).multiplier) }
+        }
+        widgetScope.launch { runtime.equalizerSettings.collect { nativeDsp.setSettings(it); if (!PureAudioState.suppressCrossfade) equalizer.apply(it) } }
         widgetJob = widgetScope.launch {
             while (isActive) {
                 delay(2_000L)
@@ -223,11 +237,15 @@ class PlaybackService : MediaLibraryService() {
         if (::playbackPreferences.isInitialized) playbackPreferences.unregister(playbackPreferenceListener)
         mediaSession?.release()
         mediaSession = null
+        pureAudio.close()
+        SignalPathTracker.detach(player)
         player.release()
         super.onDestroy()
     }
 
     private fun reapplyAudioEffects() {
+        if (::pureAudio.isInitialized) pureAudio.onOutputChanged()
+        if (!::player.isInitialized || PureAudioState.suppressCrossfade) return
         val session = player.audioSessionId.takeIf { it > 0 } ?: return
         equalizer.attach(session, runtime.equalizerSettings.value)
     }

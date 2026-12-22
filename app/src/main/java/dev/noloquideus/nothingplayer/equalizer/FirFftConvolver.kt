@@ -4,10 +4,13 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal class FirFftConvolver(private val taps: FloatArray, private val channels: Int) {
-    init { require(taps.isNotEmpty() && channels > 0) }
-    private val tails = Array(channels) { DoubleArray((taps.size - 1).coerceAtLeast(0)) }
-    private val spectra = mutableMapOf<Int, Pair<DoubleArray, DoubleArray>>()
+internal class FirFftConvolver(private val kernels: List<FloatArray>) {
+    constructor(taps: FloatArray, channels: Int) : this(List(channels) { taps })
+    private val channels = kernels.size
+    private val tapCount = kernels.maxOfOrNull(FloatArray::size) ?: 0
+    init { require(tapCount > 0 && channels > 0 && kernels.all { it.isNotEmpty() }) }
+    private val tails = Array(channels) { DoubleArray(tapCount - 1) }
+    private val spectra = mutableMapOf<Pair<Int, Int>, Pair<DoubleArray, DoubleArray>>()
     private val workspaces = mutableMapOf<Int, FftWorkspace>()
     private var outputScratch = FloatArray(0)
 
@@ -32,17 +35,19 @@ internal class FirFftConvolver(private val taps: FloatArray, private val channel
 
 
     private fun processBlock(input: FloatArray, output: FloatArray, offset: Int, frames: Int) {
-        val tailSize = taps.size - 1
+        val tailSize = tapCount - 1
         var fftSize = 1
         while (fftSize < frames + tailSize) fftSize = fftSize shl 1
-        val (tapReal, tapImag) = spectra.getOrPut(fftSize) {
-            val real = DoubleArray(fftSize) { if (it < taps.size) taps[it].toDouble() else 0.0 }
-            val imag = DoubleArray(fftSize)
-            workspace(fftSize).transform(real, imag, false)
-            real to imag
-        }
         val workspace = workspace(fftSize)
         for (channel in 0 until channels) {
+            val taps = kernels[channel]
+            val spectrumChannel = if (taps === kernels[0]) 0 else channel
+            val (tapReal, tapImag) = spectra.getOrPut(spectrumChannel to fftSize) {
+                val real = DoubleArray(fftSize) { if (it < taps.size) taps[it].toDouble() else 0.0 }
+                val imag = DoubleArray(fftSize)
+                workspace.transform(real, imag, false)
+                real to imag
+            }
             val real = workspace.real
             val imag = workspace.imag
             real.fill(0.0)

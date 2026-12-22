@@ -26,6 +26,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import dev.noloquideus.nothingplayer.equalizer.applyCorrectionTo
+import dev.noloquideus.nothingplayer.equalizer.withStudioImpulse
+import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
+import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
+import dev.noloquideus.nothingplayer.data.AppDatabase
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -80,6 +88,22 @@ class PlaybackConnection(
     private val _queueTracks = MutableStateFlow<List<Track>>(emptyList())
     /** The editable queue currently mirrored by the Media3 player. */
     val queueTracks: StateFlow<List<Track>> = _queueTracks.asStateFlow()
+    // Track.equals intentionally omits the audio identity. Smart Gain must not
+    // retain a measurement after replacing the underlying audio with a variant.
+    private data class SmartGainQueue(val tracks: List<Track>, val hashes: Map<String, String>)
+    private val smartGainQueue = MutableStateFlow(SmartGainQueue(emptyList(), emptyMap()))
+
+    private fun updateQueueTracks(tracks: List<Track>) {
+        val oldHashes = smartGainQueue.value.hashes
+        val hashes = tracks.associate { it.uri to AudioDnaRepository.sourceHash(it) }
+        if (hashes != oldHashes) {
+            val oldPlans = runtime.smartGainPlans.value
+            val safe = oldPlans.filterKeys { oldHashes[it] != null && oldHashes[it] == hashes[it] }
+            runtime.setSmartGainPlans(if (smartGainPreferences.settings.value.mode == SmartGainMode.ALBUM) emptyMap() else safe)
+        }
+        smartGainQueue.value = SmartGainQueue(tracks, hashes)
+        _queueTracks.value = tracks
+    }
     val audioSessionId = runtime.audioSessionId
     val serviceIsPlaying = runtime.isPlaying
     private var positionJob: Job? = null
@@ -114,6 +138,77 @@ class PlaybackConnection(
         baseEqualizerProvider = baseEqualizerProvider,
         baseVolumeProvider = ::baseVolume,
     )
+
+    val smartGainPreferences = SmartGainPreferences(appContext)
+    private val _smartGainResult = MutableStateFlow(SmartGainResult())
+    val smartGainResult: StateFlow<SmartGainResult> = _smartGainResult.asStateFlow()
+
+    private data class GainPlanInput(
+        val settings: SmartGainSettings,
+        val queue: SmartGainQueue,
+        val collection: Set<String>?,
+        val profiles: List<AudioDnaEntity>,
+        val currentSettings: EqualizerSettings,
+    )
+
+    init {
+        scope.launch {
+            val db = AppDatabase.get(appContext)
+            val albumMembers = combine(_activeAlbumId, db.albumDao().observeAllTracks()) { id, members ->
+                id?.let { active -> members.filter { it.albumId == active }.map { it.trackUri }.toSet() }
+            }
+            var previousEq: EqualizerSettings? = null
+            combine(smartGainPreferences.settings, smartGainQueue, albumMembers,
+                db.audioDnaDao().observeAll(), runtime.equalizerSettings
+            ) { settings, queue, members, profiles, eq ->
+                GainPlanInput(settings, queue, members, profiles, eq)
+            }.collectLatest { input ->
+                if (input.settings.mode == SmartGainMode.OFF || input.queue.tracks.isEmpty()) {
+                    runtime.setSmartGainPlans(emptyMap())
+                    updateSmartGainResult(_controller.value?.currentMediaItem?.mediaId)
+                    return@collectLatest
+                }
+                // During coefficient recalculation don't retain an old positive
+                // gain after a potentially stronger EQ or output profile.
+                if (previousEq != input.currentSettings && input.settings.autoHeadroom) {
+                    runtime.setSmartGainPlans(runtime.smartGainPlans.value.mapValues { (_, v) ->
+                        if (v.appliedDb > 0f) v.copy(appliedDb = 0f) else v
+                    })
+                }
+                previousEq = input.currentSettings
+                val device = deviceProfileProvider()
+                val base = baseEqualizerProvider()
+                val plans = withContext(Dispatchers.Default) {
+                    SmartGainPlanner.plans(
+                        input.settings, input.queue.tracks, input.profiles,
+                        input.collection != null && input.collection.isNotEmpty() && input.collection == input.queue.hashes.keys,
+                    ) { track ->
+                        val trackBase = track.personalSettings().equalizer ?: base
+                        (device?.applyCorrectionTo(trackBase) ?: trackBase).withStudioImpulse()
+                    }
+                }
+                if (smartGainQueue.value == input.queue && smartGainPreferences.settings.value == input.settings) {
+                    runtime.setSmartGainPlans(plans)
+                    updateSmartGainResult(_controller.value?.currentMediaItem?.mediaId)
+                }
+            }
+        }
+    }
+
+    private fun updateSmartGainResult(id: String?) {
+        val settings = smartGainPreferences.settings.value
+        _smartGainResult.value = when {
+            settings.mode == SmartGainMode.OFF || PureAudioState.isBypassed -> SmartGainResult()
+            id == null -> SmartGainResult(source = SmartGainSource.UNMEASURED)
+            else -> runtime.smartGainForMediaId(id).takeUnless { it.source == SmartGainSource.OFF } ?: SmartGainResult(source = SmartGainSource.UNMEASURED)
+        }
+    }
+
+    fun setSmartGainSettings(value: SmartGainSettings) {
+        smartGainPreferences.set(value)
+        if (value.mode == SmartGainMode.OFF) runtime.setSmartGainPlans(emptyMap())
+        updateSmartGainResult(_controller.value?.currentMediaItem?.mediaId)
+    }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -197,7 +292,7 @@ class PlaybackConnection(
                 )
                 .build()
         }
-        _queueTracks.value = tracks.filter(Track::isAvailable)
+        updateQueueTracks(tracks.filter(Track::isAvailable))
         val existing = (0 until player.mediaItemCount).map(player::getMediaItemAt)
         if (items.map(MediaItem::mediaId).toSet() == existing.map(MediaItem::mediaId).toSet()) {
             val savedPosition = player.currentPosition.coerceAtLeast(0L)
@@ -271,7 +366,7 @@ class PlaybackConnection(
         crossfadeController.cancel()
         val player = _controller.value ?: return
         setActiveAlbum(null)
-        _queueTracks.value = emptyList()
+        updateQueueTracks(emptyList())
         val mediaId = "$RADIO_MEDIA_PREFIX${station.stationUuid}"
         val current = player.currentMediaItem
         if (current?.mediaId == mediaId && current.localConfiguration?.uri?.toString() == resolvedUrl) {
@@ -305,7 +400,7 @@ class PlaybackConnection(
         crossfadeController.cancel()
         val player = _controller.value ?: return
         setActiveAlbum(null)
-        _queueTracks.value = emptyList()
+        updateQueueTracks(emptyList())
         val items = queue.map { item ->
             MediaItem.Builder()
                 .setMediaId("$REMOTE_MEDIA_PREFIX${item.accountId}:${item.id}")
@@ -380,14 +475,14 @@ class PlaybackConnection(
         if (source != current && current >= 0) {
             val target = (current + 1).coerceAtMost(player.mediaItemCount - 1)
             player.moveMediaItem(source, target)
-            _queueTracks.value = _queueTracks.value.toMutableList().apply { add(target, removeAt(indexOfFirst { it.uri == track.uri })) }
+            updateQueueTracks(_queueTracks.value.toMutableList().apply { add(target, removeAt(indexOfFirst { it.uri == track.uri })) })
         }
     }
     fun addToQueue(track: Track) {
         val player = _controller.value ?: return
         if ((0 until player.mediaItemCount).any { player.getMediaItemAt(it).mediaId == track.uri }) return
         player.addMediaItem(mediaItem(track))
-        _queueTracks.value = _queueTracks.value + track
+        updateQueueTracks(_queueTracks.value + track)
     }
     fun setRepeatMode(mode: Int) {
         _controller.value?.let { player ->
@@ -421,7 +516,7 @@ class PlaybackConnection(
         val index = (0 until player.mediaItemCount).indexOfFirst { player.getMediaItemAt(it).mediaId == mediaId }
         if (index >= 0) {
             player.removeMediaItem(index)
-            _queueTracks.value = _queueTracks.value.filterNot { it.uri == mediaId }
+            updateQueueTracks(_queueTracks.value.filterNot { it.uri == mediaId })
         }
     }
 
@@ -430,7 +525,7 @@ class PlaybackConnection(
         val queue = _queueTracks.value
         if (from !in queue.indices || to !in queue.indices || from == to) return
         player.moveMediaItem(from, to)
-        _queueTracks.value = queue.toMutableList().apply { add(to, removeAt(from)) }
+        updateQueueTracks(queue.toMutableList().apply { add(to, removeAt(from)) })
     }
 
     private fun startPositionUpdates() {
@@ -455,6 +550,7 @@ class PlaybackConnection(
             player.seekTo(loopStartMs!!)
         }
         val mediaId = player.currentMediaItem?.mediaId
+        updateSmartGainResult(mediaId)
         val resolvedCrossfade = effectiveCrossfade(mediaId)
         val position = player.currentPosition.coerceAtLeast(0L)
         if (mediaId != null && (mediaId != persistedMediaId || abs(position - persistedPosition) >= 1_000L || player.isPlaying != persistedPlaying || player.repeatMode != persistedRepeatMode)) {
@@ -510,7 +606,7 @@ class PlaybackConnection(
     private fun effectiveCrossfade(mediaId: String?): ResolvedCrossfade {
         val override = mediaId?.let(trackCrossfades::get)
         return ResolvedCrossfade(
-            enabled = override?.enabled ?: crossfadeEnabled,
+            enabled = !PureAudioState.suppressCrossfade && (override?.enabled ?: crossfadeEnabled),
             durationMs = (override?.durationMs ?: crossfadeDurationMs).coerceIn(1_000L, 12_000L),
             overridden = override?.enabled != null,
         )
@@ -524,6 +620,7 @@ class PlaybackConnection(
 
     private fun setActiveAlbum(albumId: Long?) {
         if (_activeAlbumId.value == albumId) return
+        if (smartGainPreferences.settings.value.mode == SmartGainMode.ALBUM) runtime.setSmartGainPlans(emptyMap())
         _activeAlbumId.value = albumId
         resumePrefs.edit().putLong(KEY_ALBUM_ID, albumId ?: -1L).apply()
     }

@@ -67,7 +67,7 @@ object DspPerformanceMonitor {
 
 
     fun recordAllocation(count: Int = 1) {
-        if (count > 0) allocations.addAndGet(count)
+        if (count > 0 && !DspRuntimeStatusRegistry.isOfflineDiagnostic()) allocations.addAndGet(count)
     }
 
 
@@ -120,7 +120,7 @@ object DspPerformanceMonitor {
 
 
     fun recordJni(elapsedNs: Long) {
-        jniMs = elapsedNs / 1_000_000f
+        if (!DspRuntimeStatusRegistry.isOfflineDiagnostic()) jniMs = elapsedNs / 1_000_000f
     }
 
 

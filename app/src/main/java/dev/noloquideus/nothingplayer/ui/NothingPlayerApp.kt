@@ -70,7 +70,11 @@ import dev.noloquideus.nothingplayer.ui.player.PlayerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerScreen
 import dev.noloquideus.nothingplayer.ui.equalizer.EqualizerViewModel
 import dev.noloquideus.nothingplayer.ui.equalizer.DeviceProfilesScreen
+import dev.noloquideus.nothingplayer.ui.equalizer.SmartGainScreen
+import dev.noloquideus.nothingplayer.ui.equalizer.DspBattleScreen
 import dev.noloquideus.nothingplayer.ui.audiolab.AudioLabScreen
+import dev.noloquideus.nothingplayer.ui.audiolab.SignalPathScreen
+import dev.noloquideus.nothingplayer.ui.audiolab.PureAudioScreen
 import dev.noloquideus.nothingplayer.ui.dsp.DspPerformanceScreen
 import dev.noloquideus.nothingplayer.ui.mixer.MixerScreen
 import dev.noloquideus.nothingplayer.ui.radio.RadioScreen
@@ -133,6 +137,10 @@ private object Routes {
     const val Settings = "settings"
     const val DeviceProfiles = "device_profiles"
     const val DspPerformance = "dsp_performance"
+    const val SmartGain = "smart_gain"
+    const val DspBattle = "dsp_battle"
+    const val SignalPath = "signal_path"
+    const val PureAudio = "pure_audio"
     const val Integrations = "integrations"
     const val Shazam = "shazam"
 }
@@ -141,7 +149,7 @@ private fun navigationIndex(route: String?): Int = when (route) {
     Routes.Library, Routes.LibraryOnline -> 0
     Routes.Hub -> 1
     Routes.Identify -> 2
-    Routes.Studio, Routes.StudioVisual, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.DspPerformance, Routes.PlayerAudio -> 3
+    Routes.Studio, Routes.StudioVisual, Routes.Glyph, Routes.Equalizer, Routes.AudioLab, Routes.Mixer, Routes.DspPerformance, Routes.PlayerAudio, Routes.SmartGain, Routes.DspBattle, Routes.SignalPath, Routes.PureAudio, Routes.DeviceProfiles -> 3
     Routes.Settings -> 4
     else -> -1
 }
@@ -191,7 +199,7 @@ fun NothingPlayerApp(
     val currentRoute = backStackEntry?.destination?.route
     val runtime = (LocalContext.current.applicationContext as NothingPlayerApplication).playbackRuntime
     LaunchedEffect(currentRoute) {
-        runtime.setSignalMonitoring(currentRoute == Routes.Studio || currentRoute == Routes.AudioLab)
+        runtime.setSignalMonitoring(currentRoute in setOf(Routes.Studio, Routes.AudioLab, Routes.SignalPath, Routes.SmartGain))
     }
     val currentTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
     val playingFlow = remember(playerViewModel) { playerViewModel.playbackState.map { it.isPlaying }.distinctUntilChanged() }
@@ -219,7 +227,7 @@ fun NothingPlayerApp(
     val selectedSection = when {
         currentRoute == Routes.Hub -> Routes.Hub
         currentRoute == Routes.Identify -> Routes.Identify
-        currentRoute == Routes.Studio || currentRoute == Routes.StudioVisual || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.DspPerformance || currentRoute == Routes.PlayerAudio -> Routes.Studio
+        currentRoute == Routes.Studio || currentRoute == Routes.StudioVisual || currentRoute == Routes.Glyph || currentRoute == Routes.Equalizer || currentRoute == Routes.AudioLab || currentRoute == Routes.Mixer || currentRoute == Routes.DspPerformance || currentRoute == Routes.PlayerAudio || currentRoute == Routes.SmartGain || currentRoute == Routes.DspBattle || currentRoute == Routes.SignalPath || currentRoute == Routes.PureAudio || currentRoute == Routes.DeviceProfiles -> Routes.Studio
         currentRoute == Routes.Settings -> Routes.Settings
         else -> Routes.Library
     }
@@ -404,6 +412,10 @@ fun NothingPlayerApp(
                 onOpenLiveCover = { navController.navigate(Routes.VisualCover) },
                 onOpenProgress = { navController.navigate(Routes.VisualProgress) },
                 onOpenRecognitionStyle = { navController.navigate(Routes.VisualRecognition) },
+                onOpenSmartGain = { navController.navigate(Routes.SmartGain) },
+                onOpenDspBattle = { navController.navigate(Routes.DspBattle) },
+                onOpenSignalPath = { navController.navigate(Routes.SignalPath) },
+                onOpenPureAudio = { navController.navigate(Routes.PureAudio) },
                 progressBarSettings = progressBarSettings,
                 audioDeviceProfiles = audioDeviceProfiles,
                 initialVisual = studioRoute == Routes.StudioVisual,
@@ -417,6 +429,14 @@ fun NothingPlayerApp(
         }
         composable(Routes.Equalizer) { EqualizerScreen(equalizerViewModel, navController::popBackStack) }
         composable(Routes.AudioLab) { AudioLabScreen(equalizerViewModel, navController::popBackStack) }
+        composable(Routes.SmartGain) { SmartGainScreen(playback, navController::popBackStack) }
+        composable(Routes.DspBattle) {
+            val state by playback.state.collectAsStateWithLifecycle()
+            val remote by remoteMusicViewModel.state.collectAsStateWithLifecycle()
+            DspBattleScreen(currentTrack, state.playWhenReady || state.isPlaying || remote.playRequested || remote.playing, navController::popBackStack)
+        }
+        composable(Routes.SignalPath) { SignalPathScreen(runtime, navController::popBackStack) }
+        composable(Routes.PureAudio) { PureAudioScreen(runtime, navController::popBackStack) }
         composable(Routes.Mixer) { MixerScreen(playerViewModel, navController::popBackStack) }
         composable(Routes.Radio) { RadioScreen(radioViewModel, navController::popBackStack) }
         composable(Routes.Hub) {

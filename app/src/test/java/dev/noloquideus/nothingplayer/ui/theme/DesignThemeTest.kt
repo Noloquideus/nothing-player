@@ -71,4 +71,16 @@ class DesignThemeTest {
         assertEquals(old, old.moveTile(DesignTile.SET_PRIVACY, 1))
         assertTrue(DesignTheme().withTile(DesignTile.SET_DIAGNOSTICS, TileDesign(visible = false)).tile(DesignTile.SET_DIAGNOSTICS).visible)
     }
+    @Test fun audioToolsAreVisibleInLegacyThemesAndCanBeCustomized() {
+        val ids = listOf(DesignTile.STUDIO_SMART_GAIN, DesignTile.STUDIO_DSP_BATTLE,
+            DesignTile.STUDIO_SIGNAL_PATH, DesignTile.STUDIO_PURE_AUDIO)
+        val old = DesignTheme(tiles = mapOf(DesignTile.STUDIO_EQ to TileDesign(title = "EQ legacy")))
+        val decoded = decodeSharedDesign(encodeSharedDesign("Old theme", old))!!.theme
+        assertEquals(ids, decoded.orderedTiles(ids))
+        assertTrue(ids.all { it.group == "Studio" && it in DesignTile.activeEntries })
+        val customized = decoded.withTile(DesignTile.STUDIO_SMART_GAIN, TileDesign(title = "Gain", visible = false))
+        val roundtrip = decodeSharedDesign(encodeSharedDesign("Tools", customized))!!.theme
+        assertEquals(ids.drop(1), roundtrip.orderedTiles(ids))
+        assertEquals("EQ legacy", roundtrip.tile(DesignTile.STUDIO_EQ).title)
+    }
 }

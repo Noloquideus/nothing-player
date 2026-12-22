@@ -60,6 +60,8 @@ data class EqualizerSettings(
     val stereoWidth: Float = 1f,
     val limiterEnabled: Boolean = true,
     val selectedEngine: AudioEngineType = AudioEngineType.NOTHING_DSP,
+    /** Runtime-only external FIR kernel; stored separately from Eq presets. */
+    val externalImpulse: ConvolutionImpulseResponse? = null,
 ) {
     /** Typed engine view. Legacy flags remain the source of truth for compatibility. */
     val engine: AudioEngineType

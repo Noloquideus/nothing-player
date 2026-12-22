@@ -39,7 +39,9 @@ enum class DesignTile(val title: String, val group: String) {
     ABOUT_PROJECT("Project", "About"), ABOUT_UPDATE("Updates", "About"), ABOUT_CHANGELOG("Changelog", "About"), ABOUT_GITHUB("GitHub", "About"), ABOUT_ROADMAP("Roadmap", "About"), ABOUT_BUILD("Build information", "About"),
     EXP_ONLINE("Online listening", "Experimental"), EXP_TRANSFER("Library transfer", "Experimental"), EXP_DESIGN("Personal design", "Experimental"), EXP_IMPORT("Advanced import", "Experimental"), EXP_SYNC("Library sync", "Experimental"), EXP_PRELOAD("Stream preloader", "Experimental"), EXP_RESOLVE("Source resolver", "Experimental"),
     STUDIO_COVER("Live Cover", "Studio"), STUDIO_PROGRESS("Player progress", "Studio"), STUDIO_RECOGNIZE("Recognition button", "Studio"),
-    STUDIO_DISCOVERY("Discovery mix", "Discover");
+    STUDIO_DISCOVERY("Discovery mix", "Discover"),
+    STUDIO_SMART_GAIN("Smart Gain", "Studio"), STUDIO_DSP_BATTLE("DSP Battle", "Studio"),
+    STUDIO_SIGNAL_PATH("Signal Path", "Studio"), STUDIO_PURE_AUDIO("Pure Audio", "Studio");
     val canHide: Boolean get() = this != SET_APPEARANCE && this != SET_DIAGNOSTICS
     val isRetired: Boolean get() = this in setOf(SET_PRIVACY, HUB_QUEUE, HUB_BACKUP, HUB_DOCTOR)
     companion object { val activeEntries get() = entries.filterNot { it.isRetired } }

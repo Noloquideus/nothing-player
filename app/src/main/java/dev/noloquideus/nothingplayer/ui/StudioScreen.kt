@@ -21,6 +21,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -135,6 +139,10 @@ fun StudioScreen(
     onOpenLiveCover: () -> Unit,
     onOpenProgress: () -> Unit,
     onOpenRecognitionStyle: () -> Unit,
+    onOpenSmartGain: () -> Unit,
+    onOpenDspBattle: () -> Unit,
+    onOpenSignalPath: () -> Unit,
+    onOpenPureAudio: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
     audioDeviceProfiles: AudioDeviceProfileRepository,
     initialVisual: Boolean = false,
@@ -179,6 +187,7 @@ fun StudioScreen(
     ) else listOf(
         DesignTile.STUDIO_EQ, DesignTile.STUDIO_DSP,
         DesignTile.STUDIO_AUDIO_LAB, DesignTile.STUDIO_MIXER, DesignTile.STUDIO_SPEED, DesignTile.HUB_ACOUSTIC,
+        DesignTile.STUDIO_SMART_GAIN, DesignTile.STUDIO_DSP_BATTLE, DesignTile.STUDIO_SIGNAL_PATH, DesignTile.STUDIO_PURE_AUDIO,
     ))
     val progress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = ProgressBarSettings())
     val context = LocalContext.current.applicationContext
@@ -225,6 +234,10 @@ fun StudioScreen(
                                         studioState.playback.crossfadePreset, onOpenMixer, modifier,
                                     )
                                     DesignTile.STUDIO_SPEED -> StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, modifier)
+                                    DesignTile.STUDIO_SMART_GAIN -> StudioAudioToolTile(id, tr("SMART GAIN"), tr("Loudness and headroom"), Icons.Default.Tune, onOpenSmartGain, modifier)
+                                    DesignTile.STUDIO_DSP_BATTLE -> StudioAudioToolTile(id, tr("DSP BATTLE"), tr("Level-matched listening"), Icons.Default.CompareArrows, onOpenDspBattle, modifier)
+                                    DesignTile.STUDIO_SIGNAL_PATH -> StudioAudioToolTile(id, tr("SIGNAL PATH"), tr("Source to output"), Icons.Default.AccountTree, onOpenSignalPath, modifier)
+                                    DesignTile.STUDIO_PURE_AUDIO -> StudioAudioToolTile(id, tr("PURE AUDIO"), tr("Direct USB playback"), Icons.Default.Usb, onOpenPureAudio, modifier)
                                     else -> Unit
                                 }
                             }
@@ -234,6 +247,24 @@ fun StudioScreen(
                 }
                 Spacer(Modifier.height(20.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun StudioAudioToolTile(
+    id: DesignTile, title: String, subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit, modifier: Modifier,
+) {
+    StudioNamedTile(id, title, onClick, modifier) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = LocalStudioAccent.current, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(subtitle, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
         }
     }
 }

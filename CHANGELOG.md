@@ -4,6 +4,18 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Add Smart Gain in Studio: opt-in measured track/collection loudness normalization from Audio DNA, adjustable target and estimated DSP headroom, with peak-aware gain limits and separate crossfade gain stages. No changes to source media.
+
+- Add DSP Battle in Studio: two isolated offline DSP renders of the same local excerpt, measured loudness matching, A/B previews and randomized blind ABX tests. The system Android AudioFX backend is excluded because it cannot render offline.
+
+- Add Convolution Studio inside Acoustic Lab: import, preview, enable, bypass or reset a bounded WAV impulse response; convert it to the active PCM rate, apply conservative headroom and run it inside the FIR engine without changing the original file.
+
+- Add Signal Path in Studio: report the primary local stream's source, decoder, PCM, runtime DSP, gain, AudioTrack configuration and observed route; distinguish unknown hardware and system stages.
+
+- Add Pure Audio in Studio: session-only opt-in negotiation of an exact compatible Android USB bit-perfect mixer, bypass app processing on the accepted path, report format and actual route separately, and safely restore normal playback if unsupported.
+
 ## [0.10.44] - 2026-12-22
 
 ### Changed

@@ -33,6 +33,13 @@ class EqualizerController(
     }
 
 
+    /** Suspend session-bound hardware effects without resetting the PCM processor or presets. */
+    @Synchronized fun suspendSystemEffects() {
+        androidAudioFx.release()
+        sessionId = 0
+        PcmOwnerCoordinator.markAudioFxDisarmed()
+    }
+
     @Synchronized fun release() {
         parametricProcessor?.reset()
         androidAudioFx.release()

@@ -30,9 +30,26 @@ object DspRuntimeStatusRegistry {
         },
     )
     val statuses: StateFlow<Map<AudioEngineType, DspRuntimeStatus>> = _statuses.asStateFlow()
+    // Offline comparison uses independent instances; never change playback's registry.
+    private val offlineStatusListener = ThreadLocal<((DspRuntimeStatus) -> Unit)?>()
+
+    internal fun isOfflineDiagnostic(): Boolean = offlineStatusListener.get() != null
+
+    internal fun <T> offlineDiagnostics(listener: (DspRuntimeStatus) -> Unit, block: () -> T): T {
+        val previous = offlineStatusListener.get()
+        offlineStatusListener.set(listener)
+        return try { block() } finally {
+            if (previous == null) offlineStatusListener.remove() else offlineStatusListener.set(previous)
+        }
+    }
+
     private val owners = mutableMapOf<AudioEngineType, Any>()
     private val activeOwners = mutableMapOf<AudioEngineType, Any>()
     private val instanceStatuses = java.util.IdentityHashMap<Any, DspRuntimeStatus>()
+
+    /** Read this instance's status rather than the most recently active global backend. */
+    @Synchronized internal fun instanceStatus(owner: Any): DspRuntimeStatus? =
+        instanceStatuses[(owner as? ExclusiveEngine)?.statusOwner ?: owner]
 
     @Synchronized fun activate(engine: AudioEngineType, owner: Any) {
         // The router wraps engines to coordinate lifetime, but the delegate
@@ -45,6 +62,7 @@ object DspRuntimeStatusRegistry {
 
     @Synchronized fun update(engine: AudioEngineType, state: DspRuntimeState, message: String, owner: Any? = null) {
         val status = DspRuntimeStatus(state, message)
+        offlineStatusListener.get()?.let { listener -> listener(status); return }
         if (owner != null) {
             val active = activeOwners[engine]
             val current = owners[engine]
@@ -104,6 +122,9 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     private var history = emptyArray<FloatArray>()
     private var historyIndex = 0
     private var fftConvolver: FirFftConvolver? = null
+    private var externalStage: ImportedFirStage? = null
+    private var configuredImpulse: ConvolutionImpulseResponse? = null
+    private var externalError: String? = null
     private var convolveScratch = FloatArray(0)
     private var processScratch = FloatArray(0)
     private var settings = EqualizerSettings()
@@ -120,16 +141,19 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         historyIndex = 0
         fftConvolver = if (taps.size > 1) FirFftConvolver(taps, this.channels) else null
         designSignature = impulseSignature(settings, this.sampleRate)
+        configureExternal()
         drained = false
         ownedEffects.configure(this.sampleRate, this.channels)
-        DspRuntimeStatusRegistry.update(AudioEngineType.FIR_CONVOLUTION_ENGINE, DspRuntimeState.ACTIVE, "FIR convolution engine ready", this)
+        publishStatus()
     }
 
     override fun setSettings(settings: EqualizerSettings) {
         val signature = impulseSignature(settings, sampleRate)
         this.settings = settings
         ownedEffects.setSettings(settings)
-        DspRuntimeStatusRegistry.update(AudioEngineType.FIR_CONVOLUTION_ENGINE, DspRuntimeState.ACTIVE, "FIR convolution engine ready", this)
+        val requestedImpulse = settings.externalImpulse.takeIf { settings.enabled }
+        if (configuredImpulse !== requestedImpulse) configureExternal()
+        publishStatus()
         if (signature == designSignature) return
         designSignature = signature
         taps = FirDesigner.design(settings, sampleRate)
@@ -152,18 +176,27 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
 
     @Synchronized override fun processInto(input: FloatArray, output: FloatArray): Int {
         drained = false
-        val convolved = convolve(input)
+        if (!settings.enabled) {
+            input.copyInto(output)
+            return input.size
+        }
+        val designed = convolve(input)
+        val convolved = externalStage?.process(designed) ?: designed
         return ownedEffects.processInto(convolved, output)
     }
 
 
     @Synchronized override fun drain(): FloatArray {
-        if (drained) return floatArrayOf()
+        if (drained || !settings.enabled) return floatArrayOf()
         drained = true
         val tailFrames = (taps.size - 1).coerceAtLeast(0)
         val firTail = if (tailFrames == 0) floatArrayOf() else convolve(FloatArray(tailFrames * channels))
-        val effected = if (firTail.isEmpty()) floatArrayOf() else ownedEffects.process(firTail)
-        return effected + ownedEffects.drain()
+        val external = externalStage
+        val convolvedTail = if (firTail.isEmpty()) firTail else external?.process(firTail) ?: firTail
+        val firstTail = if (convolvedTail.isEmpty()) floatArrayOf() else ownedEffects.process(convolvedTail)
+        val secondTail = if (external == null || external.tailFrames == 0) floatArrayOf()
+            else ownedEffects.process(external.process(FloatArray(external.tailFrames * channels)))
+        return firstTail + secondTail + ownedEffects.drain()
     }
 
 
@@ -176,10 +209,36 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         history.forEach { it.fill(0f) }
         historyIndex = 0
         fftConvolver?.reset()
+        externalStage?.reset()
         ownedEffects.reset()
         drained = false
     }
 
+
+    private fun configureExternal() {
+        configuredImpulse = settings.externalImpulse.takeIf { settings.enabled }
+        externalError = null
+        externalStage = configuredImpulse?.let { response ->
+            runCatching { ImportedFirStage(ConvolutionWav.forPlayback(response, sampleRate, channels)) }
+                .onFailure { externalError = it.message ?: "Impulse is incompatible with this output" }
+                .getOrNull()
+        }
+        drained = false
+    }
+
+    private fun publishStatus() {
+        val error = externalError
+        val stage = externalStage
+        val message = when {
+            error != null -> "External impulse bypassed: $error"
+            stage != null -> "External impulse active: ${sampleRate} Hz, ${stage.tailFrames + 1} taps"
+            else -> "FIR convolution engine ready"
+        }
+        DspRuntimeStatusRegistry.update(
+            AudioEngineType.FIR_CONVOLUTION_ENGINE,
+            if (error == null) DspRuntimeState.ACTIVE else DspRuntimeState.FALLBACK, message, this,
+        )
+    }
 
     private fun convolve(input: FloatArray): FloatArray {
         if (taps.size == 1) return input
@@ -578,7 +637,32 @@ internal class ExclusiveEngine(private val delegate: RealtimeDspEngine) : Realti
 }
 
 
+internal data class DspPathSnapshot(
+    val engine: AudioEngineType,
+    val enabled: Boolean,
+    val preampDb: Float,
+    val status: DspRuntimeStatus?,
+    val transitioning: Boolean,
+)
+
 internal class NativeRealtimeDspRouter : RealtimeDspEngine {
+    /** Primary player telemetry. Does not report a separately configured overlap router as this engine. */
+    internal fun signalPathSnapshot(): DspPathSnapshot? {
+        val installed = active ?: return null
+        if (!formatConfigured || closed) return null
+        val engine = installed.request.engine
+        val status = when {
+            installed.engine != null -> DspRuntimeStatusRegistry.instanceStatus(installed.engine)
+            engine == AudioEngineType.ANDROID_AUDIO_FX && PcmOwnerCoordinator.ownsAudioFx() && PcmOwnerCoordinator.audioFxReady ->
+                DspRuntimeStatusRegistry.statuses.value[engine]
+            else -> null
+        }
+        // A null software engine represents an unavailable/bypassed configuration,
+        // never a successfully running DSP.
+        if (installed.engine == null && status == null) return null
+        return DspPathSnapshot(engine, installed.request.settings.enabled, installed.request.settings.preampDb,
+            status, transition != null)
+    }
     override val name: String = "Native DSP router"
     @Volatile private var rawSettings = EqualizerSettings()
     @Volatile private var settings = EqualizerSettings()
@@ -775,7 +859,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         if (previous.engine != next.engine) return true
         if (previous.enabled != next.enabled || previous.limiterEnabled != next.limiterEnabled) return true
         if (next.engine == AudioEngineType.FIR_CONVOLUTION_ENGINE) {
-            return previous.gains != next.gains ||
+            return previous.externalImpulse !== next.externalImpulse ||
+                previous.gains != next.gains ||
                 previous.frequenciesHz != next.frequenciesHz ||
                 previous.q != next.q ||
                 previous.filterTypes != next.filterTypes ||
@@ -2408,7 +2493,7 @@ internal class FaustNativeDspEngine : RealtimeDspEngine {
     }
 }
 
-private class SotfNativeDspEngine : RealtimeDspEngine {
+internal class SotfNativeDspEngine : RealtimeDspEngine {
     override val name = "SotF DSP Engine"
     private var settings = EqualizerSettings()
     private var channels = 2

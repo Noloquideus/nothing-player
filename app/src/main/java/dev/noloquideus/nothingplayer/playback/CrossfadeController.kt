@@ -14,6 +14,7 @@ import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
 import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile
 import dev.noloquideus.nothingplayer.equalizer.applyCorrectionTo
+import dev.noloquideus.nothingplayer.equalizer.withStudioImpulse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -49,6 +50,7 @@ internal class CrossfadeController(
     private val baseEqualizerProvider: () -> EqualizerSettings,
     private val baseVolumeProvider: (String?) -> Float,
 ) : AutoCloseable {
+    private val overlapSmartGain = SmartGainAudioProcessor()
     private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
     private val overlapNativeDsp = NativeRealtimeAudioProcessor(NativeRealtimeDspRouter())
     private var overlapPlayer: ExoPlayer? = null
@@ -81,7 +83,7 @@ internal class CrossfadeController(
         if (remaining !in 1..config.durationMs) return
         val nextItem = player.getMediaItemAt(nextIndex)
         val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext)
-            .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapParametricEq, overlapNativeDsp))
+            .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapSmartGain, overlapParametricEq, overlapNativeDsp))
             .build().also { created ->
                 created.setAudioAttributes(
                     AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -116,9 +118,10 @@ internal class CrossfadeController(
             // The overlap player is a separate ExoPlayer, so resolve the same
             // device-correction layer as the primary playback path. Track EQ
             // must not bypass the active headphone/speaker correction.
-            val nextSettings = deviceProfileProvider()?.applyCorrectionTo(baseSettings) ?: baseSettings
+            val nextSettings = (deviceProfileProvider()?.applyCorrectionTo(baseSettings) ?: baseSettings).withStudioImpulse()
             overlapParametricEq.setSettings(nextSettings)
             overlapNativeDsp.setSettings(nextSettings)
+            overlapSmartGain.setGain(runtime.smartGainForMediaId(nextItem.mediaId).multiplier)
             secondary.volume = 0f
             secondary.prepare()
             secondary.play()
@@ -147,6 +150,7 @@ internal class CrossfadeController(
                     val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
                     val (outgoing, incoming, safetyGain) = crossfadeGains(presetProvider(), progress)
                     player.volume = baseVolumeProvider(mediaId) * outgoing * safetyGain
+                    overlapSmartGain.setGain(runtime.smartGainForMediaId(nextItem.mediaId).multiplier)
                     secondary.volume = baseVolumeProvider(nextItem.mediaId) * incoming * safetyGain
                     visualProgress = progress
                     delay(20L)

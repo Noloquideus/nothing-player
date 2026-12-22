@@ -20,6 +20,8 @@ import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsRepository
 import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
 import dev.noloquideus.nothingplayer.equalizer.applyCorrectionTo
+import dev.noloquideus.nothingplayer.equalizer.ConvolutionStudio
+import dev.noloquideus.nothingplayer.equalizer.withStudioImpulse
 import dev.noloquideus.nothingplayer.model.personalSettings
 import dev.noloquideus.nothingplayer.playback.PlaybackService
 import dev.noloquideus.nothingplayer.playback.PlaybackRuntime
@@ -107,6 +109,7 @@ class NothingPlayerApplication : Application() {
         dev.noloquideus.nothingplayer.settings.AppLanguageStore.load(this)
         dev.noloquideus.nothingplayer.settings.UiText.load(this)
         container = AppContainer(this, playbackRuntime)
+        applicationScope.launch { ConvolutionStudio.initialize(this@NothingPlayerApplication) }
         trackRepository = container.trackRepository
         albumRepository = container.albumRepository
         downloadCoordinator = container.downloadCoordinator
@@ -224,11 +227,11 @@ class NothingPlayerApplication : Application() {
                 glyphCoordinator.setTrackOverride(track?.glyphMode, track?.glyphIntensity, track?.glyphCustomPresetId)
                 if (track != null) glyphCoordinator.triggerTrackEvent()
             }
-        combine(effectiveTrack, equalizerSettings.settings, audioDeviceProfiles.activeProfile) { track, global, device ->
+        combine(effectiveTrack, equalizerSettings.settings, audioDeviceProfiles.activeProfile, ConvolutionStudio.state) { track, global, device, convolution ->
             val base = track?.personalSettings()?.equalizer ?: global
             playbackRuntime.setGlobalEqualizer(global)
             playbackRuntime.setBaseEqualizer(base)
-            device?.applyCorrectionTo(base) ?: base
+            (device?.applyCorrectionTo(base) ?: base).withStudioImpulse(convolution.impulse)
         }.distinctUntilChangedBy { it }
             .collectIn(applicationScope, playbackRuntime::applyEqualizer)
     }
