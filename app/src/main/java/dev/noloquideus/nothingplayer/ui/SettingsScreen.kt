@@ -243,10 +243,14 @@ private fun ColumnScope.SettingsHub(
     onOpenIntegrations: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 148.dp)) {
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         val gap = 10.dp
-        val tile = minOf((maxWidth - gap) / 2, (maxHeight - gap * 3) / 4)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+        val tile = (maxWidth - gap) / 2
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 168.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         SettingsPair(
             "APPEARANCE" to { onOpen(SettingsPage.APPEARANCE) },
             "LANGUAGE" to { onOpen(SettingsPage.LANGUAGE) },
