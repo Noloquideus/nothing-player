@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.equalizer
 
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -393,8 +394,8 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
             bassBoostDb = settings.bassBoostDb * correctionStrength,
         ))
     }
-    val originalDisplay = visualEnvelope(raw, epsilon = .01f)
-    val correctedDisplay = visualEnvelope(corrected, epsilon = .01f)
+    val originalDisplay = visualEnvelope(MotionEffect.STUDIO_ACOUSTIC, raw, epsilon = .01f)
+    val correctedDisplay = visualEnvelope(MotionEffect.STUDIO_ACOUSTIC, corrected, epsilon = .01f)
     Canvas(Modifier.fillMaxWidth().height(100.dp).padding(vertical = 8.dp)) {
         drawLine(Color.DarkGray, androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1f)
         fun curve(values: List<Float>): Path = Path().also { path ->

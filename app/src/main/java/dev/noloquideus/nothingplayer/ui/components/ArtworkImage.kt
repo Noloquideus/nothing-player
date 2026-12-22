@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.R
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,8 +46,8 @@ fun ArtworkImage(
     }
     val target = (if (size != null) modifier.size(size) else modifier).clip(RoundedCornerShape(10.dp))
     val motion = LocalMotionSettings.current
-    if (motion.enabled && motion.animatedArtwork) {
-        Crossfade(decoded, modifier = target, animationSpec = tween(motion.duration(180)), label = "artwork") {
+    if (motion.enabled(MotionEffect.ARTWORK)) {
+        Crossfade(decoded, modifier = target, animationSpec = motion.tween(MotionEffect.ARTWORK, 180), label = "artwork") {
             ArtworkFrame(it, contentDescription, Modifier.fillMaxSize())
         }
     } else {

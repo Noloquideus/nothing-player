@@ -1,7 +1,8 @@
 package dev.noloquideus.nothingplayer.ui.recognition
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,9 +50,11 @@ fun RecognitionListeningOverlay(
     levels: List<Float>,
     onCancel: () -> Unit,
 ) {
+    val motion = LocalMotionSettings.current
+    val progressEffect = MotionEffect.RECOGNITION_PROGRESS
     val smoothProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(120),
+        animationSpec = motion.tween(progressEffect, 120),
         label = "recognition-progress",
     )
     FullScreenOverlay(
@@ -111,7 +114,7 @@ fun RecognitionListeningOverlay(
                     trackColor = NothingSurfaceHigh,
                     strokeCap = StrokeCap.Round,
                 )
-            } else {
+            } else if (motion.enabled(progressEffect)) {
                 CircularProgressIndicator(color = NothingRed, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
             }
             OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(tr("CANCEL")) }

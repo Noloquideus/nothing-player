@@ -57,7 +57,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -119,7 +118,10 @@ import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.LocalUpdateMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
+import dev.noloquideus.nothingplayer.ui.motion.MotionLabPage
 import dev.noloquideus.nothingplayer.ui.motion.MotionStyle
+import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch
 import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import dev.noloquideus.nothingplayer.ui.theme.NothingBlack
 import dev.noloquideus.nothingplayer.ui.theme.NothingGray
@@ -139,7 +141,7 @@ import android.provider.Settings
 import androidx.media3.common.Player
 import dev.noloquideus.nothingplayer.settings.trNow
 
-private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, MOTION, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
+private enum class SettingsPage { HUB, LANGUAGE, APPEARANCE, MOTION, MOTION_LAB, PLAYBACK, STORAGE, PERFORMANCE, PRIVACY, PERMISSIONS, ABOUT, EXPERIMENTAL }
 
 private enum class AboutSection { MAIN, PROJECT, CHANGELOG, BUILD, ROADMAP }
 
@@ -194,6 +196,7 @@ fun SettingsScreen(
         when {
             page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
             page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
+            page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
             page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
             page == SettingsPage.HUB -> onBack()
             else -> {
@@ -213,6 +216,7 @@ fun SettingsScreen(
                     page == SettingsPage.ABOUT -> "ABOUT"
                     page == SettingsPage.LANGUAGE -> "LANGUAGE"
                     page == SettingsPage.APPEARANCE -> "APPEARANCE"
+                    page == SettingsPage.MOTION_LAB -> motionLabel("MOTION LAB", "ЛАБОРАТОРИЯ АНИМАЦИЙ")
                     page == SettingsPage.MOTION -> motionLabel("MOTION", "АНИМАЦИИ")
                     page == SettingsPage.PLAYBACK -> "PLAYBACK"
                     page == SettingsPage.STORAGE -> "STORAGE"
@@ -228,6 +232,7 @@ fun SettingsScreen(
                     when {
                         page == SettingsPage.ABOUT && aboutSection != AboutSection.MAIN -> openAbout(AboutSection.MAIN)
                         page == SettingsPage.PERMISSIONS -> openPage(SettingsPage.PRIVACY)
+                        page == SettingsPage.MOTION_LAB -> openPage(SettingsPage.MOTION)
                         page == SettingsPage.MOTION -> openPage(SettingsPage.APPEARANCE)
                         page == SettingsPage.HUB -> onBack()
                         else -> {
@@ -241,7 +246,7 @@ fun SettingsScreen(
                 targetState = page to aboutSection,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = {
-                    fadeIn(tween(motion.duration(240))) togetherWith fadeOut(tween(motion.duration(140)))
+                    fadeIn(motion.tween(MotionEffect.SETTINGS_PAGE)) togetherWith fadeOut(motion.tween(MotionEffect.SETTINGS_PAGE, 140))
                 },
                 label = "settings-page",
             ) { (shownPage, shownAbout) ->
@@ -258,7 +263,8 @@ fun SettingsScreen(
                             when (shownPage) {
                                 SettingsPage.LANGUAGE -> LanguagePage()
                                 SettingsPage.APPEARANCE -> AppearancePage(progressBarSettings, progress) { openPage(SettingsPage.MOTION) }
-                                SettingsPage.MOTION -> MotionPage()
+                                SettingsPage.MOTION -> MotionPage { openPage(SettingsPage.MOTION_LAB) }
+                                SettingsPage.MOTION_LAB -> MotionLabPage()
                                 SettingsPage.PLAYBACK -> PlaybackPage(playback, onOpenStudio)
                                 SettingsPage.STORAGE -> StoragePage(storageUsed, protectionBusy, libraryViewModel, { libraryFolder.launch(null) }, { savedFilesFolder.launch(null) }, { backupFolder.launch(null) }, onOpenBackup) { protectionOpen = true }
                                 SettingsPage.PERFORMANCE -> PerformancePage()
@@ -325,7 +331,7 @@ private fun SettingsHeader(title: String, onBack: () -> Unit, alignStart: Boolea
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 AnimatedContent(
                     targetState = title,
-                    transitionSpec = { fadeIn(tween(motion.duration(180))) togetherWith fadeOut(tween(motion.duration(120))) },
+                    transitionSpec = { fadeIn(motion.tween(MotionEffect.SETTINGS_TITLE)) togetherWith fadeOut(motion.tween(MotionEffect.SETTINGS_TITLE, 120)) },
                     label = "settings-title",
                 ) { shownTitle ->
                     Text(tr(shownTitle), color = NothingWhite, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 1.sp)
@@ -437,9 +443,9 @@ private fun SettingsTile(
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val duration = LocalMotionSettings.current.duration(100)
-    val color by animateColorAsState(if (pressed) NothingSurfaceHigh else NothingSurface, tween(duration), label = "settings-tile-surface")
-    val border by animateColorAsState(if (pressed) NothingRed.copy(alpha = .30f) else Color.Transparent, tween(duration), label = "settings-tile-border")
+    val tileMotion = LocalMotionSettings.current
+    val color by animateColorAsState(if (pressed) NothingSurfaceHigh else NothingSurface, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-surface")
+    val border by animateColorAsState(if (pressed) NothingRed.copy(alpha = .30f) else Color.Transparent, tileMotion.tween(MotionEffect.TILE_COLOR), label = "settings-tile-border")
     Column(
         modifier.motionPress(source).clip(tileShape).background(color).border(1.dp, border, tileShape)
             .clickable(interactionSource = source, indication = null, onClick = onClick).padding(14.dp),
@@ -862,7 +868,7 @@ private fun AppearancePage(progressBarSettings: ProgressBarSettingsRepository, p
         Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("GLOBAL PROGRESS STYLE"), color = NothingWhite, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Switch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
+                MotionSwitch(progress.useGlobal, { scope.launch { progressBarSettings.setUseGlobal(it) } })
             }
             ProgressBarStyle.entries.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1112,7 +1118,7 @@ private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize:
         return
     }
     val motion = LocalMotionSettings.current
-    val paused = !motion.enabled || motion.powerSaving
+    val paused = !motion.enabled(MotionEffect.EXPERIMENTAL) || motion.powerSaving
     var width by remember { mutableFloatStateOf(1f) }
     val shift: Float
     val glow: Float
@@ -1122,7 +1128,7 @@ private fun ExperimentalFeaturesTitle(title: String, enabled: Boolean, fontSize:
     } else {
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(title) { entered = true }
-        val animatedShift by animateFloatAsState(if (entered) 1f else 0f, tween(motion.duration(900), easing = LinearEasing), label = "experimental-shift")
+        val animatedShift by animateFloatAsState(if (entered) 1f else 0f, motion.tween(MotionEffect.EXPERIMENTAL, defaultEasing = LinearEasing), label = "experimental-shift")
         shift = animatedShift
         glow = 1f
     }
@@ -1432,13 +1438,13 @@ private fun UpdateGlyph(phase: UpdateTilePhase) {
 @Composable
 private fun ScanningMatrix(kind: UpdateMatrixKind, color: Color) {
     val motion = LocalMotionSettings.current
-    val paused = !motion.enabled || motion.powerSaving
-    if (paused) {
+    val paused = !motion.enabled(MotionEffect.UPDATE_SCAN) || motion.powerSaving
+    if (paused || motion.duration(MotionEffect.UPDATE_SCAN, UpdateScanSweepMs) == 0) {
         MatrixArt(kind, 6f, color)
         return
     }
     val transition = rememberInfiniteTransition(label = "update-scan")
-    val scan by transition.animateFloat(0f, 12f, infiniteRepeatable(tween(UpdateScanSweepMs, easing = LinearEasing), RepeatMode.Reverse), label = "scan")
+    val scan by transition.animateFloat(0f, 12f, infiniteRepeatable(motion.tween(MotionEffect.UPDATE_SCAN, UpdateScanSweepMs, defaultEasing = LinearEasing), RepeatMode.Reverse), label = "scan")
     MatrixArt(kind, scan, color)
 }
 
@@ -1754,7 +1760,7 @@ private fun SettingsSwitch(title: String, detail: String, checked: Boolean, onCh
             Text(title, color = NothingWhite, fontWeight = FontWeight.Bold)
             Text(detail, color = NothingGray, fontSize = 12.sp)
         }
-        Switch(checked, onCheckedChange)
+        MotionSwitch(checked, onCheckedChange)
     }
 }
 
@@ -1871,7 +1877,7 @@ private fun ShazamSettingsContent(repository: RecognitionRepository) {
                     Text(source.label, color = NothingWhite, fontWeight = FontWeight.Bold)
                     Text(if (repository.configured(source)) tr("Configured") else tr("Needs key"), color = NothingGray, fontSize = 12.sp)
                 }
-                Switch(enabled, {
+                MotionSwitch(enabled, {
                     val next = if (source in selected && selected.size > 1) selected - source else if (source in selected) selected else selected + source
                     selected = next
                     repository.setSelectedSources(next)
@@ -1906,9 +1912,10 @@ private fun motionLabel(english: String, russian: String): String =
     if (LocalAppLanguage.current == AppLanguage.RUSSIAN) russian else english
 
 @Composable
-private fun MotionPage() {
+private fun MotionPage(onOpenLab: () -> Unit) {
     val settings = LocalMotionSettings.current
     val update = LocalUpdateMotionSettings.current
+    SettingsAction(motionLabel("Motion Lab", "Лаборатория анимаций"), motionLabel("Preview and tune each animation", "Предпросмотр и настройка каждой анимации"), onClick = onOpenLab)
     Text(motionLabel("ANIMATION STYLE", "СТИЛЬ АНИМАЦИЙ"), color = NothingGray, fontWeight = FontWeight.Bold)
     MotionStyle.entries.chunked(2).forEach { styles ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

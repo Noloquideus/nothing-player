@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui
 
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -185,7 +186,7 @@ private fun StudioAudioFxTile(settings: EqualizerSettings, onClick: () -> Unit, 
 @Composable
 private fun StudioSpeedTile(speed: Float, pitchSemitones: Int, onClick: () -> Unit, modifier: Modifier) {
     StudioNamedTile(tr("SPEED / PITCH"), onClick, modifier) {
-        val numbers = visualEnvelope(listOf(speed, pitchSemitones.toFloat()), epsilon = .005f)
+        val numbers = visualEnvelope(MotionEffect.STUDIO_NUMBERS, listOf(speed, pitchSemitones.toFloat()), epsilon = .005f)
         Box(Modifier.fillMaxSize()) {
             SpeedPitchDial(speed, pitchSemitones, Modifier.fillMaxSize())
             val (shownSpeed, shownPitch) = numbers.value
@@ -228,7 +229,7 @@ private fun StudioMixerTile(enabled: Boolean, durationMs: Long, preset: Crossfad
 private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
     val snapshot by DspPerformanceMonitor.snapshot.collectAsStateWithLifecycle()
     StudioNamedTile(tr("DSP PERFORMANCE"), onClick, modifier) {
-        val liveTint = visualEnvelope(listOf(if (snapshot.live) 1f else 0f))
+        val liveTint = visualEnvelope(MotionEffect.STUDIO_DSP_STATUS, listOf(if (snapshot.live) 1f else 0f))
         Box(Modifier.fillMaxSize()) {
             StudioDspLoadChart(snapshot.history, snapshot.live, Modifier.fillMaxSize())
             Text(
@@ -274,7 +275,7 @@ private fun StudioDspLoadChart(history: FloatArray, live: Boolean, modifier: Mod
 
 @Composable
 private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {
-    val brightness = visualEnvelope(frame.brightness, riseMillis = 25, fallMillis = 60)
+    val brightness = visualEnvelope(MotionEffect.STUDIO_GLYPH, frame.brightness, riseMillis = 25, fallMillis = 60)
     Canvas(modifier) {
         val cell = minOf(size.width / frame.width, size.height / frame.height)
         val left = (size.width - frame.width * cell) / 2f
@@ -291,7 +292,7 @@ private fun MiniGlyphMatrix(frame: GlyphFrame, modifier: Modifier) {
 
 @Composable
 private fun EqualizerMiniGraph(gains: List<Float>, preampDb: Float, enabled: Boolean, modifier: Modifier) {
-    val displayed = visualEnvelope(gains + preampDb)
+    val displayed = visualEnvelope(MotionEffect.STUDIO_EQ, gains + preampDb)
     Canvas(modifier) {
         val values = displayed.value
         val baseline = size.height * .76f
@@ -319,7 +320,7 @@ private fun EqualizerMiniGraph(gains: List<Float>, preampDb: Float, enabled: Boo
 
 @Composable
 private fun SpeedPitchDial(speed: Float, pitchSemitones: Int, modifier: Modifier) {
-    val values = visualEnvelope(listOf(speed, pitchSemitones.toFloat()))
+    val values = visualEnvelope(MotionEffect.STUDIO_NUMBERS, listOf(speed, pitchSemitones.toFloat()))
     Canvas(modifier) {
         val (visualSpeed, visualPitch) = values.value
         val center = Offset(size.width / 2f, size.height / 2f)
@@ -341,7 +342,7 @@ private fun SpeedPitchDial(speed: Float, pitchSemitones: Int, modifier: Modifier
 @Composable
 private fun AudioLabMiniMonitor(metrics: AudioSignalMetrics, modifier: Modifier) {
     val available = metrics.available
-    val displayed = visualEnvelope(listOf(
+    val displayed = visualEnvelope(MotionEffect.STUDIO_METER, listOf(
             meterLevel(metrics.leftPeakDbfs, available),
             meterLevel(metrics.rightPeakDbfs, available),
             meterLevel(metrics.shortTermLoudnessDbfs, available),

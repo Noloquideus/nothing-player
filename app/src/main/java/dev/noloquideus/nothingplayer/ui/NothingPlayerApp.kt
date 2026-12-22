@@ -30,6 +30,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.platform.LocalDensity
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.MotionProvider
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.animation.EnterTransition
@@ -38,8 +39,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -137,6 +136,12 @@ private fun navigationDirection(initialRoute: String?, targetRoute: String?): In
 
 private fun isPlayerRoute(route: String?) = route == Routes.Player || route == Routes.PlayerAudio
 
+private fun routeMotion(from: String?, to: String?): MotionEffect = when {
+    isPlayerRoute(from) || isPlayerRoute(to) -> MotionEffect.PLAYER_EXPAND
+    navigationDirection(from, to) != 0 -> MotionEffect.NAV_TABS
+    else -> MotionEffect.PAGE
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun NothingPlayerApp(
@@ -218,42 +223,52 @@ fun NothingPlayerApp(
         startDestination = Routes.Library,
         modifier = Modifier.fillMaxSize(),
         enterTransition = {
-            if (!motion.enabled) EnterTransition.None else {
-                val from = initialState.destination.route
-                val to = targetState.destination.route
+            val from = initialState.destination.route
+            val to = targetState.destination.route
+            val effect = routeMotion(from, to)
+            if (!motion.enabled(effect)) EnterTransition.None else {
                 val direction = navigationDirection(from, to)
                 when {
-                    isPlayerRoute(to) -> fadeIn(tween(motion.duration(300))) +
-                        (if (motion.sharedTransitions && currentTrack != null) EnterTransition.None else slideInVertically(tween(motion.duration(330), easing = FastOutSlowInEasing)) { it })
-                    direction != 0 -> slideInHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { direction * offsetPx } + fadeIn(tween(motion.duration(180)))
-                    else -> slideInVertically(tween(motion.duration(250), easing = FastOutSlowInEasing)) { offsetPx } + fadeIn(tween(motion.duration(220)))
+                    isPlayerRoute(to) -> fadeIn(motion.tween(effect, 300)) +
+                        (if (motion.sharedTransitions && currentTrack != null) EnterTransition.None else slideInVertically(motion.tween(effect, 330)) { it })
+                    direction != 0 -> slideInHorizontally(motion.tween(effect, 200)) { direction * offsetPx } + fadeIn(motion.tween(effect, 180))
+                    else -> slideInVertically(motion.tween(effect, 250)) { offsetPx } + fadeIn(motion.tween(effect, 220))
                 }
             }
         },
         exitTransition = {
-            if (!motion.enabled) ExitTransition.None else {
-                val direction = navigationDirection(initialState.destination.route, targetState.destination.route)
-                fadeOut(tween(motion.duration(180))) + if (direction != 0) {
-                    slideOutHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { -direction * offsetPx }
+            val from = initialState.destination.route
+            val to = targetState.destination.route
+            val effect = routeMotion(from, to)
+            if (!motion.enabled(effect)) ExitTransition.None else {
+                val direction = navigationDirection(from, to)
+                fadeOut(motion.tween(effect, 180)) + if (direction != 0) {
+                    slideOutHorizontally(motion.tween(effect, 200)) { -direction * offsetPx }
                 } else ExitTransition.None
             }
         },
         popEnterTransition = {
-            if (!motion.enabled) EnterTransition.None else {
-                val direction = navigationDirection(initialState.destination.route, targetState.destination.route)
-                fadeIn(tween(motion.duration(220))) + if (direction != 0) {
-                    slideInHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { direction * offsetPx }
+            val from = initialState.destination.route
+            val to = targetState.destination.route
+            val effect = routeMotion(from, to)
+            if (!motion.enabled(effect)) EnterTransition.None else {
+                val direction = navigationDirection(from, to)
+                fadeIn(motion.tween(effect, 220)) + if (direction != 0) {
+                    slideInHorizontally(motion.tween(effect, 200)) { direction * offsetPx }
                 } else EnterTransition.None
             }
         },
         popExitTransition = {
-            if (!motion.enabled) ExitTransition.None else {
-                val direction = navigationDirection(initialState.destination.route, targetState.destination.route)
-                val player = isPlayerRoute(initialState.destination.route)
-                fadeOut(tween(motion.duration(if (player) 300 else 180))) + when {
-                    direction != 0 -> slideOutHorizontally(tween(motion.duration(200), easing = FastOutSlowInEasing)) { -direction * offsetPx }
+            val from = initialState.destination.route
+            val to = targetState.destination.route
+            val effect = routeMotion(from, to)
+            if (!motion.enabled(effect)) ExitTransition.None else {
+                val direction = navigationDirection(from, to)
+                val player = isPlayerRoute(from)
+                fadeOut(motion.tween(effect, if (player) 300 else 180)) + when {
+                    direction != 0 -> slideOutHorizontally(motion.tween(effect, 200)) { -direction * offsetPx }
                     player && motion.sharedTransitions && currentTrack != null -> ExitTransition.None
-                    else -> slideOutVertically(tween(motion.duration(if (player) 330 else 250), easing = FastOutSlowInEasing)) { if (player) it else offsetPx }
+                    else -> slideOutVertically(motion.tween(effect, if (player) 330 else 250)) { if (player) it else offsetPx }
                 }
             }
         },
@@ -278,16 +293,16 @@ fun NothingPlayerApp(
         composable(Routes.Player) {
             val trackUri = currentTrack?.uri
             val visibility = this
-            val share = motion.enabled && motion.sharedTransitions && trackUri != null
+            val share = motion.enabled(MotionEffect.PLAYER_EXPAND) && motion.sharedTransitions && trackUri != null
             val sharedArtwork = if (share) Modifier.sharedElement(
                 rememberSharedContentState(key = "player-artwork:$trackUri"),
                 animatedVisibilityScope = visibility,
-                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                boundsTransform = { _, _ -> motion.tween(MotionEffect.PLAYER_EXPAND, 330) },
             ) else Modifier
             val sharedTitle = if (share) Modifier.sharedBounds(
                 rememberSharedContentState(key = "player-title:$trackUri"),
                 animatedVisibilityScope = visibility,
-                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                boundsTransform = { _, _ -> motion.tween(MotionEffect.PLAYER_EXPAND, 330) },
             ) else Modifier
             NowPlayingScreen(
                 sharedArtworkModifier = sharedArtwork,
@@ -305,16 +320,16 @@ fun NothingPlayerApp(
         composable(Routes.PlayerAudio) {
             val trackUri = currentTrack?.uri
             val visibility = this
-            val share = motion.enabled && motion.sharedTransitions && trackUri != null
+            val share = motion.enabled(MotionEffect.PLAYER_EXPAND) && motion.sharedTransitions && trackUri != null
             val sharedArtwork = if (share) Modifier.sharedElement(
                 rememberSharedContentState(key = "player-artwork:$trackUri"),
                 animatedVisibilityScope = visibility,
-                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                boundsTransform = { _, _ -> motion.tween(MotionEffect.PLAYER_EXPAND, 330) },
             ) else Modifier
             val sharedTitle = if (share) Modifier.sharedBounds(
                 rememberSharedContentState(key = "player-title:$trackUri"),
                 animatedVisibilityScope = visibility,
-                boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                boundsTransform = { _, _ -> motion.tween(MotionEffect.PLAYER_EXPAND, 330) },
             ) else Modifier
             NowPlayingScreen(
                 sharedArtworkModifier = sharedArtwork,
@@ -470,8 +485,8 @@ fun NothingPlayerApp(
     AnimatedVisibility(
         visible = showDock,
         modifier = Modifier.align(Alignment.BottomCenter),
-        enter = if (motion.enabled) slideInVertically(initialOffsetY = { it }, animationSpec = tween(motion.duration(260), easing = FastOutSlowInEasing)) + fadeIn(tween(motion.duration(220))) else EnterTransition.None,
-        exit = if (motion.enabled) slideOutVertically(targetOffsetY = { it }, animationSpec = tween(motion.duration(220), easing = FastOutSlowInEasing)) + fadeOut(tween(motion.duration(180))) else ExitTransition.None,
+        enter = if (motion.enabled(MotionEffect.DOCK)) slideInVertically(initialOffsetY = { it }, animationSpec = motion.tween(MotionEffect.DOCK, 260)) + fadeIn(motion.tween(MotionEffect.DOCK, 220)) else EnterTransition.None,
+        exit = if (motion.enabled(MotionEffect.DOCK)) slideOutVertically(targetOffsetY = { it }, animationSpec = motion.tween(MotionEffect.DOCK, 220)) + fadeOut(motion.tween(MotionEffect.DOCK, 180)) else ExitTransition.None,
     ) {
         Surface(
             modifier = Modifier
@@ -485,22 +500,22 @@ fun NothingPlayerApp(
         Column {
             AnimatedVisibility(
                 visible = showMiniPlayer,
-                enter = if (motion.enabled) slideInVertically(tween(motion.duration(250))) { it } + fadeIn(tween(motion.duration(180))) else EnterTransition.None,
-                exit = if (motion.enabled) slideOutVertically(tween(motion.duration(220))) { it } + fadeOut(tween(motion.duration(180))) else ExitTransition.None,
+                enter = if (motion.enabled(MotionEffect.MINI_PLAYER)) slideInVertically(motion.tween(MotionEffect.MINI_PLAYER, 250)) { it } + fadeIn(motion.tween(MotionEffect.MINI_PLAYER, 180)) else EnterTransition.None,
+                exit = if (motion.enabled(MotionEffect.MINI_PLAYER)) slideOutVertically(motion.tween(MotionEffect.MINI_PLAYER, 220)) { it } + fadeOut(motion.tween(MotionEffect.MINI_PLAYER, 180)) else ExitTransition.None,
             ) {
                 (currentTrack ?: lastMiniTrack)?.let { track ->
                     val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
                     val visibility = this
-                    val share = motion.enabled && motion.sharedTransitions
+                    val share = motion.enabled(MotionEffect.PLAYER_EXPAND) && motion.sharedTransitions
                     val sharedArtwork = if (share) Modifier.sharedElement(
                         rememberSharedContentState(key = "player-artwork:${track.uri}"),
                         animatedVisibilityScope = visibility,
-                        boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                        boundsTransform = { _, _ -> motion.tween(MotionEffect.PLAYER_EXPAND, 330) },
                     ) else Modifier
                     val sharedTitle = if (share) Modifier.sharedBounds(
                         rememberSharedContentState(key = "player-title:${track.uri}"),
                         animatedVisibilityScope = visibility,
-                        boundsTransform = { _, _ -> tween(motion.duration(330), easing = FastOutSlowInEasing) },
+                        boundsTransform = { _, _ -> motion.tween(MotionEffect.PLAYER_EXPAND, 330) },
                     ) else Modifier
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         MiniPlayer(

@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,6 +32,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -137,9 +136,9 @@ fun QueueBuilderScreen(
                 QueueTrackRow(
                     index = index,
                     modifier = Modifier.animateItem(
-                        fadeInSpec = if (motion.enabled) tween(motion.duration(160)) else null,
-                        placementSpec = if (motion.enabled) tween(motion.duration(220)) else null,
-                        fadeOutSpec = if (motion.enabled) tween(motion.duration(140)) else null,
+                        fadeInSpec = if (motion.enabled(MotionEffect.LIST_INSERT)) motion.tween(MotionEffect.LIST_INSERT, 160) else null,
+                        placementSpec = if (motion.enabled(MotionEffect.LIST_MOVE)) motion.tween(MotionEffect.LIST_MOVE, 220) else null,
+                        fadeOutSpec = if (motion.enabled(MotionEffect.LIST_REMOVE)) motion.tween(MotionEffect.LIST_REMOVE, 140) else null,
                     ),
                     track = track,
                     lastVisibleIndex = minOf(queue.size, visibleQueueCount) - 1,
@@ -204,7 +203,7 @@ private fun QueueTrackRow(
     var dragOffset by remember { mutableStateOf(0f) }
     val restingOffset by animateFloatAsState(
         dragOffset,
-        if (dragging || !motion.enabled) snap() else spring(dampingRatio = 0.82f),
+        if (dragging) snap() else motion.tween(MotionEffect.QUEUE_DRAG),
         label = "queue-drag-offset",
     )
     Surface(

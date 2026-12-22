@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.equalizer
 
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,7 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
@@ -324,7 +325,7 @@ private fun ParametricEqGraph(
     val sampledResponse = remember(settings) {
         List(256) { index -> FrequencyResponseCalculator.responseDb(settings, minFrequency * 10f.pow(index / 255f * 3f)) }
     }
-    val displayedResponse = visualEnvelope(sampledResponse, epsilon = .01f)
+    val displayedResponse = visualEnvelope(MotionEffect.STUDIO_EQ, sampledResponse, epsilon = .01f)
     Canvas(
         Modifier.fillMaxWidth().height(220.dp).padding(18.dp)
             .pointerInput(settings) {

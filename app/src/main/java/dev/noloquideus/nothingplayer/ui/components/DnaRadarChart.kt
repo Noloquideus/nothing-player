@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.components
 
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +50,8 @@ fun DnaRadarChart(
 
 @Composable
 private fun RadarPlot(primary: List<Int>, secondary: List<Int>, modifier: Modifier) {
-    val primaryMotion = visualEnvelope(primary.map { it / 100f })
-    val secondaryMotion = visualEnvelope(secondary.map { it / 100f })
+    val primaryMotion = visualEnvelope(MotionEffect.STUDIO_DNA, primary.map { it / 100f })
+    val secondaryMotion = visualEnvelope(MotionEffect.STUDIO_DNA, secondary.map { it / 100f })
     Canvas(modifier.padding(2.dp)) {
         val sides = 6
         val center = Offset(size.width / 2f, size.height / 2f)

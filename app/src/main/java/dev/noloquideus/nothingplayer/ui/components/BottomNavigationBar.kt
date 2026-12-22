@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
@@ -16,6 +15,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +71,7 @@ fun NothingBottomNavigation(
     )
     val motion = LocalMotionSettings.current
     val index = items.indexOfFirst { it.route == selected }.coerceAtLeast(0)
-    val position by animateFloatAsState(index.toFloat(), tween(motion.duration(200)), label = "nav-indicator")
+    val position by animateFloatAsState(index.toFloat(), motion.tween(MotionEffect.NAV_INDICATOR, 200), label = "nav-indicator")
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth().height(86.dp).padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.CenterStart,
@@ -88,7 +88,7 @@ fun NothingBottomNavigation(
                 val source = remember { MutableInteractionSource() }
                 val iconColor by animateColorAsState(
                     if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
-                    tween(motion.duration(180)), label = "nav-icon",
+                    motion.tween(MotionEffect.NAV_ICON, 180), label = "nav-icon",
                 )
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight().motionPress(source)

@@ -34,3 +34,16 @@ app data or uninstall for a signature mismatch.
   conditions and build type. Record p95/p99 frame times and audio underruns; a
   debug smoke test is not a release benchmark. Add a dedicated Macrobenchmark
   fixture module before claiming reproducible release frame performance.
+
+## Motion Lab
+
+Open Settings > Appearance > Motion > Motion Lab. The catalogue exposes 41 named
+motion types, including Navigate, Player, Library, Settings, Identify and Studio.
+Filter by name or group; expand one effect. Change the enable switch, timing and
+easing; the synthetic preview replays without touching the actual player. Reset
+returns just that effect to the global preset. Explicit per-effect durations take
+precedence over the global speed; global Disabled and Android reduced motion
+remain authoritative. Settings persist locally. Streaming meters use a bounded
+rise/fall envelope rather than restarting a full tween on every audio sample;
+custom easing modifies its blend without overshoot. Standard platform material
+components outside the named UI motion effects retain their native interactions.

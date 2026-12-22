@@ -19,10 +19,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -137,11 +137,11 @@ fun ArtistSheet(
                 }
                 if (uiState.grid) {
                     LazyVerticalGrid(columns = GridCells.Fixed(2), state = gridState, verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-card" }) { item -> ArtistCard(item, catalog.tracksByArtist[item.id].orEmpty(), Modifier.animateItem(fadeInSpec = if (listMotion.enabled) tween(listMotion.duration(160)) else null, placementSpec = if (listMotion.enabled) tween(listMotion.duration(210)) else null, fadeOutSpec = if (listMotion.enabled) tween(listMotion.duration(140)) else null)) { onSelect(item.id) } }
+                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-card" }) { item -> ArtistCard(item, catalog.tracksByArtist[item.id].orEmpty(), Modifier.animateItem(fadeInSpec = if (listMotion.enabled(MotionEffect.LIST_INSERT)) listMotion.tween(MotionEffect.LIST_INSERT, 160) else null, placementSpec = if (listMotion.enabled(MotionEffect.LIST_MOVE)) listMotion.tween(MotionEffect.LIST_MOVE, 210) else null, fadeOutSpec = if (listMotion.enabled(MotionEffect.LIST_REMOVE)) listMotion.tween(MotionEffect.LIST_REMOVE, 140) else null)) { onSelect(item.id) } }
                     }
                 } else {
                     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-row" }) { item -> ArtistRow(item, catalog.tracksByArtist[item.id].orEmpty(), Modifier.animateItem(fadeInSpec = if (listMotion.enabled) tween(listMotion.duration(160)) else null, placementSpec = if (listMotion.enabled) tween(listMotion.duration(210)) else null, fadeOutSpec = if (listMotion.enabled) tween(listMotion.duration(140)) else null)) { onSelect(item.id) } }
+                        items(catalog.visibleArtists, key = { it.id }, contentType = { "artist-row" }) { item -> ArtistRow(item, catalog.tracksByArtist[item.id].orEmpty(), Modifier.animateItem(fadeInSpec = if (listMotion.enabled(MotionEffect.LIST_INSERT)) listMotion.tween(MotionEffect.LIST_INSERT, 160) else null, placementSpec = if (listMotion.enabled(MotionEffect.LIST_MOVE)) listMotion.tween(MotionEffect.LIST_MOVE, 210) else null, fadeOutSpec = if (listMotion.enabled(MotionEffect.LIST_REMOVE)) listMotion.tween(MotionEffect.LIST_REMOVE, 140) else null)) { onSelect(item.id) } }
                     }
                 }
             }
@@ -226,9 +226,9 @@ private fun ArtistDetails(
     onAttachSong: (Track) -> Unit,
 ) {
     val motion = LocalMotionSettings.current
-    val hero = remember(artist.id) { Animatable(if (motion.enabled && motion.sharedTransitions) 0f else 1f) }
+    val hero = remember(artist.id) { Animatable(if (motion.enabled(MotionEffect.ARTIST_ENTER)) 0f else 1f) }
     LaunchedEffect(artist.id, motion) {
-        if (motion.enabled && motion.sharedTransitions) hero.animateTo(1f, tween(motion.duration(250)))
+        if (motion.enabled(MotionEffect.ARTIST_ENTER)) hero.animateTo(1f, motion.tween(MotionEffect.ARTIST_ENTER, 250))
         else hero.snapTo(1f)
     }
     var menuTrack by remember { mutableStateOf<Track?>(null) }

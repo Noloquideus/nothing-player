@@ -11,6 +11,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.gestures.animateScrollBy
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -148,22 +151,42 @@ private enum class LyricsSection { DISPLAY, GROQ, WHISPER }
                         !synced -> Text(lrcLines.joinToString("\n\n") { it.text }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyLarge)
                         else -> {
                             val listState = rememberLazyListState()
-                            LaunchedEffect(activeLine) {
-                                if (activeLine >= 0) {
-                                    val viewportHeight = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
-                                    listState.animateScrollToItem(activeLine, scrollOffset = -(viewportHeight / 3))
+                            val motion = LocalMotionSettings.current
+                            val animatedScroll = motion.enabled(MotionEffect.LYRICS_SCROLL)
+                            val scrollSpec = motion.tween<Float>(MotionEffect.LYRICS_SCROLL)
+                            LaunchedEffect(lrcLines, activeLine, animatedScroll) {
+                                if (activeLine < 0 || listState.isScrollInProgress) return@LaunchedEffect
+                                val layout = snapshotFlow { listState.layoutInfo }
+                                    .first { it.viewportSize.height > 0 && activeLine < it.totalItemsCount }
+                                if (listState.isScrollInProgress) return@LaunchedEffect
+                                val anchor = layout.viewportSize.height / 3
+                                val line = layout.visibleItemsInfo.firstOrNull { it.index == activeLine }
+                                if (animatedScroll && line != null) {
+                                    // Visible neighbors animate; distant seeks jump instead of scrolling past unrelated lyrics.
+                                    listState.animateScrollBy((line.offset - anchor).toFloat(), scrollSpec)
+                                } else {
+                                    listState.scrollToItem(activeLine, scrollOffset = -anchor)
                                 }
                             }
                             Box(Modifier.fillMaxSize()) {
                                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)) {
                                     itemsIndexed(lrcLines) { index, line ->
                                         val active = index == activeLine
-                                        val color by animateColorAsState(if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label = "lrc-line-color")
+                                        val color by animateColorAsState(
+                                            if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            animationSpec = motion.tween(MotionEffect.LYRICS_HIGHLIGHT),
+                                            label = "lrc-line-color",
+                                        )
+                                        val highlight by animateColorAsState(
+                                            if (active) Color(0xFFB5121D) else Color.Transparent,
+                                            animationSpec = motion.tween(MotionEffect.LYRICS_HIGHLIGHT),
+                                            label = "lrc-line-highlight",
+                                        )
                                         Text(
                                             line.text,
                                             color = color,
                                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFFB5121D) else Color.Transparent).clickable { onSeekToLine(line.timeMs) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(highlight).clickable { onSeekToLine(line.timeMs) }.padding(horizontal = 12.dp, vertical = 6.dp),
                                         )
                                     }
                                 }

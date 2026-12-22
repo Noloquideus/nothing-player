@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.mixer
 
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.visualEnvelope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,8 +135,8 @@ fun CrossfadeGraph(durationMs: Long, enabled: Boolean, preset: CrossfadePreset =
             }
         }
     }
-    val displayed = visualEnvelope(gains)
-    val phase = visualEnvelope(listOf(liveProgress ?: 0f), riseMillis = 80, fallMillis = 35)
+    val displayed = visualEnvelope(MotionEffect.STUDIO_CROSSFADE, gains)
+    val phase = visualEnvelope(MotionEffect.STUDIO_CROSSFADE, listOf(liveProgress ?: 0f), riseMillis = 80, fallMillis = 35)
     Canvas(modifier) {
         val red = if (enabled) NothingRed else Color(0xFF686868)
         val green = if (enabled) Color(0xFF2BB47D) else Color(0xFF686868)

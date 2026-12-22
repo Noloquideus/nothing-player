@@ -2,7 +2,6 @@ package dev.noloquideus.nothingplayer.ui.motion
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,8 +20,8 @@ fun Modifier.motionPress(interactionSource: MutableInteractionSource): Modifier 
     val view = LocalView.current
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (motion.enabled && pressed) 0.975f else 1f,
-        animationSpec = tween(motion.duration(if (pressed) 100 else 180)),
+        targetValue = if (motion.enabled(MotionEffect.TILE_PRESS) && pressed) 0.975f else 1f,
+        animationSpec = motion.tween(MotionEffect.TILE_PRESS, if (pressed) 100 else 180),
         label = "motion-press",
     )
     LaunchedEffect(interactionSource, motion.hapticFeedback, view) {

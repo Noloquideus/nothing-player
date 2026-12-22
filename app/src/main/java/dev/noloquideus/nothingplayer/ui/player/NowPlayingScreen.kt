@@ -1,5 +1,6 @@
 package dev.noloquideus.nothingplayer.ui.player
 
+import dev.noloquideus.nothingplayer.ui.motion.MotionSwitch as Switch
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaExtractor
@@ -20,13 +21,13 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -149,8 +150,8 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
                 (dragOffset >= flingDistance && velocity >= dismissVelocity)
             ) {
                 onBack()
-            } else if (motion.enabled && dragOffset > 0) {
-                animate(dragOffset, 0f, animationSpec = tween(motion.duration(180))) { value, _ ->
+            } else if (motion.enabled(MotionEffect.PLAYER_DRAG) && dragOffset > 0) {
+                animate(dragOffset, 0f, animationSpec = motion.tween(MotionEffect.PLAYER_DRAG)) { value, _ ->
                     dragOffset = value
                 }
             } else {
@@ -158,12 +159,12 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
             }
         },
     )
-    val revealMillis = if (motion.enabled && !openAudioOnStart) motion.duration(230) else 0
+    val animatesControls = !openAudioOnStart && motion.enabled(MotionEffect.PLAYER_CONTROLS)
     var revealControls by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealControls = true }
     val controlsAlpha by animateFloatAsState(
-        targetValue = if (revealControls || revealMillis == 0) 1f else 0f,
-        animationSpec = tween(revealMillis),
+        targetValue = if (revealControls || !animatesControls) 1f else 0f,
+        animationSpec = motion.tween(MotionEffect.PLAYER_CONTROLS),
         label = "player controls reveal",
     )
     LaunchedEffect(isFullPlayer) { if (!isFullPlayer) dragOffset = 0f }
@@ -387,8 +388,8 @@ private fun PlayerCover(track: Track?, modifier: Modifier) {
         modifier.clip(RoundedCornerShape(18.dp)).background(NothingSurface),
         contentAlignment = Alignment.Center,
     ) {
-        if (motion.enabled && motion.animatedArtwork) {
-            Crossfade(cover, modifier = Modifier.fillMaxSize(), animationSpec = tween(motion.duration(180)), label = "player artwork") {
+        if (motion.enabled(MotionEffect.ARTWORK) && motion.animatedArtwork) {
+            Crossfade(cover, modifier = Modifier.fillMaxSize(), animationSpec = motion.tween(MotionEffect.ARTWORK), label = "player artwork") {
                 ArtworkImage(it, title, Modifier.fillMaxSize())
             }
         } else {
@@ -408,8 +409,8 @@ private fun PlayerTrackMetadata(track: Track?, modifier: Modifier, compact: Bool
             Text(artist, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    if (motion.enabled) {
-        Crossfade(metadata, modifier, animationSpec = tween(motion.duration(180)), label = "player track metadata", content = content)
+    if (motion.enabled(MotionEffect.TRACK_METADATA)) {
+        Crossfade(metadata, modifier, animationSpec = motion.tween(MotionEffect.TRACK_METADATA), label = "player track metadata", content = content)
     } else {
         Box(modifier) { content(metadata) }
     }

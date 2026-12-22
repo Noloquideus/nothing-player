@@ -26,6 +26,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -38,7 +41,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.tween
+import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import androidx.compose.ui.draw.blur
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
@@ -121,17 +125,21 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                         enabled = !state.busy,
                         listening = state.busy,
                         levels = state.levels,
+                        progress = state.progress,
                         onClick = {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start(null)
                             else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                         },
                     )
                 }
-                val controlsBlur by animateDpAsState(if (state.busy) 16.dp else 0.dp, tween(350), label = "recognition-controls-blur")
+                val motion = LocalMotionSettings.current
+                val overlay = MotionEffect.RECOGNITION_OVERLAY
+                val result = MotionEffect.RECOGNITION_RESULT
+                val controlsBlur by animateDpAsState(if (state.busy) 16.dp else 0.dp, motion.tween(overlay, 350), label = "recognition-controls-blur")
                 AnimatedVisibility(
                     visible = !state.busy,
-                    enter = fadeIn(tween(250)) + scaleIn(tween(250), initialScale = .96f),
-                    exit = fadeOut(tween(350)) + shrinkVertically(tween(350)),
+                    enter = if (motion.enabled(overlay)) fadeIn(motion.tween(overlay, 250)) + scaleIn(motion.tween(overlay, 250), initialScale = .96f) else EnterTransition.None,
+                    exit = if (motion.enabled(overlay)) fadeOut(motion.tween(overlay, 350)) + shrinkVertically(motion.tween(overlay, 350)) else ExitTransition.None,
                 ) {
                     Row(
                         Modifier.fillMaxWidth().blur(controlsBlur),
@@ -148,9 +156,16 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
                 if (!state.busy && state.status.isNotBlank()) Text(state.status, color = NothingRed)
                 state.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 state.results.forEachIndexed { index, match ->
+                    val visibility = remember(match) { MutableTransitionState(!motion.enabled(result) && !state.busy) }
+                    visibility.targetState = !state.busy
+                    val delay = index.coerceAtMost(5) * 90
                     AnimatedVisibility(
-                        visible = !state.busy,
-                        enter = fadeIn(tween(350, delayMillis = index * 90)) + scaleIn(tween(350, delayMillis = index * 90), initialScale = .92f),
+                        visibleState = visibility,
+                        enter = if (motion.enabled(result)) {
+                            fadeIn(motion.tween(result, 350, delayMillis = delay)) +
+                                scaleIn(motion.tween(result, 350, delayMillis = delay), initialScale = .92f)
+                        } else EnterTransition.None,
+                        exit = if (motion.enabled(result)) fadeOut(motion.tween(result, 180)) else ExitTransition.None,
                     ) {
                         Surface(color = NothingSurface, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -179,21 +194,35 @@ fun RecognitionScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onSaveMatc
 }
 
 @Composable
-private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Float>, onClick: () -> Unit) {
-    val scale by animateFloatAsState(if (listening) 1.08f else 1f, tween(500), label = "identify-scale")
-    val transition = rememberInfiniteTransition(label = "identify-animation")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
-        label = "identify-phase",
+private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Float>, progress: Float, onClick: () -> Unit) {
+    val motion = LocalMotionSettings.current
+    val scale by animateFloatAsState(
+        if (listening) 1.08f else 1f,
+        motion.tween(MotionEffect.RECOGNITION_BUTTON, 500),
+        label = "identify-scale",
     )
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "identify-pulse",
+    val captureProgress by animateFloatAsState(
+        progress.coerceIn(0f, 1f), motion.tween(MotionEffect.RECOGNITION_PROGRESS, 120),
+        label = "identify-capture-progress",
     )
+    val wave = MotionEffect.RECOGNITION_WAVE
+    val waveEnabled = listening && motion.enabled(wave) && motion.duration(wave, 2600) > 0 && motion.duration(wave, 900) > 0
+    val (phase, pulse) = if (waveEnabled) {
+        val transition = rememberInfiniteTransition(label = "identify-animation")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(motion.tween(wave, 2600, defaultEasing = LinearEasing)),
+            label = "identify-phase",
+        )
+        val pulse by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(motion.tween(wave, 900, defaultEasing = LinearEasing), RepeatMode.Reverse),
+            label = "identify-pulse",
+        )
+        phase to pulse
+    } else 0f to 0f
     Box(
         modifier = Modifier
             .size(300.dp)
@@ -207,6 +236,18 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
             val radius = size.minDimension / 2f
             drawCircle(Color(0xFF080808), radius, center)
             drawCircle(Color(0xFF171717), radius * .76f, center)
+            if (listening && captureProgress > 0f) {
+                val inset = radius * .16f
+                drawArc(
+                    color = NothingRed.copy(alpha = .8f),
+                    startAngle = -90f,
+                    sweepAngle = captureProgress * 360f,
+                    useCenter = false,
+                    topLeft = center - androidx.compose.ui.geometry.Offset(radius - inset, radius - inset),
+                    size = androidx.compose.ui.geometry.Size((radius - inset) * 2f, (radius - inset) * 2f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                )
+            }
             listOf(.86f to 54, .91f to 64, .96f to 72).forEachIndexed { ringIndex, (ring, count) ->
                 repeat(count) { index ->
                     val angle = (index.toFloat() / count) * (2f * Math.PI.toFloat())
@@ -243,8 +284,8 @@ private fun IdentifyButton(enabled: Boolean, listening: Boolean, levels: List<Fl
             val dotSpacing = radius * .045f
             for (x in -columns..columns) {
                 val envelope = (1f - kotlin.math.abs(x) / columns.toFloat()).pow(.72f)
-                val live = levels.getOrElse((x + columns).coerceIn(0, levels.lastIndex)) { 0f }
-                val wave = if (listening) (kotlin.math.sin(phase * 2.2f + x * .8f) + 1f) * .8f else 0f
+                val live = levels.getOrNull((x + columns).coerceAtMost(levels.lastIndex)) ?: 0f
+                val wave = if (waveEnabled) (kotlin.math.sin(phase * 2.2f + x * .8f) + 1f) * .8f else 0f
                 val height = (envelope * (4f + live * 3f + wave) + 1f).toInt()
                 for (y in -height..height) {
                     val distance = kotlin.math.abs(y) / height.coerceAtLeast(1).toFloat()

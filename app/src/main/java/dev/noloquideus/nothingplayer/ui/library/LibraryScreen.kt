@@ -90,19 +90,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
+import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.motionPress
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -246,8 +244,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
               }
               AnimatedVisibility(
                   visible = filterMenuOpen,
-                  enter = expandVertically() + fadeIn(),
-                  exit = shrinkVertically() + fadeOut(),
+                  enter = expandVertically(animationSpec = motion.tween(MotionEffect.LIST_INSERT)) + fadeIn(animationSpec = motion.tween(MotionEffect.LIST_INSERT)),
+                  exit = shrinkVertically(animationSpec = motion.tween(MotionEffect.LIST_REMOVE)) + fadeOut(animationSpec = motion.tween(MotionEffect.LIST_REMOVE)),
               ) {
                   Surface(Modifier.fillMaxWidth().padding(top = 6.dp), color = NothingSurface, shape = RoundedCornerShape(14.dp)) {
                       Column(Modifier.padding(vertical = 4.dp)) {
@@ -276,9 +274,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenPlayer: () -> Unit, onOpenG
                     TrackRow(
                         track,
                         modifier = Modifier.animateItem(
-                            fadeInSpec = if (motion.enabled) tween(motion.duration(160)) else null,
-                            placementSpec = if (motion.enabled && draggingUri != track.uri) tween(motion.duration(210)) else null,
-                            fadeOutSpec = if (motion.enabled) tween(motion.duration(140)) else null,
+                            fadeInSpec = if (motion.enabled(MotionEffect.LIST_INSERT)) motion.tween(MotionEffect.LIST_INSERT, 160) else null,
+                            placementSpec = if (motion.enabled(MotionEffect.LIST_MOVE) && draggingUri != track.uri) motion.tween(MotionEffect.LIST_MOVE, 210) else null,
+                            fadeOutSpec = if (motion.enabled(MotionEffect.LIST_REMOVE)) motion.tween(MotionEffect.LIST_REMOVE, 140) else null,
                         ),
                         onFavorite = { viewModel.toggleFavorite(track) },
                         selected = currentMediaId == track.uri,
@@ -517,14 +515,12 @@ private fun TrackRow(
     val motion = LocalMotionSettings.current
     val animatedOffset by animateFloatAsState(
         targetValue = if (isDragging) dragOffset else 0f,
-        // VKX keeps the lifted row attached to the finger with a soft spring.
-        // A lower stiffness avoids the visible snapping we had on every swap.
-        animationSpec = if (motion.enabled) spring(dampingRatio = 0.82f, stiffness = 260f) else snap(),
+        animationSpec = if (isDragging) snap() else motion.tween(MotionEffect.QUEUE_DRAG),
         label = "track-drag-offset",
     )
     val lift by animateFloatAsState(
-        targetValue = if (isDragging) 1.012f else 1f,
-        animationSpec = if (motion.enabled) spring(dampingRatio = 0.86f, stiffness = 300f) else snap(),
+        targetValue = if (isDragging && motion.enabled(MotionEffect.QUEUE_DRAG)) 1.012f else 1f,
+        animationSpec = motion.tween(MotionEffect.QUEUE_DRAG),
         label = "track-drag-lift",
     )
     Row(
@@ -532,9 +528,7 @@ private fun TrackRow(
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected || isDragging) NothingSurfaceHigh else MaterialTheme.colorScheme.background)
             .graphicsLayer {
-                // Always use the animated value. Applying dragOffset directly
-                // made the item jump when persistence reordered the paging list.
-                translationY = animatedOffset
+                translationY = if (isDragging) dragOffset else animatedOffset
                 scaleX = lift
                 scaleY = lift
                 shadowElevation = if (isDragging) 6.dp.toPx() else 0f
@@ -590,15 +584,15 @@ private fun TrackRow(
 @Composable
 private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit) {
     val motion = LocalMotionSettings.current
-    val scale = remember { Animatable(1f) }
+    val pulse = remember { Animatable(1f) }
     var receivedState by remember { mutableStateOf(favorite) }
     LaunchedEffect(favorite, motion) {
         val changed = favorite != receivedState
         receivedState = favorite
-        scale.snapTo(1f)
-        if (changed && motion.enabled) {
-            scale.animateTo(if (favorite) 1.18f else 0.88f, tween(motion.duration(80)))
-            scale.animateTo(1f, tween(motion.duration(120)))
+        pulse.snapTo(1f)
+        if (changed && motion.enabled(MotionEffect.FAVORITE)) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, motion.tween(MotionEffect.FAVORITE))
         }
     }
     IconButton(onClick = onClick) {
@@ -606,7 +600,11 @@ private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit) {
             if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             tr(if (favorite) "Remove from favorites" else "Add to favorites"),
             tint = if (favorite) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+            modifier = Modifier.size(20.dp).graphicsLayer {
+                val strength = kotlin.math.sin(kotlin.math.PI * pulse.value).toFloat()
+                scaleX = 1f + (if (favorite) 0.18f else -0.12f) * strength
+                scaleY = scaleX
+            },
         )
     }
 }
@@ -729,14 +727,10 @@ private fun LibraryQueueAction(icon: androidx.compose.ui.graphics.vector.ImageVe
 private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
     Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp))) {
         ArtworkImage(track.artwork, tr("Album artwork"), Modifier, 46.dp)
-        if (selected && playing && LocalMotionSettings.current.enabled && LocalMotionSettings.current.animatedArtwork) {
+        val motion = LocalMotionSettings.current
+        if (selected && playing && motion.enabled(MotionEffect.PLAYING_ARTWORK) && motion.duration(MotionEffect.PLAYING_ARTWORK) > 0) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)))
             val transition = rememberInfiniteTransition(label = "library-playing-artwork")
-            val activeAmount by animateFloatAsState(
-                targetValue = if (playing) 1f else 0f,
-                animationSpec = tween(420, easing = FastOutSlowInEasing),
-                label = "library-playing-amplitude",
-            )
             Row(
                 modifier = Modifier.matchParentSize().padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -747,14 +741,14 @@ private fun TrackArtwork(track: Track, selected: Boolean, playing: Boolean) {
                         initialValue = 0.22f,
                         targetValue = target,
                         animationSpec = infiniteRepeatable(
-                            animation = tween(380 + index * 75, easing = FastOutSlowInEasing),
+                            animation = motion.tween(MotionEffect.PLAYING_ARTWORK, 380 + index * 75),
                             repeatMode = RepeatMode.Reverse,
                             initialStartOffset = StartOffset(index * 70),
                         ),
                         label = "library-bar-$index",
                     )
                     Box(
-                        Modifier.width(3.dp).height((5f + 20f * wave * activeAmount).dp)
+                        Modifier.width(3.dp).height((5f + 20f * wave).dp)
                             .clip(RoundedCornerShape(2.dp)).background(NothingRed),
                     )
                 }
