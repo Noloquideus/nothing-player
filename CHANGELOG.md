@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.45] - 2026-12-22
+
 ### Added
 
 - Add Smart Gain in Studio: opt-in measured track/collection loudness normalization from Audio DNA, adjustable target and estimated DSP headroom, with peak-aware gain limits and separate crossfade gain stages. No changes to source media.
