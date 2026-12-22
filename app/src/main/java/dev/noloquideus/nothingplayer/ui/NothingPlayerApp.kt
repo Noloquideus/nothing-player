@@ -405,6 +405,7 @@ fun NothingPlayerApp(
                 onOpenProgress = { navController.navigate(Routes.VisualProgress) },
                 onOpenRecognitionStyle = { navController.navigate(Routes.VisualRecognition) },
                 progressBarSettings = progressBarSettings,
+                audioDeviceProfiles = audioDeviceProfiles,
                 initialVisual = studioRoute == Routes.StudioVisual,
             )
         } }

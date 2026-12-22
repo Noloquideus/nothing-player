@@ -65,6 +65,12 @@ import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.equalizer.DspPerformanceMonitor
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile
+import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfileRepository
+import dev.noloquideus.nothingplayer.equalizer.FrequencyResponseCalculator
+import dev.noloquideus.nothingplayer.equalizer.effectiveSettings
+import androidx.compose.ui.graphics.PathEffect
+import kotlin.math.pow
 import dev.noloquideus.nothingplayer.playback.AudioSignalMetrics
 import dev.noloquideus.nothingplayer.playback.CrossfadePreset
 import dev.noloquideus.nothingplayer.playback.PlaybackState
@@ -130,6 +136,7 @@ fun StudioScreen(
     onOpenProgress: () -> Unit,
     onOpenRecognitionStyle: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
+    audioDeviceProfiles: AudioDeviceProfileRepository,
     initialVisual: Boolean = false,
 ) {
     val effectiveStudioStateFlow = remember(playerViewModel, glyphViewModel, equalizerViewModel) {
@@ -209,9 +216,7 @@ fun StudioScreen(
                                         val style by recognition.buttonStyle.collectAsStateWithLifecycle(initialValue = RecognitionButtonStyle.DEFAULT)
                                         RecognitionButton(style, RecognitionStage.LISTENING, Modifier.fillMaxSize(), demo = true, animate = false)
                                     }
-                                    DesignTile.HUB_ACOUSTIC -> StudioNamedTile(id, tr("Acoustic lab"), onOpenDeviceProfiles, modifier) {
-                                        Icon(Icons.Default.Headphones, null, tint = LocalStudioAccent.current, modifier = Modifier.size(56.dp))
-                                    }
+                                    DesignTile.HUB_ACOUSTIC -> StudioAcousticTile(audioDeviceProfiles, onOpenDeviceProfiles, modifier)
                                     DesignTile.STUDIO_EQ -> StudioAudioFxTile(studioState.equalizer, onOpenEqualizer, modifier)
                                     DesignTile.STUDIO_DSP -> StudioDspPerformanceTile(onOpenDspPerformance, modifier)
                                     DesignTile.STUDIO_AUDIO_LAB -> StudioAudioLabTile(studioState.inputSignalMetrics, studioState.signalMetrics, onOpenAudioLab, modifier)
@@ -231,6 +236,58 @@ fun StudioScreen(
             }
         }
     }
+}
+
+@Composable
+private fun StudioAcousticTile(repository: AudioDeviceProfileRepository, onClick: () -> Unit, modifier: Modifier) {
+    val profile by repository.activeProfile.collectAsStateWithLifecycle()
+    val output by repository.currentOutput.collectAsStateWithLifecycle(initialValue = null)
+    val current = profile
+    val enabled = current?.let { it.correctionEnabled && it.correctionStrength > 0f } == true
+    val raw = remember(current) { acousticSamples(current?.settings) }
+    val corrected = remember(current, enabled) { acousticSamples(if (enabled) current?.effectiveSettings else null) }
+    val rawDisplay = visualEnvelope(MotionEffect.STUDIO_ACOUSTIC, raw, epsilon = .01f)
+    val correctedDisplay = visualEnvelope(MotionEffect.STUDIO_ACOUSTIC, corrected, epsilon = .01f)
+    StudioNamedTile(DesignTile.HUB_ACOUSTIC, tr("ACOUSTIC LAB"), onClick, modifier) {
+        val accent = LocalStudioAccent.current
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Canvas(Modifier.fillMaxWidth().weight(1f)) {
+                val midY = size.height / 2f
+                for (i in 0..4) {
+                    val y = size.height * i / 4f
+                    drawLine(muted.copy(alpha = if (i == 2) .45f else .14f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                }
+                for (i in 1..5) {
+                    val x = size.width * i / 6f
+                    drawLine(muted.copy(alpha = .14f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                }
+                fun curve(values: List<Float>) = Path().apply {
+                    values.forEachIndexed { index, db ->
+                        val x = size.width * index / (values.size - 1).coerceAtLeast(1)
+                        val y = midY - (db / 18f).coerceIn(-1f, 1f) * size.height * .45f
+                        if (index == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                }
+                if (current != null) drawPath(curve(rawDisplay.value), muted.copy(alpha = .72f),
+                    style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
+                drawPath(curve(correctedDisplay.value), if (enabled) accent else muted.copy(alpha = .72f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                if (enabled) {
+                    val last = correctedDisplay.value.lastOrNull() ?: 0f
+                    drawCircle(accent, 3.dp.toPx(), Offset(size.width - 3.dp.toPx(), midY - (last / 18f).coerceIn(-1f, 1f) * size.height * .45f))
+                }
+            }
+            Text(current?.name ?: output?.name ?: tr("Phone speaker"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(tr(if (enabled) "Correction on" else "Correction off"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, color = if (enabled) accent else muted)
+        }
+    }
+}
+
+private fun acousticSamples(settings: EqualizerSettings?): List<Float> = List(48) { i ->
+    if (settings == null) 0f else FrequencyResponseCalculator.responseDb(settings, (20.0 * 1000.0.pow(i / 47.0)).toFloat())
 }
 
 @Composable

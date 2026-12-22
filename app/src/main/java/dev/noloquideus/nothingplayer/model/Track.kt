@@ -33,7 +33,6 @@ data class Track(
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
     val totalPlayedMs: Long = 0L,
-    val favorite: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean =
         other is Track && uri == other.uri && title == other.title && artist == other.artist &&

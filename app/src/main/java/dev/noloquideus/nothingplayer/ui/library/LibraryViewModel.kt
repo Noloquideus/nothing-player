@@ -62,13 +62,11 @@ enum class LibraryFilter(val title: String, val sortKey: String) {
     MOST_PLAYED(trNow("Most played"), "most_played"),
     LEAST_PLAYED(trNow("Least played"), "least_played"),
     RECENT(trNow("Recently added"), "recent"),
-    FAVORITES(trNow("Favorites"), "favorites"),
 }
 
 enum class ArtistSortMode(val title: String) {
     NAME(trNow("Name A–Z")),
     MOST_TRACKS(trNow("Most tracks")),
-    FAVORITES(trNow("Favorites")),
 }
 
 data class ArtistUiState(
@@ -147,9 +145,6 @@ class LibraryViewModel(
             .let { filtered ->
                 when (uiState.sort) {
                     ArtistSortMode.MOST_TRACKS -> filtered.sortedByDescending { tracksByArtist[it.id].orEmpty().size }
-                    ArtistSortMode.FAVORITES -> filtered.sortedByDescending { artist ->
-                        tracksByArtist[artist.id].orEmpty().count { it.favorite }
-                    }
                     ArtistSortMode.NAME -> filtered.sortedBy { it.name.lowercase() }
                 }
             }
@@ -394,12 +389,11 @@ class LibraryViewModel(
         }
     }
 
-    fun play(track: Track) = playback.playTrack(track, allTracks.value.filter { it.isAvailable && (_libraryFilter.value != LibraryFilter.FAVORITES || it.favorite) }.sortedBy { it.sortOrder })
+    fun play(track: Track) = playback.playTrack(track, allTracks.value.filter(Track::isAvailable).sortedBy { it.sortOrder })
     fun playArtist(tracks: List<Track>, shuffle: Boolean = false) {
         val queue = tracks.filter(Track::isAvailable).let { if (shuffle) it.shuffled() else it }
         queue.firstOrNull()?.let { playback.playTrack(it, queue) }
     }
-    fun toggleFavorite(track: Track) { scope.launch { repository.toggleFavorite(track.uri) } }
     fun playNext(track: Track) { playback.playNext(track); _message.value = trNow("Added to play next") }
     fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = trNow("Added to queue") }
     fun remove(track: Track) {

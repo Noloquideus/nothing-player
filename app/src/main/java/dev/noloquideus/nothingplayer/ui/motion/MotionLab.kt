@@ -74,7 +74,7 @@ internal fun MotionLabPage() {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val query = search.trim()
     val russian = LocalAppLanguage.current == AppLanguage.RUSSIAN
-    val shown = MotionEffect.entries.filter {
+    val shown = MotionEffect.activeEntries.filter {
         val translated = if (russian) it.russianText() else null
         query.isEmpty() || it.title.contains(query, ignoreCase = true) ||
             it.description.contains(query, ignoreCase = true) ||

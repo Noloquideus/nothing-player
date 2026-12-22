@@ -24,8 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
@@ -143,18 +142,16 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                             Text(tr("RECONNECTING STREAM…"), color = NothingRed, style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    if (state.favorites.isNotEmpty()) {
+                    if (state.customStations.isNotEmpty()) {
                         item {
-                            NothingLabel(tr("YOUR FAVORITES"))
+                            NothingLabel(tr("CUSTOM STATIONS"))
                         }
-                        items(state.favorites.take(5), key = { "favorite-${it.stationUuid}" }) { station ->
+                        items(state.customStations, key = { "custom-saved-${it.stationUuid}" }) { station ->
                             StationRow(station, state, viewModel)
                         }
                     }
                     val hasActiveFilters = state.query.isNotBlank() || state.country != null || state.genre != null
                     val stations = when {
-                        state.tab == RadioTab.FOR_YOU && !hasActiveFilters ->
-                            state.recommendations.ifEmpty { state.featured }
                         !hasActiveFilters -> state.stations.ifEmpty { state.featured }
                         else -> state.stations
                     }
@@ -163,12 +160,11 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
                             NothingLabel(
                                 when {
                                     state.tab == RadioTab.POPULAR -> "POPULAR STATIONS"
-                                    state.tab == RadioTab.FOR_YOU && state.recommendations.isNotEmpty() -> "RECOMMENDED FOR YOU"
                                     else -> tr("STATIONS")
                                 },
                             )
                         }
-                        if (state.tab == RadioTab.FOR_YOU && !hasActiveFilters) {
+                        if (state.tab == RadioTab.POPULAR && !hasActiveFilters) {
                             item { FeaturedStationCard(stations.first(), state, viewModel) }
                             items(stations.drop(1), key = { it.stationUuid }) { station -> StationRow(station, state, viewModel) }
                         } else {
@@ -197,7 +193,6 @@ fun RadioScreen(viewModel: RadioViewModel, onBack: () -> Unit) {
 private fun TabRow(selected: RadioTab, onSelect: (RadioTab) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
-            RadioTab.FOR_YOU to tr("FOR YOU"),
             RadioTab.POPULAR to tr("POPULAR"),
             RadioTab.COUNTRIES to tr("COUNTRIES"),
             RadioTab.GENRES to tr("GENRES"),
@@ -275,7 +270,6 @@ private fun RadioFilterMenu(
         enabled = false,
     )
     listOf(
-        RadioTab.FOR_YOU to tr("FOR YOU"),
         RadioTab.POPULAR to tr("POPULAR"),
         RadioTab.COUNTRIES to tr("COUNTRIES"),
         RadioTab.GENRES to tr("GENRES"),
@@ -325,8 +319,18 @@ private fun StationRow(station: RadioStation, state: RadioUiState, viewModel: Ra
                 Text(station.cleanName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(station.subtitle(includeSource = state.source == RadioSource.ALL), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { viewModel.toggleFavorite(station) }) {
-                Icon(if (state.favorites.any { it.stationUuid == station.stationUuid }) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (state.favorites.any { it.stationUuid == station.stationUuid }) NothingRed else NothingWhite)
+            if (station.isCustom) {
+                var confirmRemove by rememberSaveable(station.stationUuid) { mutableStateOf(false) }
+                IconButton(onClick = { confirmRemove = true }) {
+                    Icon(Icons.Default.DeleteOutline, tr("Remove custom station"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (confirmRemove) AlertDialog(
+                    onDismissRequest = { confirmRemove = false },
+                    title = { Text(tr("Remove custom station")) },
+                    text = { Text(station.cleanName) },
+                    confirmButton = { TextButton(onClick = { confirmRemove = false; viewModel.removeCustomStation(station) }) { Text(tr("REMOVE")) } },
+                    dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(tr("CANCEL")) } },
+                )
             }
             PlayButton(station, state, viewModel, compact = true)
         }

@@ -10,8 +10,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class LibraryFavoritesPagingTest {
-    @Test fun favoritesAreFilteredAndSearchableInRealRoomDatabase() = runBlocking {
+class LibraryPagingLegacyDataTest {
+    @Test fun legacyFavoriteFlagsDoNotFilterLibraryOrSearch() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext, AppDatabase::class.java
         ).build()
@@ -31,11 +31,10 @@ class LibraryFavoritesPagingTest {
                 val page = result as PagingSource.LoadResult.Page<Int, TrackEntity>
                 return page.data.map { it.uri }.toSet()
             }
-            assertEquals(setOf("Favorite alpha", "Favorite beta"), rows("", "favorites"))
-            assertEquals(setOf("Favorite beta"), rows("beta", "favorites"))
             assertEquals(setOf("Favorite alpha", "Favorite beta", "Ordinary"), rows("", "default"))
-            dao.toggleFavorite("Ordinary")
-            assertEquals(setOf("Ordinary"), rows("Ordinary", "favorites"))
+            assertEquals(setOf("Favorite alpha", "Favorite beta", "Ordinary"), rows("", "favorites"))
+            assertEquals(setOf("Ordinary"), rows("Ordinary", "default"))
+            assertEquals(true, dao.getByUri("Favorite alpha")?.favorite)
         } finally {
             database.close()
         }

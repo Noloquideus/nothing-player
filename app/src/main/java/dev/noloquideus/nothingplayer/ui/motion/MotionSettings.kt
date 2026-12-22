@@ -80,6 +80,8 @@ enum class MotionEffect(val title: String, val description: String, val group: S
     STUDIO_CROSSFADE("Crossfade graph", "Gain curves and real overlap marker", "Studio", 75, 1400),
     STUDIO_ACOUSTIC("Acoustic correction", "Original and corrected response traces", "Studio", 75, 1000),
     STUDIO_DNA("DNA radar", "Radar shape changes with track data", "Studio", 75, 1000);
+    // Keep the legacy key readable so old motion preferences still decode.
+    companion object { val activeEntries get() = entries.filterNot { it == FAVORITE } }
 }
 
 enum class MotionCurve(val label: String) {

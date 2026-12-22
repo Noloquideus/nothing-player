@@ -1559,5 +1559,15 @@
   "ONLINE PLAYER": "ОНЛАЙН-ПЛЕЕР",
   "Online": "Онлайн",
   "Browse music by artist": "Музыка по исполнителям",
-  "Your saved collections": "Ваши сохранённые подборки"
+  "Your saved collections": "Ваши сохранённые подборки",
+  "CUSTOM STATIONS": "СВОИ РАДИОСТАНЦИИ",
+  "Remove custom station": "Удалить свою радиостанцию",
+  "Correction on": "Коррекция вкл.",
+  "Correction off": "Коррекция выкл.",
+  "Devices": "Устройства",
+  "Generator": "Генератор",
+  "Target curves": "Целевые кривые",
+  "Measurements": "Измерения",
+  "Compare": "Сравнение",
+  "Convolution": "Свёртка"
 }

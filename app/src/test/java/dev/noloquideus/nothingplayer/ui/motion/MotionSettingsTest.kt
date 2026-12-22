@@ -60,6 +60,7 @@ class MotionSettingsTest {
         assertEquals(40, decodeOverride(key, "true|-1|LINEAR")?.durationMillis)
         assertEquals(null, decodeOverride(key, "broken"))
         assertEquals(null, decodeOverride(key, "true||DEFAULT"))
+        assertFalse(MotionEffect.FAVORITE in MotionEffect.activeEntries)
         assertEquals(MotionEffect.entries.size, MotionEffect.entries.map { it.name }.toSet().size)
     }
     @Test

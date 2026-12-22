@@ -10,7 +10,7 @@ import dev.noloquideus.nothingplayer.glyph.GlyphCoordinator
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
 import dev.noloquideus.nothingplayer.radio.RadioBrowserRepository
-import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
+import dev.noloquideus.nothingplayer.radio.RadioCustomStationsRepository
 import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
 import dev.noloquideus.nothingplayer.remote.RemoteMusicRepository
 import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
@@ -118,7 +118,7 @@ class NothingPlayerApplication : Application() {
         equalizerViewModel = EqualizerViewModel(equalizerSettings, playbackRuntime.signalMetrics, playbackRuntime.inputSignalMetrics, playbackRuntime.isPlaying, playbackRuntime.equalizerSettings, applicationScope)
         radioViewModel = RadioViewModel(
             repository = container.radioSources,
-            favoritesRepository = container.radioFavorites,
+            customStationsRepository = container.radioCustomStations,
             playback = playback,
             scope = applicationScope,
         )

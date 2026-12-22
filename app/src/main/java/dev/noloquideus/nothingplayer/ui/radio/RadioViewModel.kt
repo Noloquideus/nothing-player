@@ -1,7 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.radio
 
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
-import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
+import dev.noloquideus.nothingplayer.radio.RadioCustomStationsRepository
 import dev.noloquideus.nothingplayer.radio.RadioStation
 import dev.noloquideus.nothingplayer.radio.RadioSource
 import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
@@ -17,19 +17,18 @@ import kotlinx.coroutines.launch
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
 
-enum class RadioTab { FOR_YOU, POPULAR, COUNTRIES, GENRES }
+enum class RadioTab { POPULAR, COUNTRIES, GENRES }
 enum class RadioQuality { AUTO, HIGH, LOW }
 
 data class RadioUiState(
     val source: RadioSource = RadioSource.RADIO_BROWSER,
-    val tab: RadioTab = RadioTab.FOR_YOU,
+    val tab: RadioTab = RadioTab.POPULAR,
     val query: String = "",
     val country: String? = null,
     val genre: String? = null,
     val featured: List<RadioStation> = emptyList(),
     val stations: List<RadioStation> = emptyList(),
-    val recommendations: List<RadioStation> = emptyList(),
-    val favorites: List<RadioStation> = emptyList(),
+    val customStations: List<RadioStation> = emptyList(),
     val loading: Boolean = false,
     val resolvingStation: String? = null,
     val activeStation: String? = null,
@@ -40,27 +39,19 @@ data class RadioUiState(
 
 class RadioViewModel(
     private val repository: RadioSourcesRepository,
-    private val favoritesRepository: RadioFavoritesRepository,
+    private val customStationsRepository: RadioCustomStationsRepository,
     private val playback: PlaybackConnection,
     private val scope: CoroutineScope,
 ) {
     private val _uiState = MutableStateFlow(RadioUiState())
     val uiState: StateFlow<RadioUiState> = _uiState.asStateFlow()
     private var requestJob: Job? = null
-    private var recommendationJob: Job? = null
-    private var recommendationKey: String? = null
     private var loaded = false
 
     init {
         scope.launch {
-            favoritesRepository.favorites.collect { favorites ->
-                _uiState.update { it.copy(favorites = favorites) }
-                val key = favorites.take(3).joinToString("|") { "${it.stationUuid}:${it.country}:${it.cleanTags.firstOrNull()}" }
-                if (key != recommendationKey) {
-                    recommendationKey = key
-                    recommendationJob?.cancel()
-                    recommendationJob = scope.launch { loadRecommendations(favorites) }
-                }
+            customStationsRepository.customStations.collect { stations ->
+                _uiState.update { it.copy(customStations = stations) }
             }
         }
         scope.launch {
@@ -90,7 +81,6 @@ class RadioViewModel(
                 source = source,
                 featured = emptyList(),
                 stations = emptyList(),
-                recommendations = emptyList(),
                 error = null,
             )
         }
@@ -117,7 +107,7 @@ class RadioViewModel(
     fun selectTab(tab: RadioTab) {
         _uiState.update { it.copy(tab = tab, error = null) }
         when (tab) {
-            RadioTab.FOR_YOU, RadioTab.POPULAR -> loadStations(featured = true)
+            RadioTab.POPULAR -> loadStations(featured = true)
             RadioTab.COUNTRIES, RadioTab.GENRES -> Unit
         }
     }
@@ -150,8 +140,8 @@ class RadioViewModel(
         loadStations()
     }
 
-    fun toggleFavorite(station: RadioStation) {
-        scope.launch { favoritesRepository.toggle(station) }
+    fun removeCustomStation(station: RadioStation) {
+        scope.launch { customStationsRepository.remove(station) }
     }
 
     fun play(station: RadioStation, quality: RadioQuality = RadioQuality.AUTO) {
@@ -166,7 +156,7 @@ class RadioViewModel(
     }
 
     fun playRandom() {
-        val candidates = (_uiState.value.stations + _uiState.value.featured + _uiState.value.recommendations)
+        val candidates = (_uiState.value.stations + _uiState.value.featured)
             .distinctBy { it.stationUuid }
         candidates.randomOrNull()?.let(::play)
     }
@@ -179,7 +169,7 @@ class RadioViewModel(
         }
         val station = RadioStation.custom(name, normalizedUrl, country, frequency)
         scope.launch {
-            favoritesRepository.save(station)
+            customStationsRepository.save(station)
             play(station)
         }
     }
@@ -228,20 +218,6 @@ class RadioViewModel(
                 if (error is CancellationException) throw error
                 _uiState.update { it.copy(loading = false, error = error.message ?: trNow("Radio Browser is unavailable")) }
             }
-    }
-
-    private suspend fun loadRecommendations(favorites: List<RadioStation>) {
-        val reference = favorites.firstOrNull { !it.isCustom }
-        if (reference == null) {
-            _uiState.update { it.copy(recommendations = emptyList()) }
-            return
-        }
-        if (_uiState.value.source != RadioSource.RADIO_BROWSER && _uiState.value.source != RadioSource.ONLINE_RADIOS) return
-        val tag = reference.cleanTags.firstOrNull()
-        val result = repository.search(source = _uiState.value.source, query = "", country = reference.country, genre = tag, limit = 20)
-        result.onSuccess { stations ->
-            _uiState.update { it.copy(recommendations = stations.filterNot { station -> station.stationUuid == reference.stationUuid }) }
-        }
     }
 
     private suspend fun selectQuality(station: RadioStation, quality: RadioQuality): RadioStation {

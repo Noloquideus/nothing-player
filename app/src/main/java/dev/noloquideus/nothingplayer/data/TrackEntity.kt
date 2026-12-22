@@ -50,6 +50,7 @@ data class TrackEntity(
     @ColumnInfo(defaultValue = "0") val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val totalPlayedMs: Long = 0L,
+    // Legacy metadata retained for database/backup compatibility; no active favorites feature.
     @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
     val deletedAt: Long? = null,
 ) {
@@ -86,6 +87,5 @@ data class TrackEntity(
         playCount = playCount,
         lastPlayedAt = lastPlayedAt,
         totalPlayedMs = totalPlayedMs,
-        favorite = favorite,
     )
 }

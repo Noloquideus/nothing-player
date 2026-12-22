@@ -11,6 +11,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Waves
+import dev.noloquideus.nothingplayer.ui.NavigationTile
+import dev.noloquideus.nothingplayer.ui.theme.LocalDesignState
+import dev.noloquideus.nothingplayer.ui.theme.DesignTile
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
@@ -155,27 +167,27 @@ fun DeviceProfilesScreen(repository: AudioDeviceProfileRepository, onBack: () ->
 @Composable private fun DetectedOutput(name: String, kind: String, active: String) { CardColumn { Text(tr("DETECTED OUTPUT"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(name, style = MaterialTheme.typography.titleLarge); Text("${kind.uppercase()} · LIVE", color = Color(0xFF61D69B)); HorizontalDivider(); Text("Active profile     $active", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(tr("Auto apply         Enabled"), color = Color(0xFF61D69B)) } }
 
 @Composable private fun AcousticLabTiles(selected: AcousticLabTab, onSelect: (AcousticLabTab) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AcousticLabTab.entries.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val theme = LocalDesignState.current.active
+    val columns = theme.columns.coerceIn(1, 3)
+    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
+        AcousticLabTab.entries.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
                 row.forEach { tab ->
-                    Surface(onClick = { onSelect(tab) }, modifier = Modifier.weight(1f), color = if (selected == tab) NothingRed.copy(alpha = .16f) else NothingSurface, shape = RoundedCornerShape(14.dp), border = if (selected == tab) androidx.compose.foundation.BorderStroke(1.dp, NothingRed) else null) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(tab.name.replace('_', ' '), style = MaterialTheme.typography.titleSmall)
-                            Text(when (tab) {
-                                AcousticLabTab.DEVICES -> tr("Devices and auto profiles")
-                                AcousticLabTab.DISCOVER -> tr("AutoEQ, OPRA, Spinorama")
-                                AcousticLabTab.PRESETS -> tr("Correction library")
-                                AcousticLabTab.GENERATOR -> tr("Create EQ from measurement")
-                                AcousticLabTab.TARGET_CURVES -> tr("Choose optimizer target")
-                                AcousticLabTab.MEASUREMENTS -> tr("Original measurements")
-                                AcousticLabTab.COMPARE -> tr("A/B profile comparison")
-                                AcousticLabTab.CONVOLUTION -> tr("Impulse responses")
-                            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    val (title, subtitle, icon) = when (tab) {
+                        AcousticLabTab.DEVICES -> Triple(tr("Devices"), tr("Devices and auto profiles"), Icons.Default.Headphones)
+                        AcousticLabTab.DISCOVER -> Triple(tr("Discover"), tr("AutoEQ, OPRA, Spinorama"), Icons.Default.Search)
+                        AcousticLabTab.PRESETS -> Triple(tr("Presets"), tr("Correction library"), Icons.Default.GraphicEq)
+                        AcousticLabTab.GENERATOR -> Triple(tr("Generator"), tr("Create EQ from measurement"), Icons.Default.Tune)
+                        AcousticLabTab.TARGET_CURVES -> Triple(tr("Target curves"), tr("Choose optimizer target"), Icons.Default.MusicNote)
+                        AcousticLabTab.MEASUREMENTS -> Triple(tr("Measurements"), tr("Original measurements"), Icons.Default.Equalizer)
+                        AcousticLabTab.COMPARE -> Triple(tr("Compare"), tr("A/B profile comparison"), Icons.Default.CompareArrows)
+                        AcousticLabTab.CONVOLUTION -> Triple(tr("Convolution"), tr("Impulse responses"), Icons.Default.Waves)
                     }
+                    val tile = theme.resolveTile(DesignTile.HUB_ACOUSTIC, title).copy(title = title)
+                    val styled = if (selected == tab) tile.copy(surface = lerp(tile.surface, tile.accent, .10f)) else tile
+                    NavigationTile(styled, subtitle, icon, Modifier.weight(1f), { onSelect(tab) }, compact = row.size == 1)
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                if (row.size > 1) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

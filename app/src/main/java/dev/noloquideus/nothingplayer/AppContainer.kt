@@ -15,7 +15,7 @@ import dev.noloquideus.nothingplayer.download.DownloadCoordinator
 import dev.noloquideus.nothingplayer.playback.PlaybackConnection
 import dev.noloquideus.nothingplayer.playback.PlaybackRuntime
 import dev.noloquideus.nothingplayer.radio.RadioBrowserRepository
-import dev.noloquideus.nothingplayer.radio.RadioFavoritesRepository
+import dev.noloquideus.nothingplayer.radio.RadioCustomStationsRepository
 import dev.noloquideus.nothingplayer.radio.RadioSourcesRepository
 import dev.noloquideus.nothingplayer.remote.RemoteMusicRepository
 import dev.noloquideus.nothingplayer.recognition.RecognitionRepository
@@ -44,7 +44,7 @@ class AppContainer(context: Context, runtime: PlaybackRuntime) {
     val equalizerSettings by lazy { EqualizerSettingsRepository(appContext) }
     val audioDeviceProfiles by lazy { AudioDeviceProfileRepository(appContext) }
     val radioSources by lazy { RadioSourcesRepository(RadioBrowserRepository()) }
-    val radioFavorites by lazy { RadioFavoritesRepository(appContext) }
+    val radioCustomStations by lazy { RadioCustomStationsRepository(appContext) }
     val remoteMusic by lazy { RemoteMusicRepository(appContext) }
     val importedLibrary by lazy { dev.noloquideus.nothingplayer.remote.ImportedLibraryStore(appContext) }
     val importedAssets by lazy { dev.noloquideus.nothingplayer.remote.ImportedAssetStore(appContext, trackRepositoryDependencies, trackRepository) }

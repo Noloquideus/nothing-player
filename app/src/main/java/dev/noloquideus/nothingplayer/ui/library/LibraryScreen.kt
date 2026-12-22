@@ -47,8 +47,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import dev.noloquideus.nothingplayer.ui.NavigationTile
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -94,9 +92,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.Animatable
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import dev.noloquideus.nothingplayer.ui.motion.LocalMotionSettings
 import dev.noloquideus.nothingplayer.ui.motion.MotionEffect
 import dev.noloquideus.nothingplayer.ui.motion.motionPress
@@ -241,9 +236,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             }
             item {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (libraryFilter == LibraryFilter.FAVORITES) tr("Favorites") else tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
-                Text((if (libraryFilter == LibraryFilter.FAVORITES) allTracks.count { it.favorite } else allTracks.size).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                Text(allTracks.size.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { filterMenuOpen = !filterMenuOpen }) {
                     Icon(filterIcon(libraryFilter), "Filter: ${libraryFilter.title}", tint = if (filterMenuOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -274,22 +269,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                   }
               }
             }
-            item(key = "library-quick-filters") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(false to tr("All tracks"), true to tr("Favorites")).forEach { (favorite, label) ->
-                        FilterChip(
-                            selected = (libraryFilter == LibraryFilter.FAVORITES) == favorite,
-                            onClick = { viewModel.setLibraryFilter(if (favorite) LibraryFilter.FAVORITES else LibraryFilter.DEFAULT) },
-                            label = { Text(label) },
-                            leadingIcon = if (favorite) ({ Icon(Icons.Default.Favorite, null, modifier = Modifier.size(16.dp)) }) else null,
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = .18f), selectedLabelColor = MaterialTheme.colorScheme.primary),
-                        )
-                    }
-                }
-            }
-            if (libraryFilter == LibraryFilter.FAVORITES && allTracks.none { it.favorite }) {
-                item { Text(tr("No favorites yet. Tap the heart on a track."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 20.dp)) }
-            } else if (allTracks.isEmpty()) {
+            if (allTracks.isEmpty()) {
                 item { EmptyLibrary(onImport = viewModel::openCreateSong) }
             } else {
                 items(
@@ -305,7 +285,6 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                             placementSpec = if (motion.enabled(MotionEffect.LIST_MOVE) && draggingUri != track.uri) motion.tween(MotionEffect.LIST_MOVE, 210) else null,
                             fadeOutSpec = if (motion.enabled(MotionEffect.LIST_REMOVE)) motion.tween(MotionEffect.LIST_REMOVE, 140) else null,
                         ),
-                        onFavorite = { viewModel.toggleFavorite(track) },
                         selected = currentMediaId == track.uri,
                         playing = currentMediaId == track.uri && isPlaying,
                         onClick = { viewModel.play(track) },
@@ -503,7 +482,6 @@ private fun EmptyLibrary(onImport: () -> Unit) {
 private fun TrackRow(
     track: Track,
     modifier: Modifier,
-    onFavorite: () -> Unit,
     selected: Boolean,
     playing: Boolean,
     onClick: () -> Unit,
@@ -568,7 +546,6 @@ private fun TrackRow(
             )
         }
         if (track.isAvailable) {
-            FavoriteButton(track.favorite, onFavorite)
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, tr("Track actions")) }
             }
@@ -587,34 +564,6 @@ private fun TrackRow(
             IconButton(onClick = onAttach) { Icon(Icons.Default.Link, tr("Attach MP3")) }
             IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, tr("Remove unavailable track")) }
         }
-    }
-}
-
-@Composable
-private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit) {
-    val motion = LocalMotionSettings.current
-    val pulse = remember { Animatable(1f) }
-    var receivedState by remember { mutableStateOf(favorite) }
-    LaunchedEffect(favorite, motion) {
-        val changed = favorite != receivedState
-        receivedState = favorite
-        pulse.snapTo(1f)
-        if (changed && motion.enabled(MotionEffect.FAVORITE)) {
-            pulse.snapTo(0f)
-            pulse.animateTo(1f, motion.tween(MotionEffect.FAVORITE))
-        }
-    }
-    IconButton(onClick = onClick) {
-        Icon(
-            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            tr(if (favorite) "Remove from favorites" else "Add to favorites"),
-            tint = if (favorite) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp).graphicsLayer {
-                val strength = kotlin.math.sin(kotlin.math.PI * pulse.value).toFloat()
-                scaleX = 1f + (if (favorite) 0.18f else -0.12f) * strength
-                scaleY = scaleX
-            },
-        )
     }
 }
 
@@ -696,7 +645,6 @@ private fun filterIcon(filter: LibraryFilter) = when (filter) {
     LibraryFilter.TITLE, LibraryFilter.ARTIST -> Icons.Default.SortByAlpha
     LibraryFilter.MOST_PLAYED, LibraryFilter.LEAST_PLAYED -> Icons.Default.TrendingUp
     LibraryFilter.RECENT -> Icons.Default.Schedule
-    LibraryFilter.FAVORITES -> Icons.Default.Favorite
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

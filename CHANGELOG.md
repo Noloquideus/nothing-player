@@ -4,9 +4,15 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Match Acoustic Lab to Studio with a real device-correction response preview, active output/profile status and consistent theme-aware navigation cards.
+
+- Retire favorites throughout the player: remove track hearts, favorite filters and artist sorting, favorite-based radio recommendations and Motion Lab's retired heart effect. Preserve legacy database and backup fields plus user-created custom radio stations.
+
 ### Added
 
-- Reorganize navigation around Library, Discover, Recognize, Studio and Settings. Library has direct local/imported source switching, favorites and listening stats; Discover contains online browsing, radio, network and discovery mix; Studio has Sound and Visual tabs, device profiles, Glyph, Live Cover, progress and recognition styling. Add a global online mini-player and direct queue builder access from Now Playing. Keep legacy theme preset identifiers compatible. Replace all four illustrated navigation tiles with the same theme-aware icon, title and description cards.
+- Reorganize navigation around Library, Discover, Recognize, Studio and Settings. Library has direct local/imported source switching and listening stats; Discover contains online browsing, radio, network and discovery mix; Studio has Sound and Visual tabs, device profiles, Glyph, Live Cover, progress and recognition styling. Add a global online mini-player and direct queue builder access from Now Playing. Keep legacy theme preset identifiers compatible. Replace all four illustrated navigation tiles with the same theme-aware icon, title and description cards.
 
 - Add an independent Live Cover RGB lighting switch that removes all colored overlays while keeping the artwork pulse and progress-bar reaction.
 

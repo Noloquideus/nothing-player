@@ -20,7 +20,6 @@ interface TrackDao {
         WHERE deletedAt IS NULL
           AND (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
           AND (:artistId IS NULL OR artistId = :artistId OR artist LIKE '%' || :artistName || '%' COLLATE NOCASE)
-          AND (:sortMode != 'favorites' OR favorite = 1)
         ORDER BY
           CASE WHEN :sortMode = 'title' THEN lower(title) END ASC,
           CASE WHEN :sortMode = 'artist' THEN lower(artist) END ASC,
@@ -133,17 +132,12 @@ interface TrackDao {
     @Query("UPDATE tracks SET totalPlayedMs = totalPlayedMs + :deltaMs WHERE uri = :uri")
     suspend fun recordPlayedMillis(uri: String, deltaMs: Long)
 
-    @Query("UPDATE tracks SET favorite = CASE WHEN favorite = 1 THEN 0 ELSE 1 END WHERE uri = :uri")
-    suspend fun toggleFavorite(uri: String)
-
     @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 ORDER BY playCount DESC, lastPlayedAt DESC")
     fun observeMostPlayed(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 AND playCount = 0 ORDER BY sortOrder ASC")
     fun observeNeverPlayed(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL AND isAvailable = 1 AND favorite = 1 ORDER BY lastPlayedAt DESC")
-    fun observeFavorites(): Flow<List<TrackEntity>>
 }
 
 data class ListeningTotals(val milliseconds: Long, val plays: Int, val tracks: Int)

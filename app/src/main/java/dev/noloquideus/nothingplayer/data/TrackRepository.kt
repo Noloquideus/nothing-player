@@ -71,7 +71,6 @@ class TrackRepository(
     val artists: Flow<List<ArtistEntity>> = artistDao.observeAll()
     val mostPlayed: Flow<List<Track>> = dao.observeMostPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val neverPlayed: Flow<List<Track>> = dao.observeNeverPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
-    val favorites: Flow<List<Track>> = dao.observeFavorites().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val listeningDays: Flow<List<ListeningDayEntity>> = listeningDayDao.observeAll()
     val listeningSessions: Flow<List<ListeningSessionEntity>> = listeningSessionDao.observeAll()
     fun audioVariants(trackUri: String): Flow<List<TrackAudioVariant>> = variantDao.observeForTrack(trackUri)
@@ -128,7 +127,6 @@ class TrackRepository(
         dao.recordPlayedMillis(uri, deltaMs)
         listeningDayDao.recordTime(day, uri, deltaMs, track.title, track.artist)
     }
-    suspend fun toggleFavorite(uri: String) = withContext(Dispatchers.IO) { dao.toggleFavorite(uri) }
 
     suspend fun createArtist(name: String): ArtistEntity? = withContext(Dispatchers.IO) {
         val clean = name.trim().ifBlank { return@withContext null }
