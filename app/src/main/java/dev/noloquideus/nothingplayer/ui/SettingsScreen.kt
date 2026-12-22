@@ -408,8 +408,8 @@ private fun DrawScope.drawPrivacyLock() {
 
 
 private fun DrawScope.drawVinyl() {
-    val center = Offset(size.width * 0.72f, size.height * 0.62f)
-    val radius = size.minDimension * 0.42f
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val radius = size.minDimension * 0.38f
     drawCircle(Color(0xFF2A2A2A), radius, center)
     drawCircle(Color(0xFF3A3A3A), radius * 0.72f, center, style = Stroke(1.dp.toPx()))
     drawCircle(Color(0xFF111111), radius * 0.34f, center)
