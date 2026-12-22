@@ -143,6 +143,7 @@ fun SettingsScreen(
     remoteMusicViewModel: RemoteMusicViewModel,
     connectedServices: Int,
     onOpenIntegrations: () -> Unit,
+    onOpenRemote: () -> Unit,
 ) {
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HUB.name) }
     var aboutName by rememberSaveable { mutableStateOf(AboutSection.MAIN.name) }
@@ -230,7 +231,7 @@ fun SettingsScreen(
                     SettingsPage.PRIVACY -> PrivacyPage(onOpenWrapped, recognitionRepository, remoteMusicViewModel) { openPage(SettingsPage.PERMISSIONS) }
                     SettingsPage.PERMISSIONS -> PermissionsPage()
                     SettingsPage.ABOUT -> AboutPage(aboutSection) { openAbout(it) }
-                    SettingsPage.EXPERIMENTAL -> ExperimentalPage()
+                    SettingsPage.EXPERIMENTAL -> ExperimentalPage(onOpenRemote)
                     SettingsPage.HUB -> Unit
                 }
             }
@@ -978,9 +979,145 @@ private class PersistableTree : ActivityResultContracts.OpenDocumentTree() {
 
 
 @Composable
-private fun ExperimentalPage() {
+private fun ExperimentalPage(onOpenOnline: () -> Unit) {
+    val context = LocalContext.current
+    val preferences = remember { context.applicationContext.getSharedPreferences("experimental", android.content.Context.MODE_PRIVATE) }
+    var experimentsEnabled by remember { mutableStateOf(preferences.getBoolean("enabled", false)) }
+    fun setExperimentsEnabled(value: Boolean) {
+        experimentsEnabled = value
+        preferences.edit().putBoolean("enabled", value).apply()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNote(tr("Unfinished work is placed here. Nothing on this page is active yet."))
+        Column(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(28.dp)) { drawExperimentalMark() }
+                ExperimentalBadge(tr(if (experimentsEnabled) "Enabled" else "Disabled"), experimentsEnabled)
+            }
+            Text(tr("Experimental features"), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(tr("Try upcoming features before their stable release."), color = NothingGray, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Enable experiments"), color = NothingWhite, fontWeight = FontWeight.Bold)
+            Switch(experimentsEnabled, ::setExperimentsEnabled)
+        }
+        listOf(
+            Triple("ONLINE LISTENING", ExperimentalIdea.ONLINE, ExperimentalState.EXPERIMENTAL),
+            Triple("LIBRARY TRANSFER", ExperimentalIdea.TRANSFER, ExperimentalState.PLANNED),
+            Triple("PERSONAL DESIGN", ExperimentalIdea.DESIGN, ExperimentalState.PLANNED),
+            Triple("ADVANCED IMPORT", ExperimentalIdea.IMPORT, ExperimentalState.PLANNED),
+            Triple("LIBRARY SYNC", ExperimentalIdea.SYNC, ExperimentalState.PLANNED),
+            Triple("STREAM PRELOADER", ExperimentalIdea.PRELOAD, ExperimentalState.PLANNED),
+            Triple("SOURCE RESOLVER", ExperimentalIdea.RESOLVE, ExperimentalState.PLANNED),
+        ).chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (title, idea, state) ->
+                    ExperimentalIdeaTile(tr(title), idea, state, Modifier.weight(1f), experimentsEnabled && idea == ExperimentalIdea.ONLINE, onOpenOnline)
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        Row(Modifier.fillMaxWidth().clip(tileShape).background(NothingSurface).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Reset experiments"), color = NothingWhite, fontWeight = FontWeight.Bold)
+            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(NothingSurfaceHigh).clickable { setExperimentsEnabled(false) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text(tr("Reset"), color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ExperimentalBadge(label: String, active: Boolean) {
+    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if (active) NothingRed.copy(alpha = 0.18f) else NothingSurfaceHigh).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Text(label, color = if (active) NothingRed else NothingGray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+
+@Composable
+private fun ExperimentalIdeaTile(title: String, idea: ExperimentalIdea, state: ExperimentalState, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+    Column(modifier.height(118.dp).clip(tileShape).background(NothingSurface).clickable(enabled = enabled, onClick = onClick).padding(14.dp)) {
+        Text(title, color = NothingWhite, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(28.dp)) { drawExperimentalIdea(idea) }
+        }
+        Text(tr(state.label), color = state.color(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+
+private enum class ExperimentalIdea { ONLINE, TRANSFER, DESIGN, IMPORT, SYNC, PRELOAD, RESOLVE }
+
+
+private enum class ExperimentalState(val label: String) {
+    PLANNED("PLANNED"),
+    EXPERIMENTAL("EXPERIMENTAL"),
+    TESTING("TESTING"),
+    STABLE("STABLE"),
+}
+
+
+private fun ExperimentalState.color(): Color = when (this) {
+    ExperimentalState.PLANNED -> NothingGray
+    ExperimentalState.EXPERIMENTAL -> Color(0xFFFF8A3D)
+    ExperimentalState.TESTING -> Color(0xFF4C8DFF)
+    ExperimentalState.STABLE -> Color(0xFF3DDC84)
+}
+
+
+private fun DrawScope.drawOnlineMark() {
+    val stroke = 2.dp.toPx()
+    drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.18f, size.height * 0.18f), Size(size.width * 0.64f, size.height * 0.64f), style = Stroke(stroke, cap = StrokeCap.Round))
+    drawArc(NothingWhite, 200f, 140f, false, Offset(size.width * 0.32f, size.height * 0.32f), Size(size.width * 0.36f, size.height * 0.36f), style = Stroke(stroke, cap = StrokeCap.Round))
+    drawCircle(NothingRed, 2.4.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.72f))
+}
+
+
+private fun DrawScope.drawExperimentalIdea(idea: ExperimentalIdea) {
+    val stroke = 2.dp.toPx()
+    when (idea) {
+        ExperimentalIdea.ONLINE -> drawOnlineMark()
+        ExperimentalIdea.TRANSFER -> {
+            drawLine(NothingGray, Offset(size.width * 0.18f, size.height * 0.38f), Offset(size.width * 0.72f, size.height * 0.38f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.58f, size.height * 0.22f), Offset(size.width * 0.78f, size.height * 0.38f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.58f, size.height * 0.54f), Offset(size.width * 0.78f, size.height * 0.38f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.82f, size.height * 0.66f), Offset(size.width * 0.28f, size.height * 0.66f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.42f, size.height * 0.5f), Offset(size.width * 0.22f, size.height * 0.66f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.42f, size.height * 0.82f), Offset(size.width * 0.22f, size.height * 0.66f), stroke, StrokeCap.Round)
+        }
+        ExperimentalIdea.DESIGN -> {
+            drawCircle(NothingGray, size.minDimension * 0.34f, Offset(size.width * 0.5f, size.height * 0.5f), style = Stroke(stroke))
+            drawCircle(NothingGray, 2.2.dp.toPx(), Offset(size.width * 0.38f, size.height * 0.4f))
+            drawCircle(NothingGray, 2.2.dp.toPx(), Offset(size.width * 0.58f, size.height * 0.36f))
+            drawCircle(NothingRed, 2.2.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.58f))
+        }
+        ExperimentalIdea.IMPORT -> {
+            drawRoundRect(NothingGray, Offset(size.width * 0.28f, size.height * 0.16f), Size(size.width * 0.44f, size.height * 0.68f), CornerRadius(3.dp.toPx()), style = Stroke(stroke))
+            drawLine(NothingGray, Offset(size.width * 0.5f, size.height * 0.34f), Offset(size.width * 0.5f, size.height * 0.62f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.38f, size.height * 0.5f), Offset(size.width * 0.5f, size.height * 0.64f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.62f, size.height * 0.5f), Offset(size.width * 0.5f, size.height * 0.64f), stroke, StrokeCap.Round)
+        }
+        ExperimentalIdea.SYNC -> {
+            drawArc(NothingGray, 200f, 140f, false, Offset(size.width * 0.16f, size.height * 0.16f), Size(size.width * 0.68f, size.height * 0.68f), style = Stroke(stroke, cap = StrokeCap.Round))
+            drawLine(NothingGray, Offset(size.width * 0.7f, size.height * 0.22f), Offset(size.width * 0.78f, size.height * 0.4f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.7f, size.height * 0.22f), Offset(size.width * 0.54f, size.height * 0.3f), stroke, StrokeCap.Round)
+            drawArc(NothingGray, 20f, 140f, false, Offset(size.width * 0.16f, size.height * 0.16f), Size(size.width * 0.68f, size.height * 0.68f), style = Stroke(stroke, cap = StrokeCap.Round))
+            drawLine(NothingGray, Offset(size.width * 0.3f, size.height * 0.78f), Offset(size.width * 0.22f, size.height * 0.6f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.3f, size.height * 0.78f), Offset(size.width * 0.46f, size.height * 0.7f), stroke, StrokeCap.Round)
+        }
+        ExperimentalIdea.PRELOAD -> {
+            drawLine(NothingGray, Offset(size.width * 0.22f, size.height * 0.28f), Offset(size.width * 0.48f, size.height * 0.5f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.22f, size.height * 0.72f), Offset(size.width * 0.48f, size.height * 0.5f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.48f, size.height * 0.28f), Offset(size.width * 0.74f, size.height * 0.5f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.48f, size.height * 0.72f), Offset(size.width * 0.74f, size.height * 0.5f), stroke, StrokeCap.Round)
+        }
+        ExperimentalIdea.RESOLVE -> {
+            drawCircle(NothingGray, 3.dp.toPx(), Offset(size.width * 0.5f, size.height * 0.24f), style = Stroke(stroke))
+            drawCircle(NothingGray, 3.dp.toPx(), Offset(size.width * 0.28f, size.height * 0.72f), style = Stroke(stroke))
+            drawCircle(NothingRed, 3.dp.toPx(), Offset(size.width * 0.72f, size.height * 0.72f), style = Stroke(stroke))
+            drawLine(NothingGray, Offset(size.width * 0.5f, size.height * 0.32f), Offset(size.width * 0.32f, size.height * 0.64f), stroke, StrokeCap.Round)
+            drawLine(NothingGray, Offset(size.width * 0.5f, size.height * 0.32f), Offset(size.width * 0.68f, size.height * 0.64f), stroke, StrokeCap.Round)
+        }
     }
 }
 

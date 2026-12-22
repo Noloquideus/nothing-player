@@ -413,6 +413,7 @@ fun NothingPlayerApp(
                 remoteMusicViewModel = remoteMusicViewModel,
                 connectedServices = remoteState.accounts.map { it.service }.distinct().size + 1,
                 onOpenIntegrations = { navController.navigate(Routes.Integrations) },
+                onOpenRemote = { navController.navigate(Routes.Remote) },
             )
         }
         composable(Routes.DeviceProfiles) { DeviceProfilesScreen(audioDeviceProfiles, navController::popBackStack) }
