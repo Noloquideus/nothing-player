@@ -323,6 +323,7 @@ fun NothingPlayerApp(
                 onOpenAlbums = { navController.navigate(Routes.Albums) },
                 onOpenImported = ::openImportedLibrary,
                 onOpenStats = { navController.navigate(Routes.Wrapped) },
+                onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
                 onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
                 onOpenAudioDna = openAudioDna,
                 onRandomQueue = playerViewModel::startRandomQueue,
@@ -433,7 +434,7 @@ fun NothingPlayerApp(
         composable(Routes.DspBattle) {
             val state by playback.state.collectAsStateWithLifecycle()
             val remote by remoteMusicViewModel.state.collectAsStateWithLifecycle()
-            DspBattleScreen(currentTrack, state.playWhenReady || state.isPlaying || remote.playRequested || remote.playing, navController::popBackStack)
+            DspBattleScreen(currentTrack, state.playWhenReady || state.isPlaying || remote.playRequested || remote.playing, navController::popBackStack, equalizerViewModel = equalizerViewModel, audioDeviceProfiles = audioDeviceProfiles)
         }
         composable(Routes.SignalPath) { SignalPathScreen(runtime, navController::popBackStack) }
         composable(Routes.PureAudio) { PureAudioScreen(runtime, navController::popBackStack) }
@@ -508,7 +509,9 @@ fun NothingPlayerApp(
                 trackRepository.historyTracks.collectAsStateWithLifecycle(initialValue = emptyList()).value,
                 trackRepository.listeningDays.collectAsStateWithLifecycle(initialValue = emptyList()).value,
                 trackRepository.listeningSessions.collectAsStateWithLifecycle(initialValue = emptyList()).value,
-                navController::popBackStack,
+                onBack = navController::popBackStack,
+                hours = trackRepository.listeningHours.collectAsStateWithLifecycle(initialValue = emptyList()).value,
+                onClearHistory = { trackRepository.clearListeningHistory() },
             )
         }
         composable(Routes.AudioDna) { entry ->

@@ -63,6 +63,16 @@ class DesignThemeTest {
         assertEquals("Old queue", decoded.tile(DesignTile.HUB_QUEUE).title)
     }
 
+    @Test fun libraryDoctorHasOwnCustomizableTileAndIgnoresRetiredSettingsTile() {
+        val theme = DesignTheme(tiles = mapOf(DesignTile.HUB_DOCTOR to TileDesign(visible = false)))
+        val ids = listOf(DesignTile.HUB_STATS, DesignTile.LIB_DOCTOR, DesignTile.HUB_DOCTOR)
+        assertEquals("Library", DesignTile.LIB_DOCTOR.group)
+        assertEquals(listOf(DesignTile.HUB_STATS, DesignTile.LIB_DOCTOR), theme.orderedTiles(ids))
+        val hidden = theme.withTile(DesignTile.LIB_DOCTOR, TileDesign(visible = false))
+        assertEquals(listOf(DesignTile.HUB_STATS), hidden.orderedTiles(ids))
+        assertFalse(DesignTile.HUB_DOCTOR in DesignTile.activeEntries)
+    }
+
     @Test fun retiredPrivacyTileDecodesButNeverAppearsInLayout() {
         val old = DesignTheme(tiles = mapOf(DesignTile.SET_PRIVACY to TileDesign(title = "Old Privacy")))
         assertNotNull(decodeSharedDesign(encodeSharedDesign("Old theme", old)))

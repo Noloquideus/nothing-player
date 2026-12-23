@@ -33,6 +33,8 @@ class AudioLabBattleIntegrationTest {
                 buffer.putShort((sample * 32767).toInt().toShort())
             }
             wave.writeBytes(buffer.array())
+            val originalBytes = wave.readBytes()
+            val registryBefore = DspRuntimeStatusRegistry.statuses.value
             val reference = BattleChoice(AudioEngineType.NOTHING_DSP, EqualizerPreset.FLAT, enabled = false)
             for (engine in DspBattle.engines) {
                 val compared = DspBattle.prepare(context, Uri.fromFile(wave), 0, reference, BattleChoice(engine, EqualizerPreset.BASS))
@@ -43,6 +45,24 @@ class AudioLabBattleIntegrationTest {
                     abs(compared.a.pcm.samples[i] - compared.b.pcm.samples[i]) > .001f
                 })
             }
+            // Same engine, independent captured EQ/effects and a dry reference.
+            val source = EqualizerSettings(enabled = true, preset = EqualizerPreset.CUSTOM,
+                gains = EqualizerPreset.BASS.defaultGains(), preampDb = -6f,
+                bassBoostDb = 4f, limiterEnabled = true)
+            val a = BattleChoice.captured(source, "Original")
+            val b = a.edit { it.copy(gains = EqualizerPreset.VOCAL.defaultGains(), bassBoostDb = 0f, clarityEnabled = true) }
+            val settingsBattle = DspBattle.prepare(context, Uri.fromFile(wave), 0, a, b)
+            val bypassBattle = DspBattle.prepare(context, Uri.fromFile(wave), 0, a.copy(enabled = false), a)
+            for (battle in listOf(settingsBattle, bypassBattle)) {
+                assertEquals(battle.a.pcm.samples.size, battle.b.pcm.samples.size)
+                assertTrue(abs(battle.a.matched.lufs - battle.b.matched.lufs) <= .5f)
+                assertTrue(battle.a.matched.truePeak <= -2.9f && battle.b.matched.truePeak <= -2.9f)
+                assertTrue(battle.a.pcm.samples.indices.any { i -> abs(battle.a.pcm.samples[i] - battle.b.pcm.samples[i]) > .001f })
+            }
+            assertEquals(source.gains, a.settings(48_000).gains)
+            assertEquals(4f, a.settings(48_000).bassBoostDb, .0001f)
+            assertArrayEquals(originalBytes, wave.readBytes())
+            assertEquals(registryBefore, DspRuntimeStatusRegistry.statuses.value)
         } finally {
             wave.delete()
         }

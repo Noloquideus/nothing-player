@@ -76,6 +76,12 @@ The debug manifest uses Nothing's documented `NothingKey=test`. Debug mode is au
 5. Open Glyph Studio, select an effect, and adjust intensity.
 6. Keep the application visible while using the physical Glyph Matrix.
 
+## Library and sound tools
+
+- **Library → Library doctor:** read-only diagnostics identify inaccessible or unreadable local audio, changed checksums, exact byte-identical duplicates and possible alternative versions, missing covers and lyrics, and malformed tags. Review every proposed batch action; moving duplicate entries to Recently removed is reversible and does not erase their files. Container probes cannot guarantee that every audio frame decodes.
+- **Library → Listening stats:** explore local listening time, top tracks and artists, first-heard tracks, activity by time and date, and genres read from existing local audio tags. Hour-duration history starts with the updated recorder; older day and session totals are retained, and unavailable genres are not inferred.
+- **Studio → DSP Battle (Sound A/B):** choose a local excerpt, capture two independent DSP settings or device correction profiles, edit them or use a dry reference, then compare level-matched versions and run a randomized blind ABX test. Hardware/system Android AudioFX processing is excluded from offline renders; the main player is not changed.
+
 ## Lyrics and recognition
 
 - New tracks try LRCLIB for synchronized LRC and Genius for plain lyrics. Genius can return HTTP 403; LRCLIB is then tried for plain text. Editing a track offers separate LRC and plain searches across LRCLIB, lrc.red and NetEase, with Genius available for plain text. Groq and Whisper.cpp generation remain separate actions.

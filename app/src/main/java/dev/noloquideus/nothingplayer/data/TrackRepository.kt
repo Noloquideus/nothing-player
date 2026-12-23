@@ -46,6 +46,7 @@ class TrackRepository(
     private val albumDao = dependencies.albumDao
     private val listeningDayDao = dependencies.listeningDayDao
     private val listeningSessionDao = dependencies.listeningSessionDao
+    private val listeningHourDao by lazy { database.listeningHourDao() }
     private val artworkRepository = dependencies.artwork
     private val fileManager = dependencies.files
     private val metadataRepository = dependencies.metadata
@@ -56,6 +57,9 @@ class TrackRepository(
     private val bundles = TrackBundleManager(context)
     private val relocation = StorageRelocation(context, database, dao, variantDao, protection)
     private val storageLock = Mutex()
+    private val listeningLock = Mutex()
+    @Volatile var listeningGeneration: Long = 0L
+        private set
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val historyTracks: Flow<List<Track>> = dao.observeHistory().map { rows -> rows.map(TrackEntity::asExternalModel) }
     fun pagedTracks(query: String, artistId: Long?, artistName: String, sortMode: String = "default"): Flow<PagingData<Track>> =
@@ -73,6 +77,7 @@ class TrackRepository(
     val neverPlayed: Flow<List<Track>> = dao.observeNeverPlayed().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val listeningDays: Flow<List<ListeningDayEntity>> = listeningDayDao.observeAll()
     val listeningSessions: Flow<List<ListeningSessionEntity>> = listeningSessionDao.observeAll()
+    val listeningHours: Flow<List<ListeningHourEntity>> get() = listeningHourDao.observeAll()
     fun audioVariants(trackUri: String): Flow<List<TrackAudioVariant>> = variantDao.observeForTrack(trackUri)
 
     suspend fun ensureAudioVariant(trackUri: String) = withContext(Dispatchers.IO) {
@@ -104,28 +109,73 @@ class TrackRepository(
         true
     }
 
-    suspend fun recordPlayStart(uri: String, day: Long = LocalDate.now().toEpochDay()) = withContext(Dispatchers.IO) {
-        val track = dao.getByUri(uri) ?: return@withContext
-        val now = ZonedDateTime.now(ZoneId.systemDefault())
-        val startedAt = now.toInstant().toEpochMilli()
-        dao.recordPlayStart(uri, startedAt)
-        listeningDayDao.recordStart(day, uri, track.title, track.artist)
-        listeningSessionDao.insert(
-            ListeningSessionEntity(
-                startedAt = startedAt,
-                weekday = now.dayOfWeek.value,
-                hourOfDay = now.hour,
-                trackUri = uri,
-                title = track.title,
-                artist = track.artist,
+    suspend fun recordPlayStart(uri: String, day: Long = LocalDate.now().toEpochDay(), atMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        val now = java.time.Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault())
+        database.withTransaction {
+            val track = dao.getByUri(uri) ?: return@withTransaction
+            dao.recordPlayStart(uri, atMs)
+            listeningDayDao.recordStart(day, uri, track.title, track.artist)
+            listeningSessionDao.insert(
+                ListeningSessionEntity(
+                    startedAt = atMs,
+                    weekday = now.dayOfWeek.value,
+                    hourOfDay = now.hour,
+                    trackUri = uri,
+                    title = track.title,
+                    artist = track.artist,
+                )
             )
-        )
+        }
     }
+
     suspend fun recordPlayedMillis(uri: String, deltaMs: Long, day: Long = LocalDate.now().toEpochDay()) = withContext(Dispatchers.IO) {
         if (deltaMs !in 1..60_000) return@withContext
-        val track = dao.getByUri(uri) ?: return@withContext
-        dao.recordPlayedMillis(uri, deltaMs)
-        listeningDayDao.recordTime(day, uri, deltaMs, track.title, track.artist)
+        database.withTransaction {
+            val track = dao.getByUri(uri) ?: return@withTransaction
+            dao.recordPlayedMillis(uri, deltaMs)
+            listeningDayDao.recordTime(day, uri, deltaMs, track.title, track.artist)
+        }
+    }
+
+    /** Persist the independent totals together; a partial write never invents history. */
+    suspend fun recordListeningTime(slices: List<ListeningTimeSlice>) = withContext(Dispatchers.IO) {
+        if (slices.isEmpty()) return@withContext
+        database.withTransaction {
+            for ((uri, rows) in slices.groupBy { it.trackUri }) {
+                val track = dao.getByUri(uri) ?: continue
+                val valid = rows.filter { it.hour in 0..23 && it.playedMs in 1..60_000L }
+                if (valid.isEmpty()) continue
+                dao.recordPlayedMillis(uri, valid.sumOf { it.playedMs })
+                for ((day, dayRows) in valid.groupBy { it.day }) {
+                    listeningDayDao.recordTime(day, uri, dayRows.sumOf { it.playedMs }, track.title, track.artist)
+                    for (row in dayRows) listeningHourDao.recordTime(day, row.hour, row.playedMs)
+                }
+            }
+        }
+    }
+
+    suspend fun saveListeningUpdate(update: ListeningUpdate, generation: Long) = withContext(Dispatchers.IO) {
+        if (update.time.isEmpty() && update.start == null) return@withContext
+        listeningLock.withLock {
+            if (generation != listeningGeneration) return@withLock
+            database.withTransaction {
+                recordListeningTime(update.time)
+                update.start?.let { recordPlayStart(it.trackUri, it.day, it.wallMs) }
+            }
+        }
+    }
+
+    /** Keeps library/audio untouched; removes all recorded history in one transaction. */
+    suspend fun clearListeningHistory() = withContext(Dispatchers.IO) {
+        listeningLock.withLock {
+            database.withTransaction {
+                listeningDayDao.clear()
+                listeningSessionDao.clear()
+                listeningHourDao.clear()
+                dao.clearListeningCounters()
+            }
+            listeningGeneration++
+        }
     }
 
     suspend fun createArtist(name: String): ArtistEntity? = withContext(Dispatchers.IO) {
@@ -398,6 +448,162 @@ class TrackRepository(
         repaired
     }
 
+
+    /** Doctor actions are scoped to the reviewed snapshot; ordinary scanning never modifies media. */
+    internal suspend fun doctorStorageSnapshot(): StorageHealth = withContext(Dispatchers.IO) {
+        storageLock.withLock {
+            check(!relocation.journalPending()) { "Storage move is in progress" }
+            StorageHealth(emptyList(), doctorOrphanPaths())
+        }
+    }
+
+    private suspend fun doctorOrphanPaths(): List<String> {
+        val root = File(context.filesDir, "music").canonicalFile
+        val referenced = doctorReferencedPaths()
+        val types = setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav")
+        // Ignore recently-created files which may be an import or download in progress.
+        val cutoff = System.currentTimeMillis() - 10 * 60 * 1000L
+        return if (!root.isDirectory) emptyList() else root.walkTopDown()
+            .filter { it.isFile && it.extension.lowercase() in types && it.lastModified() in 1..cutoff }
+            .mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
+            .filter { it.startsWith(root.path + File.separator) && it !in referenced }
+            .distinct().toList()
+    }
+
+    private suspend fun doctorReferencedPaths(): Set<String> = referencedLocations().mapNotNull { location ->
+            runCatching {
+                when {
+                    location.startsWith("content:") || location.startsWith("nothingplayer:") -> null
+                    location.startsWith("file:") -> Uri.parse(location).path?.let { File(it).canonicalPath }
+                    location.startsWith("/") -> File(location).canonicalPath
+                    else -> null
+                }
+            }.getOrNull()
+        }.toHashSet()
+
+    internal suspend fun doctorDeleteReviewedOrphans(paths: List<String>): DoctorRepairResult = withContext(Dispatchers.IO) {
+        storageLock.withLock {
+            check(!relocation.journalPending()) { "Storage move is in progress" }
+            val eligible = doctorOrphanPaths().toSet()
+            repairDoctorItems(paths.distinct()) { path ->
+                // Never delete files that appeared after the review or that became referenced.
+                if (path !in eligible) false else database.withTransaction {
+                    val candidate = File(path)
+                    val cutoff = System.currentTimeMillis() - 10 * 60 * 1000L
+                    if (!candidate.isFile || candidate.canonicalPath != path || candidate.lastModified() !in 1..cutoff || path in doctorReferencedPaths()) false
+                    else candidate.delete()
+                }
+            }
+        }
+    }
+
+    internal suspend fun doctorRepairArtwork(expected: List<Track>): DoctorRepairResult = withContext(Dispatchers.IO) {
+        repairDoctorItems(expected) { snapshot ->
+            if (LibraryDoctorPolicy.unknownTitle(snapshot.title) || LibraryDoctorPolicy.unknownArtist(snapshot.artist)) return@repairDoctorItems false
+            val old = dao.getByUri(snapshot.uri) ?: return@repairDoctorItems false
+            if (old.deletedAt != null || old.title != snapshot.title || old.artist != snapshot.artist ||
+                !old.artwork.contentEquals(snapshot.artwork) || LibraryDoctorScanner.isArtworkValid(old.artwork)) return@repairDoctorItems false
+            val found = artworkRepository.find(snapshot.artist, snapshot.title) ?: return@repairDoctorItems false
+            if (!LibraryDoctorScanner.isArtworkValid(found)) return@repairDoctorItems false
+            database.withTransaction {
+                val latest = dao.getByUri(snapshot.uri) ?: return@withTransaction false
+                if (latest.deletedAt != null || latest.title != snapshot.title || latest.artist != snapshot.artist ||
+                    !latest.artwork.contentEquals(snapshot.artwork)) return@withTransaction false
+                dao.updateMetadata(latest.uri, latest.title, latest.artist, latest.lyrics, found)
+                true
+            }
+        }
+    }
+
+    internal suspend fun doctorRepairLyrics(expected: List<Track>): DoctorRepairResult = withContext(Dispatchers.IO) {
+        repairDoctorItems(expected) { snapshot ->
+            if (LibraryDoctorPolicy.unknownTitle(snapshot.title) || LibraryDoctorPolicy.unknownArtist(snapshot.artist)) return@repairDoctorItems false
+            val old = dao.getByUri(snapshot.uri) ?: return@repairDoctorItems false
+            if (old.deletedAt != null || old.title != snapshot.title || old.artist != snapshot.artist ||
+                old.lyrics.isNotBlank() || old.lyricsLrc.isNotBlank()) return@repairDoctorItems false
+            val found = lookupLyrics(snapshot.artist, snapshot.title, snapshot.durationMs)
+            if (found.first.isBlank() && found.second.isBlank()) return@repairDoctorItems false
+            database.withTransaction {
+                val latest = dao.getByUri(snapshot.uri) ?: return@withTransaction false
+                if (latest.deletedAt != null || latest.title != snapshot.title || latest.artist != snapshot.artist ||
+                    latest.lyrics.isNotBlank() || latest.lyricsLrc.isNotBlank()) return@withTransaction false
+                dao.updateFoundLyrics(latest.uri, found.first, found.second, "AUTO", System.currentTimeMillis())
+                true
+            }
+        }
+    }
+
+    internal suspend fun doctorRepairTags(fixes: List<LibraryDoctorPolicy.TagFix>): DoctorRepairResult = withContext(Dispatchers.IO) {
+        repairDoctorItems(fixes) { fix ->
+            database.withTransaction {
+                val old = dao.getByUri(fix.track.uri) ?: return@withTransaction false
+                if (old.deletedAt != null || old.title != fix.track.title || old.artist != fix.track.artist ||
+                    old.localFilePath != fix.track.localFilePath || old.activeAudioVariantId != fix.track.activeAudioVariantId || old.audioHash != fix.track.audioHash) return@withTransaction false
+                // Only change library labels; don't touch original audio, artwork or lyric metadata.
+                dao.updateMetadata(old.uri, fix.title, fix.artist, old.lyrics, old.artwork)
+                if (fix.artist != old.artist) {
+                    dao.updateArtist(old.uri, fix.artist, ensureArtistIds(fix.artist).firstOrNull())
+                    linkArtists(old.uri, fix.artist)
+                }
+                true
+            }
+        }
+    }
+
+    internal suspend fun doctorRemoveDuplicates(groups: List<LibraryDoctorPolicy.DuplicateGroup>): DoctorRepairResult = withContext(Dispatchers.IO) {
+        storageLock.withLock {
+            check(!relocation.journalPending()) { "Storage move is in progress" }
+            val count = groups.sumOf { it.extras.size }
+            var changed = 0
+            var failed = 0
+            val scanner = LibraryDoctorScanner(context)
+            for (group in groups) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                try {
+                    val expected = listOf(group.keep) + group.extras
+                    val rows = expected.mapNotNull { track -> dao.getByUri(track.uri)?.takeIf { it.deletedAt == null } }
+                    if (rows.none { it.uri == group.keep.uri }) continue
+                    val verified = scanner.scan(rows.map(TrackEntity::asExternalModel)).filter {
+                        it.status == LibraryDoctorPolicy.AudioStatus.READABLE && it.hash == group.hash
+                    }.associateBy { it.track.uri }
+                    if (group.keep.uri !in verified) continue
+                    changed += database.withTransaction {
+                        val keep = dao.getByUri(group.keep.uri) ?: return@withTransaction 0
+                        val scanKeep = verified.getValue(keep.uri).track
+                        if (keep.deletedAt != null || keep.localFilePath != scanKeep.localFilePath ||
+                            keep.activeAudioVariantId != scanKeep.activeAudioVariantId) return@withTransaction 0
+                        var moved = 0
+                        for (extra in group.extras) {
+                            val scan = verified[extra.uri]?.track ?: continue
+                            val row = dao.getByUri(extra.uri) ?: continue
+                            if (row.deletedAt != null || row.localFilePath != scan.localFilePath || row.activeAudioVariantId != scan.activeAudioVariantId ||
+                                row.title != extra.title || row.artist != extra.artist) continue
+                            // Preserve album membership (including per-album sound settings) and alternate versions.
+                            if (albumDao.albumsForTrack(row.uri).isNotEmpty() || variantDao.getForTrack(row.uri).size > 1) continue
+                            // Reversible library operation: never erase data or the physical audio file.
+                            dao.softDelete(row.uri, System.currentTimeMillis())
+                            moved++
+                        }
+                        moved
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { failed += group.extras.size }
+            }
+            DoctorRepairResult(count, changed, (count - changed - failed).coerceAtLeast(0), failed)
+        }
+    }
+
+    private suspend fun <T> repairDoctorItems(items: List<T>, action: suspend (T) -> Boolean): DoctorRepairResult {
+        var changed = 0
+        var failed = 0
+        for (item in items) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            try { if (action(item)) changed++ }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { failed++ }
+        }
+        return DoctorRepairResult(items.size, changed, items.size - changed - failed, failed)
+    }
 
     private suspend fun referencedLocations(): Set<String> =
         (dao.referencedLocalFilePaths() + variantDao.referencedLocalFilePaths() + dao.allTrackUris()).toHashSet()
@@ -834,7 +1040,11 @@ class TrackRepository(
                 .put("hourOfDay", session.hourOfDay).put("trackUri", session.trackUri)
                 .put("title", session.title).put("artist", session.artist))
         }
-        protection.writeNew(directory, "listening-history.json", JSONObject().put("schema", 1).put("days", days).put("sessions", sessions).toString())
+        val hours = JSONArray()
+        listeningHours.first().forEach { hour ->
+            hours.put(JSONObject().put("day", hour.day).put("hour", hour.hour).put("playedMs", hour.playedMs))
+        }
+        protection.writeNew(directory, "listening-history.json", JSONObject().put("schema", 1).put("days", days).put("sessions", sessions).put("hours", hours).toString())
     }
 
     private fun writeBackupManifest(directory: DocumentFile, mode: String) {

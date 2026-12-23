@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
@@ -121,7 +122,7 @@ import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 import dev.noloquideus.nothingplayer.settings.tr
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenImported: () -> Unit, onOpenStats: () -> Unit, onOpenQueueBuilder: () -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenImported: () -> Unit, onOpenStats: () -> Unit, onOpenDoctor: () -> Unit, onOpenQueueBuilder: () -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
     val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -152,7 +153,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     val libraryRows = theme.orderedTiles(listOf(
         DesignTile.LIB_ARTISTS, DesignTile.LIB_PLAYLISTS,
     )).chunked(columns)
-    val showStats = DesignTile.HUB_STATS in theme.orderedTiles(listOf(DesignTile.HUB_STATS))
+    val libraryTools = theme.orderedTiles(listOf(DesignTile.HUB_STATS, DesignTile.LIB_DOCTOR))
     val listState = rememberLazyListState()
     val motion = LocalMotionSettings.current
     var draggingUri by remember { mutableStateOf<String?>(null) }
@@ -178,7 +179,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
-        val searchItemIndex = 1 + libraryRows.size + (if (showStats) 1 else 0) + (if (folderProgress == null) 0 else 1)
+        val searchItemIndex = 1 + libraryRows.size + libraryTools.size + (if (folderProgress == null) 0 else 1)
         val showPinnedSearch by remember(searchItemIndex) {
             derivedStateOf { listState.firstVisibleItemIndex > searchItemIndex }
         }
@@ -213,8 +214,15 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                     }
                 }
             }
-            if (showStats) item(key = "library-stats") {
-                NavigationTile(theme.resolveTile(DesignTile.HUB_STATS, tr("Listening stats")), tr("History, sessions and tracks"), Icons.Default.GraphicEq, Modifier.fillMaxWidth(), onOpenStats, compact = true)
+            libraryTools.forEach { id ->
+                item(key = "library-tool:${id.name}") {
+                    val (subtitle, icon, action) = when (id) {
+                        DesignTile.HUB_STATS -> Triple(tr("Your listening habits and discoveries"), Icons.Default.GraphicEq, onOpenStats)
+                        DesignTile.LIB_DOCTOR -> Triple(tr("Find and repair library issues"), Icons.Default.HealthAndSafety, onOpenDoctor)
+                        else -> error("Not a Library tool: " + id.name)
+                    }
+                    NavigationTile(theme.resolveTile(id, tr(id.title)), subtitle, icon, Modifier.fillMaxWidth(), action, compact = true)
+                }
             }
             folderProgress?.let { (completed, total) -> item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -117,7 +117,13 @@ private class BattlePreview(context: Context, private val onStopped: () -> Unit)
 }
 
 @Composable
-fun DspBattleScreen(currentTrack: Track?, isPlaybackActive: Boolean, onBack: () -> Unit) {
+fun DspBattleScreen(
+    currentTrack: Track?,
+    isPlaybackActive: Boolean,
+    onBack: () -> Unit,
+    equalizerViewModel: EqualizerViewModel? = null,
+    audioDeviceProfiles: AudioDeviceProfileRepository? = null,
+) {
     val pure by PureAudioState.status.collectAsStateWithLifecycle()
     val blocked = isPlaybackActive || pure.requested
     val context = LocalContext.current
@@ -129,8 +135,14 @@ fun DspBattleScreen(currentTrack: Track?, isPlaybackActive: Boolean, onBack: () 
     val preview = remember(context) { BattlePreview(context.applicationContext) { playing = null; previewLoading = false } }
     var source by remember { mutableStateOf<Uri?>(null) }
     var name by remember { mutableStateOf("") }
-    var first by remember { mutableStateOf(BattleChoice(AudioEngineType.NOTHING_DSP, EqualizerPreset.BASS)) }
-    var second by remember { mutableStateOf(BattleChoice(AudioEngineType.FAUST_DSP_ENGINE, EqualizerPreset.BASS)) }
+    val workspace = remember(equalizerViewModel) { equalizerViewModel?.battleWorkspace ?: BattleWorkspace() }
+    var first by remember(workspace) { mutableStateOf(workspace.first) }
+    var second by remember(workspace) { mutableStateOf(workspace.second) }
+    val global = equalizerViewModel?.settings?.collectAsStateWithLifecycle()?.value
+    val active = equalizerViewModel?.effectiveSettings?.collectAsStateWithLifecycle()?.value
+    val deviceProfiles = audioDeviceProfiles?.profiles?.collectAsStateWithLifecycle(emptyList())?.value.orEmpty()
+    val impulse by ConvolutionStudio.state.collectAsStateWithLifecycle()
+    val globalWithImpulse = global?.withStudioImpulse(impulse.impulse)
     var startText by remember { mutableStateOf("0") }
     var work by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -149,6 +161,16 @@ fun DspBattleScreen(currentTrack: Track?, isPlaybackActive: Boolean, onBack: () 
         heardX = false
         score = ""
         error = null
+    }
+    fun setFirst(choice: BattleChoice) {
+        workspace.first = choice
+        first = choice
+        clearResult()
+    }
+    fun setSecond(choice: BattleChoice) {
+        workspace.second = choice
+        second = choice
+        clearResult()
     }
     fun select(uri: Uri, title: String) {
         clearResult()
@@ -198,9 +220,9 @@ fun DspBattleScreen(currentTrack: Track?, isPlaybackActive: Boolean, onBack: () 
         }
     }
 
-    ScreenChrome(title = "DSP BATTLE", onBack = onBack) {
+    ScreenChrome(title = "SOUND A/B", onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(tr("Listen to the same excerpt through independent DSP engines and compare the results blind."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Compare engines, presets, device corrections or captured sound settings on the same excerpt. Listen A/B or take a blind ABX test."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (pure.requested) {
                 Text(tr("Return to normal playback in Pure Audio before auditioning."), color = MaterialTheme.colorScheme.error)
             } else if (blocked) {
@@ -224,9 +246,17 @@ fun DspBattleScreen(currentTrack: Track?, isPlaybackActive: Boolean, onBack: () 
                     Text(tr("Up to 8 seconds, decoded once. No files are modified."), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            BattleChoiceCard("A", first, !busy) { first = it; clearResult() }
-            BattleChoiceCard("B", second, !busy) { second = it; clearResult() }
-            Text(tr("Built-in EQ presets use fixed preamp −12 dB and no limiter. System Android AudioFX cannot render offline and is excluded."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BattleChoiceCard("A", first, !busy, globalWithImpulse, active, deviceProfiles, ::setFirst)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { setSecond(first) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr("Copy A to B")) }
+                OutlinedButton(onClick = { setFirst(second) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr("Copy B to A")) }
+            }
+            BattleChoiceCard("B", second, !busy, globalWithImpulse, active, deviceProfiles, ::setSecond)
+            OutlinedButton(onClick = {
+                setFirst(BattleChoice(AudioEngineType.NOTHING_DSP, EqualizerPreset.BASS))
+                setSecond(BattleChoice(AudioEngineType.FAUST_DSP_ENGINE, EqualizerPreset.BASS))
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("Reset both sides")) }
+            Text(tr("Snapshots stay fixed until replaced. They survive visiting Studio to change your sound, until the app is closed. Preview includes only the selected app DSP, not output hardware or Android AudioFX."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = {
                     val uri = source ?: return@Button
@@ -311,7 +341,19 @@ fun DspBattleScreen(currentTrack: Track?, isPlaybackActive: Boolean, onBack: () 
 }
 
 @Composable
-private fun BattleChoiceCard(label: String, choice: BattleChoice, enabled: Boolean, changed: (BattleChoice) -> Unit) {
+private fun BattleChoiceCard(
+    label: String,
+    choice: BattleChoice,
+    enabled: Boolean,
+    global: EqualizerSettings?,
+    active: EqualizerSettings?,
+    profiles: List<AudioDeviceProfile>,
+    changed: (BattleChoice) -> Unit,
+) {
+    var editing by remember { mutableStateOf(false) }
+    var showBands by remember { mutableStateOf(false) }
+    val settings = choice.rawSettings()
+    val rawError = if (choice.enabled) settings.structureValidationError(choice.engine.maxFilters) else null
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -319,14 +361,88 @@ private fun BattleChoiceCard(label: String, choice: BattleChoice, enabled: Boole
                 FilterChip(selected = !choice.enabled, onClick = { changed(choice.copy(enabled = !choice.enabled)) },
                     enabled = enabled, label = { Text(tr("Bypass")) })
             }
-            BattleDropdown(tr("Engine"), choice.engine.displayName, enabled && choice.enabled, DspBattle.engines.map { it.displayName }) { index ->
+            Text(if (!choice.enabled) tr("Dry reference — no DSP") else choice.sourceLabel ?: tr("Built-in EQ preset"),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            BattleDropdown(tr("Engine"), choice.engine.displayName, enabled && settings.externalImpulse == null, DspBattle.engines.map { it.displayName }) { index ->
                 changed(choice.copy(engine = DspBattle.engines[index]))
             }
             val presets = EqualizerPreset.entries.filter { it != EqualizerPreset.CUSTOM }
-            BattleDropdown(tr("Preset"), choice.preset.name, enabled && choice.enabled, presets.map { it.name }) { index ->
-                changed(choice.copy(preset = presets[index]))
+            BattleDropdown(tr("Preset"), if (choice.isSnapshot) tr("Use built-in preset") else choice.preset.name, enabled, presets.map { it.name }) { index ->
+                changed(choice.selectPreset(presets[index]))
+            }
+            if (global != null) {
+                OutlinedButton(onClick = {
+                    changed(BattleChoice.captured(global, trNow("Global EQ snapshot")))
+                }, enabled = enabled && global.engine in DspBattle.engines, modifier = Modifier.fillMaxWidth()) { Text(tr("Capture global EQ")) }
+            }
+            if (active != null) {
+                OutlinedButton(onClick = {
+                    changed(BattleChoice.captured(active, trNow("Active DSP snapshot")))
+                }, enabled = enabled && active.engine in DspBattle.engines, modifier = Modifier.fillMaxWidth()) { Text(tr("Capture active sound")) }
+            }
+            if (global?.engine == AudioEngineType.ANDROID_AUDIO_FX || active?.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+                Text(tr("System Android AudioFX cannot render offline."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (profiles.isNotEmpty()) {
+                BattleDropdown(tr("Device correction"), tr("Choose saved profile"), enabled, profiles.map { it.name }) { index ->
+                    changed(BattleChoice.deviceCorrection(profiles[index], choice.engine))
+                }
+                Text(tr("Device correction is rendered alone on the selected engine, without global EQ."), style = MaterialTheme.typography.bodySmall)
+            }
+            if (settings.externalImpulse != null) Text(tr("Captured convolution impulse • FIR engine only"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            Text("${settings.bandEnabled.count { it }} " + tr("EQ filters") + " • ${String.format(Locale.US, "%.1f", settings.preampDb)} dB " + tr("Preamp"), style = MaterialTheme.typography.bodySmall)
+            rawError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(onClick = { editing = !editing }, enabled = enabled && choice.enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(if (editing) tr("Hide sound controls") else tr("Edit sound locally"))
+            }
+            if (editing && choice.enabled) {
+                Text(tr("These controls change this side only, not the player."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                fun update(change: (EqualizerSettings) -> EqualizerSettings) = changed(choice.edit(change))
+                BattleSlider(tr("Preamp"), settings.preampDb, -12f..6f, "dB", enabled) { value -> update { it.copy(preampDb = value) } }
+                BattleSlider(tr("Bass boost"), settings.bassBoostDb, 0f..12f, "dB", enabled) { value -> update { it.copy(bassBoostDb = value) } }
+                BattleSlider(tr("Stereo width"), settings.stereoWidth, 0f..2f, "x", enabled) { value -> update { it.copy(stereoWidth = value) } }
+                BattleToggle(tr("Loudness"), settings.loudnessEnabled, enabled) { value -> update { it.copy(loudnessEnabled = value) } }
+                BattleToggle(tr("Dynamic bass"), settings.dynamicBassEnabled, enabled) { value -> update { it.copy(dynamicBassEnabled = value) } }
+                BattleToggle(tr("Clarity"), settings.clarityEnabled, enabled) { value -> update { it.copy(clarityEnabled = value) } }
+                BattleToggle(tr("Compressor"), settings.compressorEnabled, enabled) { value -> update { it.copy(compressorEnabled = value) } }
+                if (settings.compressorEnabled) {
+                    BattleSlider(tr("Threshold"), settings.compressorThresholdDb, -60f..0f, "dB", enabled) { value -> update { it.copy(compressorThresholdDb = value) } }
+                    BattleSlider(tr("Ratio"), settings.compressorRatio, 1f..6f, ":1", enabled) { value -> update { it.copy(compressorRatio = value) } }
+                }
+                BattleToggle(tr("Limiter"), settings.limiterEnabled, enabled) { value -> update { it.copy(limiterEnabled = value) } }
+                OutlinedButton(onClick = { showBands = !showBands }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showBands) tr("Hide EQ bands") else tr("Edit EQ bands"))
+                }
+                if (showBands && rawError == null) {
+                    settings.gains.indices.forEach { index ->
+                        BattleToggle("${settings.frequenciesHz[index].toInt()} Hz · ${settings.filterTypes[index].name}", settings.bandEnabled[index], enabled) { value ->
+                            update { eq -> eq.copy(bandEnabled = eq.bandEnabled.mapIndexed { i, old -> if (i == index) value else old }) }
+                        }
+                        if (settings.bandEnabled[index]) {
+                            BattleSlider(tr("Gain"), settings.gains[index] * 12f, -12f..12f, "dB", enabled) { value ->
+                                update { eq -> eq.copy(gains = eq.gains.mapIndexed { i, old -> if (i == index) value / 12f else old }) }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun BattleSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, suffix: String, enabled: Boolean, changed: (Float) -> Unit) {
+    Column {
+        Text("$label: ${String.format(Locale.US, "%.1f", value)} $suffix", style = MaterialTheme.typography.bodyMedium)
+        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = changed, valueRange = range, enabled = enabled)
+    }
+}
+
+@Composable
+private fun BattleToggle(label: String, value: Boolean, enabled: Boolean, changed: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = value, onCheckedChange = changed, enabled = enabled)
     }
 }
 

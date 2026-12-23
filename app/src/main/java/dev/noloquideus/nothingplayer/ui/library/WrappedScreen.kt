@@ -4,66 +4,57 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.noloquideus.nothingplayer.data.ListeningDayEntity
-import dev.noloquideus.nothingplayer.data.ListeningPeriod
-import dev.noloquideus.nothingplayer.data.ListeningSessionEntity
-import dev.noloquideus.nothingplayer.data.ListeningStats
+import dev.noloquideus.nothingplayer.data.*
 import dev.noloquideus.nothingplayer.model.Track
+import dev.noloquideus.nothingplayer.settings.AppLanguage
+import dev.noloquideus.nothingplayer.settings.LocalAppLanguage
+import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
-import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.DesignRuntime
+import dev.noloquideus.nothingplayer.ui.theme.NothingRed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import dev.noloquideus.nothingplayer.settings.tr
-import dev.noloquideus.nothingplayer.settings.trNow
 
-private val ScreenBlack get() = DesignRuntime.current.background
-private val Panel get() = DesignRuntime.current.let { it.surface.copy(alpha = it.tileAlpha) }
-private val PanelSoft get() = DesignRuntime.current.elevated
-private val Muted get() = DesignRuntime.current.muted
-private val Line get() = DesignRuntime.current.border
-private val Foreground get() = DesignRuntime.current.text
-private val PanelShape get() = RoundedCornerShape(DesignRuntime.current.tileRadius.dp)
-private fun statSize(size: Int) = (size * DesignRuntime.current.bodyScale).sp
+private val background get() = DesignRuntime.current.background
+private val panel get() = DesignRuntime.current.let { it.surface.copy(alpha = it.tileAlpha) }
+private val elevated get() = DesignRuntime.current.elevated
+private val muted get() = DesignRuntime.current.muted
+private val border get() = DesignRuntime.current.border
+private val foreground get() = DesignRuntime.current.text
+private val shape get() = RoundedCornerShape(DesignRuntime.current.tileRadius.dp)
+private fun size(value: Int) = (value * DesignRuntime.current.bodyScale).sp
+@Composable private fun text(en: String, ru: String) = if (LocalAppLanguage.current == AppLanguage.RUSSIAN) ru else en
 
 @Composable
 fun WrappedScreen(
@@ -71,247 +62,363 @@ fun WrappedScreen(
     days: List<ListeningDayEntity>,
     sessions: List<ListeningSessionEntity> = emptyList(),
     onBack: () -> Unit,
+    hours: List<ListeningHourEntity> = emptyList(),
+    onClearHistory: (suspend () -> Unit)? = null,
 ) {
+    val context = LocalContext.current.applicationContext
+    val zone = ZoneId.systemDefault()
     val today = LocalDate.now()
-    val currentYear = today.year
-    val earliest = days.minOfOrNull { LocalDate.ofEpochDay(it.day).year } ?: currentYear
-    var selectedYear by remember { mutableIntStateOf(currentYear) }
-    var selectedPeriod by remember { mutableIntStateOf(0) }
-    val periods = listOf(tr("Today"), tr("Week"), tr("Month"), tr("Year"), tr("All"))
-    val selectedRows = when (selectedPeriod) {
-        0 -> days.filter { it.day == today.toEpochDay() }
-        1 -> ListeningStats.week(days, today)
-        2 -> ListeningStats.month(days, today)
-        3 -> ListeningStats.year(days, selectedYear)
-        else -> days
+    val earliest = minOf(
+        days.minOfOrNull { LocalDate.ofEpochDay(it.day).year } ?: today.year,
+        sessions.minOfOrNull { Instant.ofEpochMilli(it.startedAt).atZone(zone).year } ?: today.year,
+    ).coerceAtMost(today.year)
+    var selectedYear by rememberSaveable { mutableIntStateOf(today.year) }
+    var period by rememberSaveable { mutableStateOf(WrappedRange.MONTH) }
+    val report by produceState<WrappedReport?>(null, days, sessions, hours, period, today, selectedYear, zone) {
+        value = withContext(Dispatchers.Default) { WrappedAnalytics.report(days, sessions, hours, period, today, selectedYear, zone) }
     }
-    val period = ListeningPeriod.from(selectedRows)
-    val totalMs = if (selectedPeriod == 4) maxOf(period.milliseconds, tracks.sumOf { it.totalPlayedMs }) else period.milliseconds
-    val rankedTracks = selectedRows.groupBy { it.trackUri }.values
-        .map { rows -> rows.first().trackUri to (rows.first().title to rows.sumOf { it.playedMs }) }
-        .sortedByDescending { it.second.second }.take(5)
-    val fallbackTracks = tracks.filter { it.playCount > 0 }.sortedByDescending { it.totalPlayedMs }.take(5)
-    val topTracks = if (selectedPeriod == 4 && rankedTracks.isEmpty()) fallbackTracks.map { it.uri to (it.title to it.totalPlayedMs) } else rankedTracks
-    val rankedArtists = selectedRows.groupBy { it.artist }.mapValues { it.value.sumOf(ListeningDayEntity::playedMs) }
-        .toList().sortedByDescending { it.second }.take(5)
-    val fallbackArtists = tracks.filter { it.playCount > 0 }.groupBy { it.artist }
-        .mapValues { it.value.sumOf(Track::totalPlayedMs) }.toList().sortedByDescending { it.second }
-    val topArtists = if (selectedPeriod == 4 && rankedArtists.isEmpty()) fallbackArtists else rankedArtists
-    val listenedTracks = if (selectedPeriod == 4) maxOf(period.tracks, tracks.count { it.playCount > 0 }) else period.tracks
-    val artistsCount = if (selectedPeriod == 4) maxOf(selectedRows.map { it.artist }.distinct().size, tracks.filter { it.playCount > 0 }.map { it.artist }.distinct().size)
-    else selectedRows.map { it.artist }.distinct().size
-    val bars = listeningBars(selectedRows, selectedPeriod, today)
-    val sessionRows = sessions.filter { session ->
-        val date = Instant.ofEpochMilli(session.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-        when (selectedPeriod) {
-            0 -> date == today
-            1 -> !date.isBefore(today.minusDays(6))
-            2 -> date.year == today.year && date.monthValue == today.monthValue
-            3 -> date.year == selectedYear
-            else -> true
+    val current = report
+    if (current == null) {
+        Column(Modifier.fillMaxSize().background(background).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp)) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = NothingRed)
+            }
         }
-    }.sortedByDescending { it.startedAt }
-    val trackByUri = tracks.associateBy { it.uri }
+        return
+    }
+    val byUri = remember(tracks) { tracks.associateBy { it.uri } }
+    val genreSources = remember(current.tracks.map { it.uri }, tracks) {
+        current.tracks.mapNotNull { byUri[it.uri]?.let(ListeningGenreSource::from) }.distinct()
+    }
+    val tagCache = remember { mutableStateMapOf<ListeningGenreSource, String?>() }
+    // Read only available local tags on demand. A changing report cancels work;
+    // already completed sources are retained for the session.
+    LaunchedEffect(genreSources) {
+        for (source in genreSources) {
+            if (!tagCache.containsKey(source)) {
+                val genre = withContext(Dispatchers.IO) { ListeningGenreReader.read(context, source) }
+                tagCache[source] = genre
+            }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    var confirmClear by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var clearFailed by remember { mutableStateOf(false) }
+    val knownTags = genreSources.associate { it.uri to tagCache[it] }
+    val genres = WrappedAnalytics.genreRanks(current.tracks, knownTags)
+    val processedSources = genreSources.count { tagCache.containsKey(it) }
+    val knownCount = knownTags.values.count { !it.isNullOrBlank() }
+    val locale = if (LocalAppLanguage.current == AppLanguage.RUSSIAN) Locale.forLanguageTag("ru") else Locale.ENGLISH
+    val dateFormatter = remember(locale) { DateTimeFormatter.ofPattern("d MMM yyyy", locale) }
+
+    if (confirmClear && onClearHistory != null) {
+        AlertDialog(
+            onDismissRequest = { if (!clearing) confirmClear = false },
+            title = { Text(text("Clear listening history?", "Очистить историю прослушиваний?")) },
+            text = { Text(text("All recorded listening times and starts will be erased. Audio files are not changed. Currently playing music will begin a new history.",
+                "Показатели времени и запусков будут удалены. Аудиофайлы не изменятся. Текущая музыка начнёт новую историю.")) },
+            confirmButton = {
+                TextButton(enabled = !clearing, onClick = {
+                    clearing = true
+                    confirmClear = false
+                    clearFailed = false
+                    scope.launch {
+                        try {
+                            onClearHistory()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            clearFailed = true
+                        } finally {
+                            clearing = false
+                        }
+                    }
+                }) { Text(text("Clear history", "Очистить историю"), color = NothingRed) }
+            },
+            dismissButton = { TextButton(enabled = !clearing, onClick = { confirmClear = false }) { Text(text("Cancel", "Отмена")) } },
+        )
+    }
 
     Column(
-        Modifier.fillMaxSize().background(ScreenBlack).windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().background(background).windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = NothingRed) }
-            Spacer(Modifier.weight(1f))
-            Text(tr("Listening activity"), color = Foreground, style = MaterialTheme.typography.titleLarge)
-            Text("••", color = Muted, fontSize = statSize(16))
+            Column(Modifier.weight(1f)) {
+                Text(text("LISTENING WRAPPED", "МОЯ МУЗЫКА"), color = muted, fontSize = size(10), letterSpacing = 1.sp)
+                Text(text("Your listening story", "История прослушиваний"), style = MaterialTheme.typography.titleLarge, color = foreground)
+            }
         }
-        Text(dateRangeLabel(today, selectedPeriod, selectedYear), color = Foreground, fontSize = statSize(10), modifier = Modifier.padding(start = 4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            periods.forEachIndexed { index, label ->
-                val active = selectedPeriod == index
+            val names = listOf(text("Today", "День"), text("Week", "Неделя"), text("Month", "Месяц"), text("Year", "Год"), text("All", "Всё"))
+            WrappedRange.entries.forEachIndexed { index, item ->
+                val active = period == item
                 Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (active) NothingRed else PanelSoft)
-                        .clickable { selectedPeriod = index }.padding(vertical = 6.dp),
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (active) NothingRed else elevated)
+                        .clickable { period = item }.height(44.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(label, fontSize = statSize(9), color = if (active) DesignRuntime.current.accentText else Foreground) }
+                ) {
+                    Text(names[index], color = if (active) DesignRuntime.current.accentText else foreground, fontSize = size(11), maxLines = 1)
+                }
             }
         }
-        if (selectedPeriod == 3) {
+        if (period == WrappedRange.YEAR) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text("‹", color = Foreground, fontSize = statSize(20), modifier = Modifier.clickable { selectedYear = (selectedYear - 1).coerceAtLeast(earliest) }.padding(horizontal = 14.dp))
-                Text(selectedYear.toString(), color = NothingRed, fontSize = statSize(11))
-                Text("›", color = Foreground, fontSize = statSize(20), modifier = Modifier.clickable { selectedYear = (selectedYear + 1).coerceAtMost(currentYear) }.padding(horizontal = 14.dp))
-            }
-        }
-        ListeningSummary(totalMs, bars, listenedTracks, if (selectedPeriod == 4) maxOf(period.plays, tracks.sumOf { it.playCount }) else period.plays, artistsCount)
-        SessionPatterns(sessionRows)
-        RankingSection(tr("Most played"), topTracks, trackByUri)
-        ArtistSection(topArtists, trackByUri)
-        HistorySection(sessionRows, trackByUri)
-        if (selectedRows.isEmpty() && sessionRows.isEmpty()) {
-            Text(tr("Play a track to start building your listening history."), color = Muted, fontSize = statSize(11), modifier = Modifier.padding(4.dp))
-        }
-        Spacer(Modifier.height(20.dp))
-    }
-}
-
-private fun dateRangeLabel(today: LocalDate, period: Int, year: Int): String = when (period) {
-    0 -> today.format(DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.ENGLISH))
-    1 -> "${today.minusDays(6).format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH))} – ${today.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH))}"
-    2 -> today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
-    3 -> year.toString()
-    else -> trNow("All time")
-}
-
-private fun listeningBars(rows: List<ListeningDayEntity>, period: Int, today: LocalDate): List<Long> = when (period) {
-    0, 1 -> (0..6).map { offset -> rows.filter { it.day == today.minusDays((6 - offset).toLong()).toEpochDay() }.sumOf { it.playedMs } }
-    2 -> (0..3).map { week -> rows.filter { LocalDate.ofEpochDay(it.day).dayOfMonth in (week * 7 + 1)..((week + 1) * 7).coerceAtMost(today.lengthOfMonth()) }.sumOf { it.playedMs } }
-    3 -> (1..12).map { month -> rows.filter { LocalDate.ofEpochDay(it.day).monthValue == month }.sumOf { it.playedMs } }
-    else -> (0..11).map { offset -> val date = today.minusMonths((11 - offset).toLong()); rows.filter { val row = LocalDate.ofEpochDay(it.day); row.year == date.year && row.monthValue == date.monthValue }.sumOf { it.playedMs } }
-}
-
-@Composable
-private fun ListeningSummary(totalMs: Long, bars: List<Long>, tracks: Int, plays: Int, artists: Int) {
-    Column(Modifier.fillMaxWidth().background(Panel, PanelShape).border(1.dp, Line, PanelShape).padding(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(tr("LISTENING TIME"), color = Muted, fontSize = statSize(8), letterSpacing = 1.sp)
-            Text("+16%", color = Color(0xFF40C87A), fontSize = statSize(8))
-        }
-        Text(ListeningStats.formatTime(totalMs), color = Foreground, style = MaterialTheme.typography.titleLarge)
-        DotChart(bars, Modifier.fillMaxWidth().height(72.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Metric(tr("Plays"), plays.toString())
-            Metric(tr("Tracks"), tracks.toString())
-            Metric(tr("Artists"), artists.toString())
-        }
-    }
-}
-
-@Composable
-private fun SessionPatterns(sessions: List<ListeningSessionEntity>) {
-    val dayNames = listOf(tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun"))
-    val maxHeat = sessions.groupingBy { it.weekday to (it.hourOfDay / 2) }.eachCount().values.maxOrNull() ?: 1
-    Column(Modifier.fillMaxWidth().background(Panel, PanelShape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(tr("Listening patterns"), color = Foreground, fontSize = statSize(11))
-            Text("▦", color = Muted, fontSize = statSize(12))
-        }
-        (1..7).forEach { day ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(dayNames[day - 1], color = Muted, fontSize = statSize(7), modifier = Modifier.width(28.dp))
-                (0 until 12).forEach { bucket ->
-                    val count = sessions.count { it.weekday == day && it.hourOfDay / 2 == bucket }
-                    Box(Modifier.padding(1.dp).weight(1f).height(8.dp).background(if (count == 0) PanelSoft else NothingRed.copy(alpha = (.25f + .75f * count / maxHeat).coerceIn(.25f, 1f)), RoundedCornerShape(1.dp)))
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(elevated)
+                    .clickable(enabled = selectedYear > earliest) { selectedYear-- }, contentAlignment = Alignment.Center) {
+                    Text("‹", fontSize = size(25), color = if (selectedYear > earliest) foreground else muted)
+                }
+                Text(selectedYear.toString(), color = NothingRed, fontSize = size(18), modifier = Modifier.padding(horizontal = 20.dp))
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(elevated)
+                    .clickable(enabled = selectedYear < today.year) { selectedYear++ }, contentAlignment = Alignment.Center) {
+                    Text("›", fontSize = size(25), color = if (selectedYear < today.year) foreground else muted)
                 }
             }
         }
-        HorizontalRule()
-        val peak = sessions.groupingBy { it.weekday to it.hourOfDay }.eachCount().maxByOrNull { it.value }?.key
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SmallStat(tr("Peak day"), peak?.first?.let { dayNames.getOrNull(it - 1) } ?: "—")
-            SmallStat(tr("Peak hour"), peak?.second?.let { "${it.toString().padStart(2, '0')}:00" } ?: "—")
-        }
-    }
-}
 
-@Composable
-private fun RankingSection(title: String, values: List<Pair<String, Pair<String, Long>>>, trackByUri: Map<String, Track>) {
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle(title)
-        values.take(3).forEach { (uri, item) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkImage(trackByUri[uri]?.artwork, item.first, Modifier.size(27.dp), 27.dp)
-                Column(Modifier.weight(1f).padding(start = 7.dp)) {
-                    Text(item.first, color = Foreground, fontSize = statSize(10), maxLines = 1)
-                    Text(trackByUri[uri]?.artist.orEmpty(), color = Muted, fontSize = statSize(8), maxLines = 1)
-                }
-                Text(ListeningStats.formatTime(item.second), color = Muted, fontSize = statSize(9))
+        val dateLabel = if (current.dateRange.start == current.dateRange.end) current.dateRange.end.format(dateFormatter)
+            else "${current.dateRange.start.format(dateFormatter)} – ${current.dateRange.end.format(dateFormatter)}"
+        Card {
+            Text(dateLabel, color = muted, fontSize = size(12))
+            Text(text("TIME WITH MUSIC", "ВРЕМЯ С МУЗЫКОЙ"), color = muted, fontSize = size(11), letterSpacing = 1.sp)
+            Text(ListeningStats.formatTime(current.totalMilliseconds), color = NothingRed,
+                fontSize = size(36), fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(text("Recorded local playback · excludes pauses and seeks", "Локальное воспроизведение · без пауз и перемоток"),
+                color = muted, fontSize = size(11))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Metric(text("Starts", "Запусков"), current.starts.toString(), Modifier.weight(1f))
+                Metric(text("Tracks", "Треков"), current.tracks.size.toString(), Modifier.weight(1f))
+                Metric(text("Artists", "Артистов"), current.artists.size.toString(), Modifier.weight(1f))
+                Metric(text("Days", "Дней"), current.activeDays.toString(), Modifier.weight(1f))
             }
         }
-    }
-}
-
-@Composable
-private fun ArtistSection(values: List<Pair<String, Long>>, trackByUri: Map<String, Track>) {
-    if (values.isEmpty()) return
-    val artistArt = trackByUri.values.groupBy { it.artist }.mapValues { it.value.firstOrNull()?.artwork }
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle(tr("Top artists"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            values.take(4).forEach { (artist, time) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ArtworkImage(artistArt[artist], artist, Modifier.size(43.dp).clip(CircleShape), 43.dp)
-                    Text(artist, color = Foreground, fontSize = statSize(8), maxLines = 1)
-                    Text(ListeningStats.formatTime(time), color = Muted, fontSize = statSize(7))
+        if (current.tracks.isEmpty() && current.sessions.isEmpty()) {
+            Card {
+                Text(text("No activity in this period", "Нет прослушиваний за этот период"), fontSize = size(18), color = foreground)
+                Text(text("Play your local music and come back. Statistics stay on this device.",
+                    "Послушайте музыку и возвращайтесь. Статистика хранится только на устройстве."), color = muted, fontSize = size(13))
+            }
+        } else {
+            Card {
+                SectionTitle(text("Listening timeline", "Динамика прослушиваний"))
+                Text(
+                    when {
+                        current.recentMonthChart -> text("Last 12 months · all-time totals above", "Последние 12 месяцев · выше итоги за всё время")
+                        period == WrappedRange.TODAY -> text("2-hour intervals · measured only", "Двухчасовые интервалы · измеренные данные")
+                        period == WrappedRange.YEAR -> text("By month", "По месяцам")
+                        period == WrappedRange.MONTH -> text("Days of month", "Дни месяца")
+                        else -> text("Calendar week", "Календарная неделя")
+                    },
+                    color = muted, fontSize = size(11),
+                )
+                if (period == WrappedRange.TODAY && current.trackedHourMilliseconds <= 0L) {
+                    Text(text("Hourly duration was not recorded for this history.", "Почасовая длительность для этой истории не записана."), color = muted, fontSize = size(12))
+                } else {
+                    TimelineChart(current.chart)
+                }
+                if (current.totalMilliseconds > current.trackedHourMilliseconds && period == WrappedRange.TODAY) {
+                    Text(text("Older listening time has no hour breakdown.", "У старых прослушиваний нет почасовой разбивки."), color = muted, fontSize = size(11))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HistorySection(sessions: List<ListeningSessionEntity>, trackByUri: Map<String, Track>) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("History"), color = Foreground, style = MaterialTheme.typography.titleSmall)
-            Text("⌕  ♡", color = Muted, fontSize = statSize(12))
-        }
-        if (sessions.isEmpty()) {
-            Text(tr("No listening sessions yet"), color = Muted, fontSize = statSize(10), modifier = Modifier.padding(top = 8.dp))
-            return
-        }
-        val formatter = DateTimeFormatter.ofPattern("dd MMM · HH:mm", Locale.ENGLISH)
-        sessions.take(12).groupBy { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).toLocalDate() }.forEach { (date, rows) ->
-            Text(date.format(DateTimeFormatter.ofPattern("EEEE, dd MMM", Locale.ENGLISH)).uppercase(Locale.ENGLISH), color = NothingRed, fontSize = statSize(8), modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
-            Column(Modifier.fillMaxWidth().background(Panel, PanelShape).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                rows.forEach { session ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkImage(trackByUri[session.trackUri]?.artwork, session.title, Modifier.size(25.dp), 25.dp)
-                        Column(Modifier.weight(1f).padding(start = 7.dp)) {
-                            Text(session.title, color = Foreground, fontSize = statSize(9), maxLines = 1)
-                            Text(session.artist, color = Muted, fontSize = statSize(7), maxLines = 1)
-                        }
-                        Text(Instant.ofEpochMilli(session.startedAt).atZone(ZoneId.systemDefault()).format(formatter), color = Muted, fontSize = statSize(7))
-                    }
+            PatternCard(current)
+            Card {
+                SectionTitle(text("Top tracks", "Топ треков"))
+                current.tracks.take(5).forEachIndexed { index, track ->
+                    TrackRank(index + 1, track, byUri[track.uri], current.tracks.firstOrNull()?.milliseconds ?: 0L)
                 }
             }
+            Card {
+                SectionTitle(text("Top artists", "Топ артистов"))
+                if (current.artists.isEmpty()) EmptyMetadata()
+                current.artists.take(5).forEach { rank -> RankLine(rank, current.artists.firstOrNull()?.milliseconds ?: 0L) }
+                if (current.tracks.any { !WrappedAnalytics.knownArtist(it.artist) }) {
+                    Text(text("Tracks without an artist tag are not counted as known artists.", "Треки без исполнителя не учитываются в числе известных артистов."), color = muted, fontSize = size(11))
+                }
+            }
+            Card {
+                SectionTitle(text("Top genres", "Топ жанров"))
+                Text(text("Actual embedded tags · $knownCount/${current.tracks.size} tracks", "Жанры из тегов · $knownCount/${current.tracks.size} треков"),
+                    color = muted, fontSize = size(12))
+                if (processedSources < genreSources.size) Text(
+                    text("Reading local tags… $processedSources/${genreSources.size}", "Читаю теги… $processedSources/${genreSources.size}"),
+                    color = muted, fontSize = size(11))
+                if (genres.isEmpty() && processedSources == genreSources.size) EmptyMetadata()
+                genres.take(5).forEach { rank -> RankLine(rank, genres.firstOrNull()?.milliseconds ?: 0L) }
+                Text(text("Untagged and unavailable audio is excluded; genres are never guessed.", "Треки без тегов и недоступные файлы исключены. Жанры не угадываются."), color = muted, fontSize = size(11))
+            }
+            Card {
+                SectionTitle(text("Discoveries", "Музыкальные открытия"))
+                Text(current.newTracks.size.toString(), color = NothingRed, fontSize = size(28), fontWeight = FontWeight.Medium)
+                Text(text("Tracks first heard in this recorded period", "Впервые прослушанные в этом периоде по истории"), color = muted, fontSize = size(12))
+                current.newTracks.take(5).forEachIndexed { index, track ->
+                    TrackRank(index + 1, track, byUri[track.uri], current.newTracks.firstOrNull()?.milliseconds ?: 0L)
+                }
+                if (current.newTracks.isEmpty()) Text(text("No first-time tracks in this period.", "В этом периоде нет новых треков."), color = muted, fontSize = size(12))
+                Text(text("A first recorded play is not necessarily your first-ever listen.", "Первое прослушивание в истории не обязательно первое в жизни."), color = muted, fontSize = size(11))
+            }
+            HistoryCard(current.sessions, byUri, locale, zone)
         }
+        if (period == WrappedRange.ALL) {
+            Text(text("All recorded dates. Earlier undated lifetime counters are not included.",
+                "Вся история по датам. Более ранние счётчики без дат не включены."), fontSize = size(11), color = muted)
+        }
+        if (onClearHistory != null) {
+            if (clearFailed) Text(text("Could not clear history. Try again.", "Не удалось очистить историю. Попробуйте снова."), color = NothingRed, fontSize = size(12))
+            TextButton(
+                enabled = !clearing,
+                onClick = { confirmClear = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (clearing) text("Clearing…", "Очищаю…") else text("Clear listening history", "Очистить историю прослушиваний"), color = NothingRed) }
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun SectionTitle(title: String) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(title, color = Foreground, style = MaterialTheme.typography.titleSmall)
-        Text("›", color = Muted, fontSize = statSize(16))
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(panel, shape).border(1.dp, border, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+@Composable
+private fun SectionTitle(value: String) {
+    Text(value, fontSize = size(18), color = foreground, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun EmptyMetadata() {
+    Text(text("No available metadata yet.", "Пока нет доступных метаданных."), color = muted, fontSize = size(12))
+}
+
+@Composable
+private fun Metric(label: String, value: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(elevated).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, color = foreground, fontSize = size(18), fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = muted, fontSize = size(10), maxLines = 1)
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String) {
-    Column { Text(value, color = Foreground, fontSize = statSize(12)); Text(label, color = Muted, fontSize = statSize(8)) }
-}
-
-@Composable
-private fun SmallStat(label: String, value: String) {
-    Column { Text(label, color = Muted, fontSize = statSize(8)); Text(value, color = Foreground, fontSize = statSize(10)) }
-}
-
-@Composable
-private fun HorizontalRule() { Box(Modifier.fillMaxWidth().height(1.dp).background(Line)) }
-
-@Composable
-private fun DotChart(values: List<Long>, modifier: Modifier) {
-    val peak = values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
-    Canvas(modifier) {
+private fun TimelineChart(values: List<WrappedBucket>) {
+    val max = values.maxOfOrNull { it.milliseconds }?.coerceAtLeast(1L) ?: 1L
+    val accent = NothingRed
+    val empty = border.copy(alpha = .55f)
+    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
         val columns = values.size.coerceAtLeast(1)
         val stepX = size.width / columns
-        val dotStep = 6.dp.toPx()
-        val rows = (size.height / dotStep).toInt().coerceAtLeast(1)
+        val stepY = 7.dp.toPx()
+        val rows = (size.height / stepY).toInt().coerceAtLeast(1)
         values.forEachIndexed { column, value ->
-            val filled = ((value.toFloat() / peak) * rows).toInt().coerceAtLeast(if (value > 0) 1 else 0)
-            for (row in 0 until rows) {
-                val y = size.height - (row + 0.5f) * dotStep
-                drawCircle(if (row < filled) NothingRed else Color(0xFF383838), radius = 1.4.dp.toPx(), center = Offset((column + 0.5f) * stepX, y))
+            val filled = ((value.milliseconds.toFloat() / max) * rows).toInt().coerceAtLeast(if (value.milliseconds > 0) 1 else 0)
+            for (row in 0 until rows) drawCircle(
+                color = if (row < filled) accent else empty,
+                radius = minOf(2.dp.toPx(), stepX / 3),
+                center = Offset((column + .5f) * stepX, size.height - (row + .5f) * stepY),
+            )
+        }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        values.forEach { bucket -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Text(bucket.label, fontSize = size(9), color = muted, maxLines = 1)
+        } }
+    }
+}
+
+@Composable
+private fun PatternCard(report: WrappedReport) {
+    Card {
+        SectionTitle(text("Listening patterns", "Ритм прослушиваний"))
+        if (report.trackedHourMilliseconds <= 0L) {
+            Text(text("Hourly listening duration starts recording with this update. Previous plays remain in history.",
+                "Почасовая длительность записывается с этого обновления. Старые прослушивания сохранены."),
+                color = muted, fontSize = size(12))
+            return@Card
+        }
+        val names = listOf(text("Mon", "Пн"), text("Tue", "Вт"), text("Wed", "Ср"), text("Thu", "Чт"), text("Fri", "Пт"), text("Sat", "Сб"), text("Sun", "Вс"))
+        val max = report.weekdayHourBuckets.flatten().maxOrNull()?.coerceAtLeast(1L) ?: 1L
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("00:00", color = muted, fontSize = size(10), modifier = Modifier.padding(start = 32.dp))
+            Text("12:00", color = muted, fontSize = size(10))
+            Text("24:00", color = muted, fontSize = size(10))
+        }
+        report.weekdayHourBuckets.forEachIndexed { day, values ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(names[day], color = muted, fontSize = size(11), modifier = Modifier.width(30.dp))
+                values.forEach { value ->
+                    val fill = if (value <= 0L) elevated else NothingRed.copy(alpha = (.18f + .82f * value.toFloat() / max).coerceIn(.18f, 1f))
+                    Box(Modifier.weight(1f).height(14.dp).background(fill, RoundedCornerShape(3.dp)))
+                }
+            }
+        }
+        val peakHour = report.hourBuckets.indices.maxByOrNull { report.hourBuckets[it] } ?: 0
+        val peakDay = report.weekdayHourBuckets.indices.maxByOrNull { report.weekdayHourBuckets[it].sum() } ?: 0
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Metric(text("Peak day", "Самый активный день"), names[peakDay], Modifier.weight(1f))
+            Metric(text("Peak hour", "Самый активный час"), "${peakHour.toString().padStart(2, '0')}:00", Modifier.weight(1f))
+        }
+        Text(text("Measured time: ${ListeningStats.formatTime(report.trackedHourMilliseconds)}", "Измеренное время: ${ListeningStats.formatTime(report.trackedHourMilliseconds)}"), color = muted, fontSize = size(12))
+        if (report.trackedHourMilliseconds < report.totalMilliseconds) Text(
+            text("Older playback has no hourly breakdown and is excluded here.", "Старые прослушивания без почасовой разбивки здесь не учитываются."),
+            color = muted, fontSize = size(11))
+    }
+}
+
+@Composable
+private fun TrackRank(index: Int, track: WrappedTrack, model: Track?, max: Long) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(index.toString().padStart(2, '0'), color = NothingRed, fontSize = size(11))
+        ArtworkImage(model?.artwork, track.title, Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)), 42.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(track.title.ifBlank { text("Unknown track", "Без названия") }, color = foreground, fontSize = size(14), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist.ifBlank { text("Unknown artist", "Неизвестный артист") }, color = muted, fontSize = size(11), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            RankBar(track.milliseconds, max)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(ListeningStats.formatTime(track.milliseconds), fontSize = size(12), color = foreground)
+            Text(text("${track.starts} starts", "${track.starts} запусков"), fontSize = size(10), color = muted)
+        }
+    }
+}
+
+@Composable
+private fun RankLine(rank: WrappedRank, max: Long) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(rank.name, Modifier.weight(1f), color = foreground, fontSize = size(14), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(ListeningStats.formatTime(rank.milliseconds), color = muted, fontSize = size(12))
+        }
+        RankBar(rank.milliseconds, max)
+    }
+}
+
+@Composable
+private fun RankBar(value: Long, max: Long) {
+    val fraction = if (max > 0L) (value.toFloat() / max).coerceIn(0f, 1f) else 0f
+    Box(Modifier.fillMaxWidth().height(4.dp).background(elevated, RoundedCornerShape(3.dp))) {
+        if (fraction > 0f) Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(NothingRed, RoundedCornerShape(3.dp)))
+    }
+}
+
+@Composable
+private fun HistoryCard(sessions: List<ListeningSessionEntity>, byUri: Map<String, Track>, locale: Locale, zone: ZoneId) {
+    Card {
+        SectionTitle(text("Recent starts", "История запусков"))
+        Text(text("Last 20 starts in this period; resuming is not a new start.", "Последние 20 запусков за период; продолжение после паузы не считается новым запуском."), color = muted, fontSize = size(11))
+        if (sessions.isEmpty()) Text(text("No recorded starts.", "Нет зарегистрированных запусков."), color = muted, fontSize = size(12))
+        val formatter = remember(locale) { DateTimeFormatter.ofPattern("d MMM · HH:mm", locale) }
+        sessions.take(20).forEach { session ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ArtworkImage(byUri[session.trackUri]?.artwork, session.title, Modifier.size(34.dp).clip(RoundedCornerShape(6.dp)), 34.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(session.title, color = foreground, fontSize = size(13), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(session.artist, color = muted, fontSize = size(11), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(Instant.ofEpochMilli(session.startedAt).atZone(zone).format(formatter), color = muted, fontSize = size(11))
             }
         }
     }

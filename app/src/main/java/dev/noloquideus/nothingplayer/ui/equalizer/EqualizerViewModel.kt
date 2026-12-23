@@ -21,6 +21,7 @@ class EqualizerViewModel(
     val effectiveSettings: StateFlow<EqualizerSettings>,
     private val scope: CoroutineScope,
 ) {
+    internal val battleWorkspace = dev.noloquideus.nothingplayer.equalizer.BattleWorkspace()
     val settings: StateFlow<EqualizerSettings> = repository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     fun setEnabled(value: Boolean) = scope.launch { repository.setEnabled(value) }
     fun setAndroidAudioFx(value: Boolean) = scope.launch { repository.setAndroidAudioFx(value) }

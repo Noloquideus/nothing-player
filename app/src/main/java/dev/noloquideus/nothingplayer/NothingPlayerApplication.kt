@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import dev.noloquideus.nothingplayer.data.storageMessage
 import dev.noloquideus.nothingplayer.update.AppUpdateController
 import dev.noloquideus.nothingplayer.progress.ProgressBarSettingsRepository
@@ -157,34 +156,29 @@ class NothingPlayerApplication : Application() {
         AppUpdateController.start(this)
         applicationScope.launch { trackRepository.refreshArtistLinks() }
         applicationScope.launch {
-            var previousId: String? = null
-            var previousPosition = 0L
-            var previousPlaying = false
-            var pendingMs = 0L
-            var pendingDay = LocalDate.now().toEpochDay()
+            var timeline = dev.noloquideus.nothingplayer.data.ListeningTimelineTracker()
+            var generation = trackRepository.listeningGeneration
             playback.state.collect { state ->
+                if (generation != trackRepository.listeningGeneration) {
+                    timeline = dev.noloquideus.nothingplayer.data.ListeningTimelineTracker()
+                    generation = trackRepository.listeningGeneration
+                }
                 val id = state.currentMediaId?.takeUnless { it.startsWith("radio:") || it.startsWith("remote:") }
-                val today = LocalDate.now().toEpochDay()
-                val oldId = previousId
-                if (oldId != null && pendingMs > 0L && (id != oldId || !state.isPlaying || today != pendingDay)) {
-                    trackRepository.recordPlayedMillis(oldId, pendingMs, pendingDay)
-                    pendingMs = 0L
+                val update = timeline.observe(dev.noloquideus.nothingplayer.data.ListeningObservation(
+                    trackUri = id,
+                    isPlaying = state.isPlaying,
+                    monotonicMs = android.os.SystemClock.elapsedRealtime(),
+                    wallMs = System.currentTimeMillis(),
+                    zone = java.time.ZoneId.systemDefault(),
+                ))
+                try {
+                    if (update.time.isNotEmpty() || update.start != null) trackRepository.saveListeningUpdate(update, generation)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // A storage failure should not stop future listening observations.
+                    android.util.Log.w("ListeningStats", "Could not save listening history", error)
                 }
-                // A resume is not a new listening session. Count starts only when
-                // playback moves to another track (or the first track is started).
-                if (id != null && state.isPlaying && id != previousId) trackRepository.recordPlayStart(id, today)
-                if (id != null && id == previousId && previousPlaying && state.isPlaying) {
-                    val delta = state.positionMs - previousPosition
-                    if (delta in 1..5_000) pendingMs += delta
-                    if (pendingMs >= 5_000L) {
-                        trackRepository.recordPlayedMillis(id, pendingMs, today)
-                        pendingMs = 0L
-                    }
-                }
-                pendingDay = today
-                previousId = id
-                previousPosition = state.positionMs
-                previousPlaying = state.isPlaying
             }
         }
         // Wait for Room's first snapshot before deciding whether a restored album still exists.

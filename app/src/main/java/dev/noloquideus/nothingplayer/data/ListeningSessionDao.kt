@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ListeningSessionDao {
+    @Query("DELETE FROM listening_sessions")
+    suspend fun clear()
+
     @Insert
     suspend fun insert(session: ListeningSessionEntity)
 

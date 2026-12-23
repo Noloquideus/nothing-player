@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
@@ -67,11 +69,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.data.StorageHealth
+import dev.noloquideus.nothingplayer.data.LibraryDoctorPolicy
+import dev.noloquideus.nothingplayer.data.LibraryDoctorPolicy.AudioStatus
+import dev.noloquideus.nothingplayer.data.LibraryDoctorScanner
+import dev.noloquideus.nothingplayer.data.DoctorRepairResult
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.dna.AUDIO_DNA_ALGORITHM_VERSION
 import dev.noloquideus.nothingplayer.dna.AudioDnaAnalysisTaskEntity
@@ -80,6 +87,11 @@ import dev.noloquideus.nothingplayer.dna.AudioDnaTaskStatus
 import dev.noloquideus.nothingplayer.model.Track
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -103,26 +115,76 @@ fun LibraryDoctorScreen(
     val tracks by trackRepository.tracks.collectAsStateWithLifecycle(initialValue = emptyList())
     val profiles by audioDnaRepository.allProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
     val tasks by audioDnaRepository.analysisTasks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val context = LocalContext.current.applicationContext
+    val scanner = remember(context) { LibraryDoctorScanner(context) }
     val scope = rememberCoroutineScope()
-    var storageHealth by remember { mutableStateOf(StorageHealth(emptyList(), emptyList())) }
+    var snapshot by remember { mutableStateOf<ScanSnapshot?>(null) }
     var scanning by remember { mutableStateOf(false) }
-    var lastScan by remember { mutableLongStateOf(0L) }
+    var repairing by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var progress by remember { mutableStateOf(0 to 0) }
+    var status by remember { mutableStateOf<String?>(null) }
     var selectedIssue by remember { mutableStateOf<Issue?>(null) }
     var recentlyRemoved by remember { mutableStateOf<List<Track>>(emptyList()) }
     var pendingPermanentDelete by remember { mutableStateOf<Track?>(null) }
+    val busy = scanning || repairing
 
-    val report = remember(tracks, profiles, tasks, storageHealth) {
-        buildReport(tracks, profiles, tasks, storageHealth)
+    val report = remember(tracks, profiles, tasks, snapshot) { buildReport(tracks, profiles, tasks, snapshot) }
+
+    suspend fun performScan() {
+        scanning = true
+        progress = 0 to 0
+        try {
+            val health = trackRepository.doctorStorageSnapshot()
+            val fresh = trackRepository.tracks.first()
+            val probes = scanner.scan(fresh) { done, total ->
+                // Scanner runs on IO; publish progress on Compose's main dispatcher at reasonable intervals.
+                if (done == total || done % 5 == 0) withContext(Dispatchers.Main.immediate) { progress = done to total }
+            }
+            recentlyRemoved = trackRepository.recentlyRemoved()
+            snapshot = withContext(Dispatchers.Default) { buildScanSnapshot(probes, health) }
+        } finally { scanning = false }
     }
 
     fun runDiagnostics() {
-        if (scanning) return
+        if (scanning || repairing) return
         scanning = true
-        scope.launch {
-            storageHealth = runCatching { trackRepository.reconcileStorage() }.getOrDefault(storageHealth)
-            recentlyRemoved = runCatching { trackRepository.recentlyRemoved() }.getOrDefault(recentlyRemoved)
-            lastScan = System.currentTimeMillis()
-            scanning = false
+        status = null
+        activeJob = scope.launch {
+            try { performScan() }
+            catch (cancelled: CancellationException) {
+                status = trNow("Scan cancelled. Previous results, if any, are unchanged.")
+                throw cancelled
+            } catch (_: Exception) {
+                status = trNow("Scan could not finish. Check storage access and try again.")
+            } finally { scanning = false }
+        }
+    }
+
+    fun runRepair(issue: Issue) {
+        if (scanning || repairing || issue.action == null) return
+        repairing = true
+        status = null
+        activeJob = scope.launch {
+            try {
+                val result: DoctorRepairResult = when (issue.action) {
+                    RepairAction.LYRICS -> trackRepository.doctorRepairLyrics(issue.tracks)
+                    RepairAction.ARTWORK -> trackRepository.doctorRepairArtwork(issue.tracks)
+                    RepairAction.TAGS -> trackRepository.doctorRepairTags(issue.fixes)
+                    RepairAction.DUPLICATES -> trackRepository.doctorRemoveDuplicates(issue.groups)
+                    RepairAction.ORPHANS -> trackRepository.doctorDeleteReviewedOrphans(issue.files)
+                }
+                status = "${trNow("Fixed")}: ${result.changed} / ${result.attempted} · ${trNow("Skipped")}: ${result.skipped} · ${trNow("Failed")}: ${result.failed}"
+                performScan()
+            } catch (cancelled: CancellationException) {
+                status = trNow("Repair stopped. Run diagnostics again to check completed changes.")
+                throw cancelled
+            } catch (_: Exception) {
+                status = trNow("Operation interrupted. Run diagnostics again to check completed changes.")
+            } finally {
+                repairing = false
+                scanning = false
+            }
         }
     }
 
@@ -132,13 +194,12 @@ fun LibraryDoctorScreen(
         AlertDialog(
             onDismissRequest = { pendingPermanentDelete = null },
             title = { Text(tr("Delete permanently?")) },
-            text = { Text("“${track.title}” and its unused managed files will be removed. Shared files used by other tracks stay on disk.", color = Muted, fontSize = 12.sp) },
+            text = { Text("${track.title} · ${tr("Unused managed files will be removed. Shared files stay on disk.")}", color = Muted, fontSize = 12.sp) },
             confirmButton = {
                 TextButton(onClick = {
-                    val target = track
                     pendingPermanentDelete = null
                     scope.launch {
-                        if (trackRepository.permanentlyDelete(target.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == target.uri }
+                        if (trackRepository.permanentlyDelete(track.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == track.uri }
                     }
                 }) { Text(tr("DELETE"), color = NothingRed) }
             },
@@ -151,37 +212,44 @@ fun LibraryDoctorScreen(
             onDismissRequest = { selectedIssue = null },
             title = { Text(issue.title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(issue.description, color = Muted, fontSize = 12.sp)
-                    issue.tracks.take(60).forEach { track ->
-                        Text("• ${track.title} — ${track.artist}", fontSize = 11.sp)
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (issue.groups.isNotEmpty()) {
+                            items(issue.groups) { group ->
+                                Column(Modifier.fillMaxWidth().background(CardSoft, RoundedCornerShape(8.dp)).padding(8.dp)) {
+                                    Text("${tr("KEEP")}: ${group.keep.title} — ${group.keep.artist}", color = Green, fontSize = 12.sp)
+                                    group.extras.forEach { track ->
+                                        Text("${tr("DUPLICATE CANDIDATE")}: ${track.title} — ${track.artist}", color = Amber, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        } else if (issue.fixes.isNotEmpty()) {
+                            items(issue.fixes) { fix ->
+                                Column(Modifier.padding(vertical = 3.dp)) {
+                                    Text("${fix.track.title} — ${fix.track.artist}", color = Muted, fontSize = 11.sp)
+                                    Text("→ ${fix.title} — ${fix.artist}", color = Green, fontSize = 12.sp)
+                                }
+                            }
+                        } else {
+                            items(issue.tracks) { track ->
+                                Text("${track.title} — ${track.artist}", fontSize = 12.sp)
+                            }
+                            items(issue.files) { path -> Text(path, fontSize = 11.sp) }
+                        }
                     }
-                    issue.files.take(60).forEach { path ->
-                        Text("• $path", fontSize = 11.sp)
-                    }
-                    if (issue.tracks.size > 60) Text("…and ${issue.tracks.size - 60} more", color = Muted, fontSize = 11.sp)
+                    if (issue.action != null) Text(tr(issue.action.confirmation), color = if (issue.action == RepairAction.ORPHANS) NothingRed else Amber, fontSize = 11.sp)
                 }
             },
             confirmButton = {
-                if (issue.repairLabel != null) {
+                if (issue.action != null) {
                     TextButton(onClick = {
-                        val action = issue.repairLabel
                         selectedIssue = null
-                        scope.launch {
-                            when (action) {
-                                trNow("REPAIR LYRICS") -> trackRepository.repairMissingLyrics()
-                                trNow("REPAIR ARTWORK") -> trackRepository.repairMissingArtwork()
-                                trNow("DELETE ORPHANS") -> trackRepository.deleteOrphanedManagedFiles()
-                                trNow("RESCAN") -> trackRepository.reconcileStorage()
-                            }
-                            runDiagnostics()
-                        }
-                    }) { Text(issue.repairLabel, color = NothingRed) }
-                } else {
-                    TextButton(onClick = { selectedIssue = null }) { Text(tr("CLOSE")) }
-                }
+                        runRepair(issue)
+                    }, enabled = !busy) { Text(tr(issue.action.label), color = NothingRed) }
+                } else TextButton(onClick = { selectedIssue = null }) { Text(tr("CLOSE")) }
             },
-            dismissButton = { TextButton(onClick = { selectedIssue = null }) { Text(tr("CLOSE")) } },
+            dismissButton = { if (issue.action != null) TextButton(onClick = { selectedIssue = null }) { Text(tr("CANCEL")) } },
         )
     }
 
@@ -193,87 +261,140 @@ fun LibraryDoctorScreen(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, tr("Back"), tint = NothingRed) }
-                Spacer(Modifier.weight(1f))
-                Text(tr("Library doctor"), color = NothingWhite, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(tr("Library doctor"), color = NothingWhite, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Icon(Icons.Default.InsertDriveFile, tr("Report"), tint = Muted, modifier = Modifier.size(20.dp))
             }
         }
-        item {
-            DoctorSummary(report = report, scanning = scanning, onRun = ::runDiagnostics)
-        }
+        item { DoctorSummary(report, snapshot != null, scanning, repairing, progress, ::runDiagnostics) { activeJob?.cancel() } }
+        status?.let { message -> item { Text(message, color = Amber, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) } }
         if (recentlyRemoved.isNotEmpty()) {
             item {
                 RecentlyRemovedCard(
                     tracks = recentlyRemoved,
                     onRestore = { track ->
-                        scope.launch {
+                        if (!busy) scope.launch {
                             if (trackRepository.restore(track.uri)) recentlyRemoved = recentlyRemoved.filterNot { it.uri == track.uri }
+                            runDiagnostics()
                         }
                     },
-                    onDeletePermanently = { track -> pendingPermanentDelete = track },
+                    onDeletePermanently = { track -> if (!busy) pendingPermanentDelete = track },
                 )
             }
         }
-        item { SectionTitle(tr("FILES & INTEGRITY")) }
-        item { IssueRow(tr("Missing audio"), report.missingAudio, Icons.Default.AudioFile, NothingRed, report.issueTracks[tr("Missing audio")].orEmpty(), repairLabel = tr("RESCAN"), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow(tr("Exact duplicates"), report.exactDuplicates, Icons.Default.ContentCopy, Amber, report.issueTracks[tr("Exact duplicates")].orEmpty(), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow(tr("Orphaned files"), report.orphanedFiles, Icons.Default.FolderOff, Amber, emptyList(), files = report.orphanedFilePaths, repairLabel = tr("DELETE ORPHANS"), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow(tr("Corrupted audio"), report.corruptedAudio, Icons.Default.BrokenImage, Green, report.issueTracks[tr("Corrupted audio")].orEmpty(), selectedIssue = { selectedIssue = it }) }
-        item { SectionTitle(tr("METADATA & ANALYSIS")) }
-        item { IssueRow(tr("Missing artwork"), report.missingArtwork, Icons.Default.ImageNotSupported, Color.LightGray, report.issueTracks[tr("Missing artwork")].orEmpty(), repairLabel = tr("REPAIR ARTWORK"), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow(tr("Missing lyrics"), report.missingLyrics, Icons.Default.Lyrics, Color.LightGray, report.issueTracks[tr("Missing lyrics")].orEmpty(), repairLabel = tr("REPAIR LYRICS"), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow(tr("Unknown artists"), report.unknownArtists, Icons.Default.HelpOutline, Color.LightGray, report.issueTracks[tr("Unknown artists")].orEmpty(), selectedIssue = { selectedIssue = it }) }
-        item { IssueRow(tr("Audio DNA pending"), report.dnaPending, Icons.Default.GraphicEq, Amber, report.issueTracks[tr("Audio DNA pending")].orEmpty(), selectedIssue = { selectedIssue = it }) }
+        if (snapshot != null) {
+            item { SectionTitle(tr("FILES & INTEGRITY")) }
+            items(report.integrityIssues) { issue ->
+                IssueRow(issue, enabled = !busy, selectedIssue = { selectedIssue = it })
+            }
+            item { SectionTitle(tr("METADATA & ANALYSIS")) }
+            items(report.metadataIssues) { issue ->
+                IssueRow(issue, enabled = !busy, selectedIssue = { selectedIssue = it })
+            }
+        }
         item { AudioDnaCard(report, tracks, audioDnaRepository, scope) }
-        item { SectionTitle(tr("STORAGE")) }
-        item { StorageCard(report.storage) }
-        if (lastScan > 0) {
+        if (snapshot != null) {
+            item { SectionTitle(tr("STORAGE")) }
+            item { StorageCard(report.storage) }
             item {
-                Text("Last scan: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastScan))}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                Text("${tr("Last scan")}: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(snapshot!!.completedAt))}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
     }
 }
 
-private data class Issue(val title: String, val description: String, val tracks: List<Track>, val files: List<String> = emptyList(), val repairLabel: String? = null)
+private enum class RepairAction(val label: String, val confirmation: String) {
+    LYRICS("FIND MISSING LYRICS", "Uses configured online lyrics providers; existing lyrics and audio files are never overwritten."),
+    ARTWORK("FIND ARTWORK", "Uses configured online artwork search to fill missing or invalid covers in the library."),
+    TAGS("APPLY TAG FIXES", "Only the listed title and artist changes will be saved in the player library, not the original files."),
+    DUPLICATES("MOVE DUPLICATES", "Keep the marked tracks. Eligible entries move to Recently removed; album entries and tracks with alternate audio versions are skipped. Audio files and listening history are not deleted."),
+    ORPHANS("DELETE REVIEWED FILES", "Permanently deletes only these unreferenced app-managed audio files. This cannot be undone."),
+}
 
+private data class Issue(
+    val title: String,
+    val description: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val tracks: List<Track> = emptyList(),
+    val files: List<String> = emptyList(),
+    val groups: List<LibraryDoctorPolicy.DuplicateGroup> = emptyList(),
+    val fixes: List<LibraryDoctorPolicy.TagFix> = emptyList(),
+    val action: RepairAction? = null,
+) {
+    val count: Int get() = tracks.size + files.size + groups.sumOf { it.extras.size } + fixes.size
+}
+
+private data class ScanSnapshot(
+    val total: Int,
+    val readable: Int,
+    val integrityIssues: List<Issue>,
+    val metadataIssues: List<Issue>,
+    val audioBytes: Long,
+    val artworkBytes: Long,
+    val completedAt: Long,
+)
 private data class DoctorReport(
     val total: Int,
     val available: Int,
-    val missingAudio: Int,
-    val exactDuplicates: Int,
-    val orphanedFiles: Int,
-    val orphanedFilePaths: List<String>,
-    val corruptedAudio: Int,
-    val missingArtwork: Int,
-    val missingLyrics: Int,
-    val unknownArtists: Int,
+    val integrityIssues: List<Issue>,
+    val metadataIssues: List<Issue>,
     val dnaPending: Int,
     val dnaAnalyzed: Int,
     val dnaAnalyzing: Int,
     val dnaFailed: Int,
     val dnaOutdated: Int,
-    val dnaPendingTracks: List<Track>,
     val storage: StorageReport,
-    val issueTracks: Map<String, List<Track>>,
 )
 
-private data class StorageReport(val audio: Long, val artwork: Long, val analysis: Long, val cache: Long) {
-    val total: Long get() = audio + artwork + analysis + cache
+private data class StorageReport(val audio: Long, val artwork: Long, val analysis: Long) {
+    val total: Long get() = audio + artwork + analysis
+}
+
+private fun buildScanSnapshot(probes: List<LibraryDoctorPolicy.Probe>, health: StorageHealth): ScanSnapshot {
+    val readable = probes.filter { it.status == AudioStatus.READABLE }
+    val missing = probes.filter { it.status == AudioStatus.INACCESSIBLE }.map { it.track }
+    val noLocal = probes.filter { it.status == AudioStatus.NO_LOCAL_AUDIO }.map { it.track }
+    val corrupt = probes.filter { it.status == AudioStatus.UNREADABLE }.map { it.track }
+    val changed = readable.filter { probe -> !probe.track.audioHash.isNullOrBlank() && !probe.hash.equals(probe.track.audioHash, true) }.map { it.track }
+    val missingArtwork = probes.filter { it.invalidArtwork }.map { it.track }
+    val missingLyrics = probes.map { it.track }.filter { it.lyrics.isBlank() && it.lyricsLrc.isBlank() }
+    val fixes = probes.mapNotNull(LibraryDoctorPolicy::tagFix)
+    val fixableUris = fixes.map { it.track.uri }.toSet()
+    val unresolvedTags = probes.filter { LibraryDoctorPolicy.malformedTags(it) && it.track.uri !in fixableUris }.map { it.track }
+    val groups = LibraryDoctorPolicy.exactDuplicates(probes)
+    val possible = LibraryDoctorPolicy.possibleDuplicates(probes)
+    val integrity = listOf(
+        Issue("Missing audio", "Local file is missing or permission to read it is unavailable.", Icons.Default.AudioFile, NothingRed, tracks = missing),
+        Issue("No local audio", "These are metadata-only or online entries without downloaded audio.", Icons.Default.InsertDriveFile, Muted, tracks = noLocal),
+        Issue("Corrupted or unsupported audio", "Android could not read sampled audio packets. The container probe checks the start and later seek points when supported; it is not a full decode test.", Icons.Default.BrokenImage, NothingRed, tracks = corrupt),
+        Issue("Changed checksums", "The current file bytes differ from the stored import checksum. Review before replacing audio.", Icons.Default.Warning, Amber, tracks = changed),
+        Issue("Exact duplicates", "Verified byte-identical by SHA-256. Review which entries will be kept and which will be moved.", Icons.Default.ContentCopy, Amber, groups = groups, action = RepairAction.DUPLICATES.takeIf { groups.isNotEmpty() }),
+        Issue("Possible duplicates", "Matching artist and title but different bytes: these may be alternate versions. No automatic removal.", Icons.Default.ContentCopy, Amber, tracks = possible),
+        Issue("Orphaned files", "Unreferenced audio in the app's private music folder, excluding recently created files.", Icons.Default.FolderOff, Amber, files = health.orphanedManagedFiles, action = RepairAction.ORPHANS.takeIf { health.orphanedManagedFiles.isNotEmpty() }),
+    )
+    val metadata = listOf(
+        Issue("Missing or invalid artwork", "No readable embedded library cover. Search can fill these covers without changing original music.", Icons.Default.ImageNotSupported, Color.LightGray, tracks = missingArtwork, action = RepairAction.ARTWORK.takeIf { missingArtwork.isNotEmpty() }),
+        Issue("Missing lyrics", "Neither plain lyrics nor synced LRC are available. Instrumental tracks may intentionally have no lyrics.", Icons.Default.Lyrics, Color.LightGray, tracks = missingLyrics, action = RepairAction.LYRICS.takeIf { missingLyrics.isNotEmpty() }),
+        Issue("Repairable tags", "Trim and normalize labels or fill placeholders from embedded title and artist tags.", Icons.Default.HelpOutline, Amber, fixes = fixes, action = RepairAction.TAGS.takeIf { fixes.isNotEmpty() }),
+        Issue("Tags requiring review", "A title or artist is missing or unknown, and no trustworthy automatic correction was found. Use the track editor.", Icons.Default.HelpOutline, Amber, tracks = unresolvedTags),
+    )
+    return ScanSnapshot(
+        total = probes.size,
+        readable = readable.size,
+        integrityIssues = integrity,
+        metadataIssues = metadata,
+        audioBytes = probes.filter { it.bytes > 0L }.distinctBy { it.location }.sumOf { it.bytes },
+        artworkBytes = probes.sumOf { it.track.artwork?.size?.toLong() ?: 0L },
+        completedAt = System.currentTimeMillis(),
+    )
 }
 
 private fun buildReport(
     tracks: List<Track>,
     profiles: List<dev.noloquideus.nothingplayer.dna.AudioDnaEntity>,
     tasks: List<AudioDnaAnalysisTaskEntity>,
-    health: StorageHealth,
+    snapshot: ScanSnapshot?,
 ): DoctorReport {
-    val missing = tracks.filterNot { it.isAvailable }
-    val corrupt = tracks.filter { it.isAvailable && it.durationMs <= 0L }
-    val missingArtwork = tracks.filter { it.artwork == null }
-    val missingLyrics = tracks.filter { it.lyrics.isBlank() && it.lyricsLrc.isBlank() }
-    val unknown = tracks.filter { it.artist.isBlank() || it.artist.equals("unknown", true) || it.artist.equals(trNow("unknown artist"), true) }
-    val duplicateUris = tracks.filter { !it.audioHash.isNullOrBlank() }.groupBy { it.audioHash }.values.flatMap { group -> group.drop(1) }
     val profileByUri = profiles.associateBy { it.trackUri }
     val validProfiles = tracks.filter { track ->
         val profile = profileByUri[track.uri]
@@ -283,47 +404,43 @@ private fun buildReport(
     val pending = tasks.filter { it.taskStatus() == AudioDnaTaskStatus.PENDING || it.taskStatus() == AudioDnaTaskStatus.PAUSED || it.taskStatus() == AudioDnaTaskStatus.CANCELLED }
     val failed = tasks.filter { it.taskStatus() == AudioDnaTaskStatus.FAILED }
     val outdated = profiles.filter { it.analysisVersion < AUDIO_DNA_ALGORITHM_VERSION }
-    val dnaPendingTracks = tracks.filter { it.uri in (pending + running + failed).map { task -> task.trackUri }.toSet() }
-    val storage = StorageReport(
-        audio = tracks.mapNotNull { it.localFilePath?.takeIf { path -> path.startsWith("/") } }.sumOf { path -> File(path).length() },
-        artwork = tracks.sumOf { it.artwork?.size?.toLong() ?: 0L },
-        analysis = profiles.sumOf { profile -> (profile.waveform.length + profile.waveformMedium.length + profile.waveformFine.length + 256).toLong() },
-        cache = 0L,
-    )
-    val issueTracks = mapOf(
-        trNow("Missing audio") to missing,
-        trNow("Exact duplicates") to duplicateUris,
-        trNow("Corrupted audio") to corrupt,
-        trNow("Missing artwork") to missingArtwork,
-        trNow("Missing lyrics") to missingLyrics,
-        trNow("Unknown artists") to unknown,
-        trNow("Audio DNA pending") to dnaPendingTracks,
-    )
     return DoctorReport(
-        total = tracks.size, available = tracks.count { it.isAvailable }, missingAudio = missing.size,
-        exactDuplicates = duplicateUris.size, orphanedFiles = health.orphanedManagedFiles.size, orphanedFilePaths = health.orphanedManagedFiles, corruptedAudio = corrupt.size,
-        missingArtwork = missingArtwork.size, missingLyrics = missingLyrics.size, unknownArtists = unknown.size,
+        total = snapshot?.total ?: tracks.size,
+        available = snapshot?.readable ?: tracks.count { it.isAvailable },
+        integrityIssues = snapshot?.integrityIssues.orEmpty(),
+        metadataIssues = snapshot?.metadataIssues.orEmpty(),
         dnaPending = pending.size, dnaAnalyzed = validProfiles.size, dnaAnalyzing = running.size, dnaFailed = failed.size,
-        dnaOutdated = outdated.size, dnaPendingTracks = dnaPendingTracks, storage = storage, issueTracks = issueTracks,
+        dnaOutdated = outdated.size,
+        storage = StorageReport(snapshot?.audioBytes ?: 0L, snapshot?.artworkBytes ?: 0L,
+            profiles.sumOf { (it.waveform.length + it.waveformMedium.length + it.waveformFine.length + 256).toLong() }),
     )
 }
 
 @Composable
-private fun DoctorSummary(report: DoctorReport, scanning: Boolean, onRun: () -> Unit) {
+private fun DoctorSummary(report: DoctorReport, completed: Boolean, scanning: Boolean, repairing: Boolean, progress: Pair<Int, Int>, onRun: () -> Unit, onStop: () -> Unit) {
     Surface(color = Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CoverageRing(report.available, report.total)
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text(tr("Library available"), color = NothingWhite, fontWeight = FontWeight.Bold)
-                    Text("${report.available} of ${report.total} tracks ready to play", color = Muted, fontSize = 12.sp)
-                    Text(if (scanning) tr("Scanning…") else tr("Last scan: ready"), color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                if (completed) CoverageRing(report.available, report.total)
+                Column(Modifier.weight(1f).padding(start = if (completed) 14.dp else 0.dp)) {
+                    Text(tr("Library health"), color = NothingWhite, fontWeight = FontWeight.Bold)
+                    Text(if (completed) "${report.available} / ${report.total} · ${tr("Readable local audio")}" else tr("Scan audio files, checksums and metadata."), color = Muted, fontSize = 12.sp)
+                    Text(tr("Scan is read-only. Repairs are optional."), color = Green, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                 }
             }
-            Button(onClick = onRun, enabled = !scanning, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = NothingRed)) {
-                Icon(if (scanning) Icons.Default.Sync else Icons.Default.Analytics, null, modifier = Modifier.size(17.dp))
+            if (scanning) {
+                if (progress.second > 0) {
+                    LinearProgressIndicator(progress = { (progress.first.toFloat() / progress.second).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
+                    Text("${tr("Scanning:")} ${progress.first} / ${progress.second}", color = Muted, fontSize = 12.sp)
+                } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
+            } else if (repairing) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
+                Text(tr("Repairing reviewed items…"), color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = if (scanning || repairing) onStop else onRun, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = if (scanning || repairing) CardSoft else NothingRed)) {
+                Icon(if (scanning || repairing) Icons.Default.PauseCircle else Icons.Default.Analytics, null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (scanning) tr("Scanning…") else tr("Run diagnostics"))
+                Text(if (scanning || repairing) tr("CANCEL") else tr("Run diagnostics"))
             }
         }
     }
@@ -356,7 +473,7 @@ private fun RecentlyRemovedCard(
 
 @Composable
 private fun CoverageRing(available: Int, total: Int) {
-    val percentage = if (total == 0) 100 else (available * 100f / total).roundToInt()
+    val percentage = if (total == 0) 0 else (available * 100f / total).roundToInt()
     Surface(color = Color.Transparent, shape = RoundedCornerShape(50.dp), modifier = Modifier.size(96.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("$percentage%", color = NothingWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -369,15 +486,18 @@ private fun CoverageRing(available: Int, total: Int) {
 private fun SectionTitle(text: String) = Text(text, color = NothingWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
 
 @Composable
-private fun IssueRow(title: String, count: Int, icon: ImageVector, tint: Color, tracks: List<Track>, files: List<String> = emptyList(), repairLabel: String? = null, selectedIssue: (Issue) -> Unit) {
-    Surface(
-        color = Card, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { selectedIssue(Issue(title, trNow("Tracks matching this diagnostic"), tracks, files, repairLabel)) },
-    ) {
+private fun IssueRow(issue: Issue, enabled: Boolean, selectedIssue: (Issue) -> Unit) {
+    val title = tr(issue.title)
+    val description = tr(issue.description)
+    Surface(color = Card, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable(enabled = enabled && issue.count > 0) { selectedIssue(issue.copy(title = title, description = description)) }) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, title, tint = tint, modifier = Modifier.size(19.dp))
-            Text(title, color = NothingWhite, fontSize = 12.sp, modifier = Modifier.padding(start = 9.dp).weight(1f))
-            Text(count.toString(), color = if (count > 0) tint else Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("›", color = Muted, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
+            Icon(issue.icon, title, tint = if (issue.count > 0) issue.tint else Green, modifier = Modifier.size(20.dp))
+            Column(Modifier.padding(start = 9.dp).weight(1f)) {
+                Text(title, color = NothingWhite, fontSize = 13.sp)
+                if (issue.action != null) Text(tr("Batch action available"), color = Green, fontSize = 10.sp)
+            }
+            Text(issue.count.toString(), color = if (issue.count > 0) issue.tint else Green, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            if (issue.count > 0) Text(">", color = Muted, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -430,8 +550,8 @@ private fun StorageCard(storage: StorageReport) {
             LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth(), color = NothingRed, trackColor = CardSoft)
             StorageRow(tr("Audio"), storage.audio, NothingRed)
             StorageRow(tr("Artwork"), storage.artwork, Color.LightGray)
-            StorageRow(tr("Analysis & lyrics"), storage.analysis, Amber)
-            StorageRow(tr("Cache"), storage.cache, Color(0xFFD8BFC9))
+            StorageRow(tr("Audio DNA estimate"), storage.analysis, Amber)
+            Text(tr("Audio size is measured from scanned active files only."), color = Muted, fontSize = 10.sp)
         }
     }
 }

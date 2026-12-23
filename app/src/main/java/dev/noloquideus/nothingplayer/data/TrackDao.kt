@@ -126,6 +126,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET audioHash = :audioHash WHERE uri = :uri")
     suspend fun updateAudioHash(uri: String, audioHash: String)
 
+    @Query("UPDATE tracks SET playCount = 0, lastPlayedAt = NULL, totalPlayedMs = 0")
+    suspend fun clearListeningCounters()
+
     @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :at WHERE uri = :uri")
     suspend fun recordPlayStart(uri: String, at: Long)
 

@@ -21,15 +21,70 @@ internal data class BattleChoice(
     val engine: AudioEngineType,
     val preset: EqualizerPreset,
     val enabled: Boolean = true,
+    val sourceLabel: String? = null,
+    private val snapshot: EqualizerSettings? = null,
 ) {
-    fun settings(sampleRate: Int): EqualizerSettings =
-        EqualizerSettings(
-            enabled = enabled,
-            preset = preset,
-            gains = preset.defaultGains(),
-            preampDb = -12f,
-            limiterEnabled = false, // Compare EQ response without backend-specific look-ahead dynamics.
-        ).withEngine(engine).acceptedForRuntime(sampleRate)
+    val isSnapshot: Boolean get() = snapshot != null
+
+    /** The editor owns its own immutable settings, never the live playback preferences. */
+    fun rawSettings(): EqualizerSettings = (snapshot ?: EqualizerSettings(
+        enabled = enabled,
+        preset = preset,
+        gains = preset.defaultGains(),
+        preampDb = -12f,
+        limiterEnabled = false, // Keep legacy engine comparisons free of extra dynamics.
+    )).withEngine(engine).copy(enabled = enabled)
+
+    fun settings(sampleRate: Int): EqualizerSettings {
+        val raw = rawSettings()
+        require(raw.structureValidationError(engine.maxFilters) == null) {
+            raw.structureValidationError(engine.maxFilters) ?: "Invalid comparison settings"
+        }
+        require(raw.externalImpulse == null || engine == AudioEngineType.FIR_CONVOLUTION_ENGINE) {
+            "An imported impulse can only be rendered by the FIR engine"
+        }
+        return raw.acceptedForRuntime(sampleRate)
+    }
+
+    fun selectPreset(preset: EqualizerPreset): BattleChoice = BattleChoice(engine, preset, enabled)
+
+    fun edit(change: (EqualizerSettings) -> EqualizerSettings): BattleChoice {
+        val next = change(rawSettings())
+        val label = sourceLabel?.let { if (it.endsWith(" (edited)")) it else "$it (edited)" } ?: "Custom sound"
+        return capture(next, label, retainedImpulse = snapshot?.externalImpulse)
+    }
+
+    companion object {
+        fun captured(settings: EqualizerSettings, label: String): BattleChoice = capture(settings, label)
+
+        private fun capture(settings: EqualizerSettings, label: String, retainedImpulse: ConvolutionImpulseResponse? = null): BattleChoice {
+            require(settings.engine in DspBattle.engines) { "System Android AudioFX cannot render offline" }
+            // Capture lists independently of their caller (including mutable editor lists).
+            // The IR object also owns a defensive copy of each tap channel.
+            fun <T> freeze(values: List<T>): List<T> = java.util.Collections.unmodifiableList(ArrayList(values))
+            val frozen = settings.copy(
+                gains = freeze(settings.gains),
+                frequenciesHz = freeze(settings.frequenciesHz),
+                q = freeze(settings.q),
+                filterTypes = freeze(settings.filterTypes),
+                bandEnabled = freeze(settings.bandEnabled),
+                externalImpulse = settings.externalImpulse?.let { if (it === retainedImpulse) it else ConvolutionImpulseResponse(it.sampleRate, it.channels) },
+            )
+            return BattleChoice(frozen.engine, frozen.preset, frozen.enabled, label, frozen)
+        }
+
+        /** Compare a stored device correction on an otherwise dry signal using this side's engine. */
+        fun deviceCorrection(profile: AudioDeviceProfile, engine: AudioEngineType): BattleChoice {
+            val dry = EqualizerSettings(enabled = false, limiterEnabled = false).withEngine(engine)
+            return captured(profile.applyCorrectionTo(dry), profile.name)
+        }
+    }
+}
+
+/** Keeps the two captured configurations when the user visits Studio to change settings. */
+internal class BattleWorkspace {
+    var first = BattleChoice(AudioEngineType.NOTHING_DSP, EqualizerPreset.BASS)
+    var second = BattleChoice(AudioEngineType.FAUST_DSP_ENGINE, EqualizerPreset.BASS)
 }
 
 internal data class BattlePcm(val samples: FloatArray, val sampleRate: Int, val channels: Int)
@@ -113,7 +168,7 @@ internal object DspBattle {
             engine.use {
                 engine.configure(pcm.sampleRate, pcm.channels)
                 engine.setSettings(choice.settings(pcm.sampleRate))
-                check(engine.configurationAccepted() && failure == null) { failure ?: "Engine rejected the preset" }
+                check(engine.configurationAccepted() && failure == null) { failure ?: "Engine rejected the sound settings" }
                 val channels = pcm.channels
                 val latency = engine.latencySamples() * channels
                 require(latency in 0..(pcm.sampleRate * channels / 2)) { "Engine delay is too large for comparison" }

@@ -235,7 +235,7 @@ fun StudioScreen(
                                     )
                                     DesignTile.STUDIO_SPEED -> StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, modifier)
                                     DesignTile.STUDIO_SMART_GAIN -> StudioAudioToolTile(id, tr("SMART GAIN"), tr("Loudness and headroom"), Icons.Default.Tune, onOpenSmartGain, modifier)
-                                    DesignTile.STUDIO_DSP_BATTLE -> StudioAudioToolTile(id, tr("DSP BATTLE"), tr("Level-matched listening"), Icons.Default.CompareArrows, onOpenDspBattle, modifier)
+                                    DesignTile.STUDIO_DSP_BATTLE -> StudioAudioToolTile(id, tr("DSP BATTLE"), tr("Compare sound profiles · A/B & ABX"), Icons.Default.CompareArrows, onOpenDspBattle, modifier)
                                     DesignTile.STUDIO_SIGNAL_PATH -> StudioAudioToolTile(id, tr("SIGNAL PATH"), tr("Source to output"), Icons.Default.AccountTree, onOpenSignalPath, modifier)
                                     DesignTile.STUDIO_PURE_AUDIO -> StudioAudioToolTile(id, tr("PURE AUDIO"), tr("Direct USB playback"), Icons.Default.Usb, onOpenPureAudio, modifier)
                                     else -> Unit

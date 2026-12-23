@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ListeningDayDao {
+    @Query("DELETE FROM listening_days")
+    suspend fun clear()
+
     @Query("SELECT * FROM listening_days ORDER BY day DESC")
     fun observeAll(): Flow<List<ListeningDayEntity>>
 
