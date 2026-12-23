@@ -62,14 +62,6 @@ data class PlaybackState(
     val isBuffering: Boolean = false,
 )
 
-enum class CrossfadePreset(val title: String) {
-    EQUAL_POWER("Equal power"),
-    LINEAR("Linear"),
-    SMOOTH("Smooth"),
-    LONG_BLEND("Long blend"),
-    QUICK_CUT("Quick cut"),
-}
-
 class PlaybackConnection(
     context: Context,
     private val runtime: PlaybackRuntime,

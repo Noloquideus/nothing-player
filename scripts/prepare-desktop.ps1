@@ -19,6 +19,15 @@ if(!(Test-Path "$wix\candle.exe")){Expand-Archive -LiteralPath $wixzip -Destinat
 Copy-Item "$ff\bin\*.dll" $runtime -Force
 Copy-Item "$ff\bin\ffmpeg.exe","$ff\bin\ffprobe.exe" $runtime -Force
 Copy-Item "$ff\LICENSE" (Join-Path $runtime "FFMPEG-LICENSE.txt") -Force
+# Official whisper.cpp CPU runtime is optional at execution time; model weights are not bundled.
+$whisperZip=Join-Path $vendor 'whisper-v1.8.2-x64.zip'
+Fetch-Verified 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/whisper-bin-x64.zip' $whisperZip 'b1514ebc099765e39fa37eb780b92a140a94c86bb0b3b3d98226b38825979732'
+$whisperVendor=Join-Path $vendor 'whisper-1.8.2'
+if(!(Test-Path "$whisperVendor\Release\whisper-cli.exe")){Expand-Archive -LiteralPath $whisperZip -DestinationPath $whisperVendor -Force}
+$whisperRuntime=Join-Path $runtime 'whisper'
+New-Item -ItemType Directory -Force $whisperRuntime | Out-Null
+Copy-Item "$whisperVendor\Release\whisper-cli.exe","$whisperVendor\Release\ggml*.dll","$whisperVendor\Release\whisper.dll" $whisperRuntime -Force
+Copy-Item "$root\desktop\third-party\WHISPER-MIT.txt" $whisperRuntime -Force
 $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if(!$vs){throw 'Visual Studio C++ Build Tools missing'}

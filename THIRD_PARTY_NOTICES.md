@@ -79,3 +79,9 @@ The repository does not bundle the separate YTDLnis application; the normal down
 
 - Native FFmpeg 8.1.2 full shared Windows builds: <https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2>; the corresponding FFmpeg source is <https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz>. The build's configuration is available via ffmpeg.exe -buildconf. GNU GPLv3 and the dependent-library notices apply; the matching distribution license is copied as FFMPEG-LICENSE.txt. The binaries are separate replaceable files in the application resources directory; scripts/prepare-desktop.ps1 reconstitutes the pinned runtime.
 - libebur128, FAUST and SotF DSP code use the same vendored source and notices as the Android build. The libebur128 license is copied as LIBEBUR128-LICENSE.txt. Compose Desktop, Skiko, the JDK runtime and other Java dependencies retain their respective upstream notices and licenses.
+
+### Desktop whisper.cpp
+
+- Original CPU build v1.8.2: https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.2
+- MIT license: desktop/third-party/WHISPER-MIT.txt, packaged under the whisper runtime folder.
+- The optional GGML model files are downloaded only when requested, from https://huggingface.co/ggerganov/whisper.cpp at the pinned revision in LyricsGeneration.kt, and SHA-256 verified. They are not distributed in the application installers.

@@ -20,34 +20,39 @@ import java.util.Locale
 import java.util.UUID
 import java.time.LocalDate
 
+@Serializable data class DesktopAudioVariant(val id:String=UUID.randomUUID().toString(),val label:String,val address:String,val durationMs:Long,val hash:String)
+
 @Serializable
 data class DesktopTrack(
     val id:String, val address:String, val title:String, val artist:String="", val album:String="",
     val durationMs:Long=0, val cover:String?=null, val lyrics:String="", val lrc:String="", val genre:String="",
     val remote:Boolean=false, val radio:Boolean=false, val totalPlayedMs:Long=0, val playCount:Int=0,
     val lufs:Float?=null, val truePeak:Float?=null, val measurementHash:String?=null,
-    val eq:String?=null, val dna:AudioDnaFeatures?=null, val addedAt:Long=System.currentTimeMillis()
+    val eq:String?=null,val variants:List<DesktopAudioVariant> = emptyList(),val activeVariantId:String?=null, val crossfadeOverride:Long?=null,val progressOverride:String?=null,val glyphMode:String?=null,val glyphIntensity:Float?=null,val dna:AudioDnaFeatures?=null, val addedAt:Long=System.currentTimeMillis()
 ) {
     fun core(): Track = Track(id,title,artist,durationMs,isAvailable=remote||File(address).isFile,
         lyrics=lyrics,lyricsLrc=lrc,localFilePath=address,playCount=playCount,totalPlayedMs=totalPlayedMs)
 }
 
-@Serializable data class DesktopPlaylist(val id:String=UUID.randomUUID().toString(),val name:String,val tracks:List<String> = emptyList())
+@Serializable data class PlaylistOverride(val eq:String?=null,val crossfadeMs:Long?=null,val progress:String?=null,val glyphMode:String?=null,val glyphIntensity:Float?=null){
+    fun applyTo(t:DesktopTrack)=t.copy(eq=eq?:t.eq,crossfadeOverride=crossfadeMs?:t.crossfadeOverride,progressOverride=progress?:t.progressOverride,glyphMode=glyphMode?:t.glyphMode,glyphIntensity=glyphIntensity?:t.glyphIntensity)
+}
+@Serializable data class DesktopPlaylist(val id:String=UUID.randomUUID().toString(),val name:String,val tracks:List<String> = emptyList(),val cover:String?=null,val overrides:Map<String,PlaylistOverride> = emptyMap())
 @Serializable data class EqPreset(val name:String,val value:String)
 @Serializable data class ListeningDay(val date:String,val id:String,val milliseconds:Long,val starts:Int)
-@Serializable data class DesktopDeviceProfile(val endpoint:String,val name:String,val eq:String,val strength:Float=1f)
-@Serializable data class DesktopTheme(val name:String,val accent:Int,val background:Int,val panel:Int,val progressStyle:String,val reactionMode:String,val intensity:Float,val liveCover:Boolean,val coverLighting:Boolean,val motion:Boolean)
+@Serializable data class DesktopDeviceProfile(val endpoint:String,val name:String,val eq:String,val strength:Float=1f,val id:String=UUID.randomUUID().toString(),val frequencies:List<Float> = emptyList(),val response:List<Float> = emptyList(),val source:String="USER")
+@Serializable data class DesktopTheme(val name:String,val accent:Int,val background:Int,val panel:Int,val progressStyle:String,val reactionMode:String,val intensity:Float,val liveCover:Boolean,val coverLighting:Boolean,val motion:Boolean,val design:DesktopDesign=DesktopDesign())
 @Serializable data class DesktopPrefs(
     val eq:String=EqualizerSettingsCodec.encode(EqualizerSettings()),val volume:Float=.7f,
     val endpoint:String="",val repeat:String="Off",val shuffle:Boolean=false,val crossfadeMs:Long=0,
-    val smartGain:Boolean=false,val smartTarget:Float=-14f,val progressStyle:String="WAVEFORM",
+    val smartGain:Boolean=false,val smartGainMode:String="TRACK",val smartHeadroom:Boolean=true,val smartTarget:Float=-14f,val progressStyle:String="WAVEFORM",
     val reactionMode:String="PLAYED",val reactionIntensity:Float=1f,val accent:Int=0xffff101b.toInt(),
     val liveCover:Boolean=true,val coverLighting:Boolean=true,val motion:Boolean=true,val language:String="EN",
-    val background:Int=0xff080808.toInt(),val panel:Int=0xff181818.toInt(),val themes:List<DesktopTheme> = emptyList(),val speed:Float=1f,val pitch:Float=0f,val correctionEnabled:Boolean=false,val deviceProfiles:List<DesktopDeviceProfile> = emptyList(),
-    val firPath:String?=null,val presets:List<EqPreset> = emptyList(),val lastTrack:String?=null,val lastPosition:Long=0
+    val background:Int=0xff080808.toInt(),val panel:Int=0xff181818.toInt(),val themes:List<DesktopTheme> = emptyList(),val speed:Float=1f,val pitch:Float=0f,val correctionEnabled:Boolean=false,val activeDeviceProfile:String?=null,val deviceProfiles:List<DesktopDeviceProfile> = emptyList(),
+    val resumeAfterRestart:Boolean=false,val trayOnClose:Boolean=false,val lastWasPlaying:Boolean=false,val autoBackupFolder:String?=null,val autoBackupEnabled:Boolean=false,val lastAutoBackupDay:String?=null,val design:DesktopDesign=DesktopDesign(),val savedColors:List<Int> = emptyList(),val crossfadeCurve:String="EQUAL_POWER",val progressSegment:String="DOT",val progressColor:Int=0xffff101b.toInt(),val liveCoverStyle:String="PULSE",val liveCoverSensitivity:Float=1f,val liveCoverColor:Int=0xffff263d.toInt(),val syncCover:Boolean=true,val glyphMode:String="BEAT",val glyphIntensity:Float=.75f,val glyphPresetId:String?=null,val glyphPresets:List<dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset> = emptyList(),val motionSettings:MotionSettings=MotionSettings(),val recognitionStyle:String="MATRIX",val firPath:String?=null,val presets:List<EqPreset> = emptyList(),val lastTrack:String?=null,val lastPosition:Long=0
 )
 @Serializable data class DesktopLibrary(val schema:Int=1,val tracks:List<DesktopTrack> = emptyList(),
-    val playlists:List<DesktopPlaylist> = emptyList(),val prefs:DesktopPrefs=DesktopPrefs(),
+    val playlists:List<DesktopPlaylist> = emptyList(),val artistCovers:Map<String,String> = emptyMap(),val prefs:DesktopPrefs=DesktopPrefs(),
     val history:List<ListeningDay> = emptyList(),val imported:List<ImportedPlaylist> = emptyList())
 
 class LibraryStore(val root:File = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"),"NothingPlayer")) : AutoCloseable {
@@ -91,7 +96,7 @@ class LibraryStore(val root:File = File(System.getenv("LOCALAPPDATA") ?: System.
     }
     fun edit(track:DesktopTrack)=update { lib -> lib.copy(tracks=lib.tracks.map { if(it.id==track.id)track else it }) }
     fun add(tracks:List<DesktopTrack>)=update { lib -> lib.copy(tracks=(lib.tracks+tracks).distinctBy{if(it.remote)it.address else it.address.lowercase(Locale.ROOT)}) }
-    fun remove(id:String)=update { lib -> lib.copy(tracks=lib.tracks.filterNot{it.id==id},playlists=lib.playlists.map { it.copy(tracks=it.tracks.filterNot{t->t==id}) }) }
+    fun remove(id:String)=update { lib -> lib.copy(tracks=lib.tracks.filterNot{it.id==id},playlists=lib.playlists.map { it.copy(tracks=it.tracks.filterNot{t->t==id},overrides=it.overrides-id) }) }
     fun record(id:String,ms:Long,started:Boolean) {
         if(ms<=0 && !started)return
         update { lib ->
@@ -131,7 +136,7 @@ object TrackImport {
         val hasArt=streams.any{it.jsonObject["disposition"]?.jsonObject?.get("attached_pic")?.jsonPrimitive?.intOrNull==1}
         if(hasArt)runCatching{DesktopRuntime.run("ffmpeg",listOf("-nostdin","-v","error","-y","-i",path,"-map","0:v:0","-frames:v","1","-vf","scale=900:900:force_original_aspect_ratio=decrease",cover.absolutePath))}
         if(!cover.isFile) {
-            val sidecar=sequenceOf("cover.jpg","cover.png","folder.jpg","folder.png").map{File(file.parentFile,it)}.firstOrNull(File::isFile)
+            val sidecar=sequenceOf(file.nameWithoutExtension+".jpg",file.nameWithoutExtension+".png",file.nameWithoutExtension+".webp","cover.jpg","cover.png","cover.webp","folder.jpg","folder.png").map{File(file.parentFile,it)}.firstOrNull(File::isFile)
             if(sidecar!=null && sidecar.length()<=20_000_000)runCatching{sidecar.copyTo(cover)}
         }
         val duration=(format?.get("duration")?.jsonPrimitive?.doubleOrNull?:0.0).coerceAtLeast(0.0)

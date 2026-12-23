@@ -10,6 +10,8 @@ kotlin {
 
 dependencies {
     testImplementation(libs.junit)
+    compileOnly("org.json:json:20250107")
+    testImplementation("org.json:json:20250107")
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
 }

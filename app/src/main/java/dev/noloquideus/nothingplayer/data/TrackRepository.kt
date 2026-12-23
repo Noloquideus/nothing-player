@@ -1063,13 +1063,15 @@ class TrackRepository(
      */
     suspend fun importMp3Folder(
         treeUri: Uri,
+        restoreBackup: Boolean = false,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): FolderImportResult = withContext(Dispatchers.IO) {
+        if(restoreBackup)require(verifyBackupFolder(treeUri).valid){"Backup integrity verification failed"}
         protection.grantRead(treeUri)
         val root = protection.root(treeUri)
         require(root.isDirectory && root.canRead()) { "Selected folder is not readable" }
         val children = root.listFiles().toList()
-        val files = children.filter { isMp3Document(it.name, it.isFile) }
+        val files = children.filter { if(restoreBackup) it.isFile&&it.name.orEmpty().substringAfterLast('.').lowercase() in setOf("mp3","m4a","aac","ogg","opus","flac","wav") else isMp3Document(it.name, it.isFile) }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
         val siblings = children.filter { it.isFile }.groupBy { it.name.orEmpty().substringBeforeLast('.').substringBefore(" [lyrics-").lowercase(java.util.Locale.ROOT) }
         var imported = 0
@@ -1094,17 +1096,25 @@ class TrackRepository(
                     val sidecars = siblings[stem.lowercase(java.util.Locale.ROOT)].orEmpty()
                     fun latest(ext: String) = sidecars.filter { it.name.orEmpty().endsWith(".$ext", ignoreCase = true) }
                         .maxByOrNull { it.lastModified() }
+                    val backupRow = if(restoreBackup)latest("json")?.let{document->protection.readLocalText(document.uri)?.let{runCatching{JSONObject(it)}.getOrNull()}?.takeIf{it.optString("sha256").equals(hash,true)}}else null
                     val lrc = latest("lrc")?.let { protection.readLocalLrc(it.uri) }
                     val plain = latest("txt")?.let { protection.readLocalText(it.uri) }
-                    val sidecarArtwork = findArtwork(children.filter { it.isFile }, stem)
-                    val resolvedArtwork = sidecarArtwork ?: metadata.artwork ?: artworkRepository.find(metadata.artist, metadata.title)
-                    val resolvedLyrics = if (plain?.isNotBlank() == true || lrc != null) {
+                    val sidecarArtwork = findArtwork(if(restoreBackup)sidecars else children.filter { it.isFile }, stem)
+                    val resolvedArtwork = sidecarArtwork ?: metadata.artwork ?: if(restoreBackup)null else artworkRepository.find(metadata.artist, metadata.title)
+                    val resolvedLyrics = if(backupRow!=null&&(backupRow.optString("lyrics").isNotBlank()||backupRow.optString("lrc").isNotBlank())){
+                        backupRow.optString("lyrics") to backupRow.optString("lrc")
+                    } else if (plain?.isNotBlank() == true || lrc != null) {
                         (plain.orEmpty().ifBlank { lrc?.first.orEmpty() }) to lrc?.second.orEmpty()
                     } else if (metadata.embeddedLyrics.isNotBlank() || metadata.embeddedLyricsLrc.isNotBlank()) {
                         metadata.embeddedLyrics to metadata.embeddedLyricsLrc
                     } else {
-                        runCatching { lookupLyrics(metadata.artist, metadata.title, metadata.durationMs) }.getOrDefault("" to "")
+                        if(restoreBackup)("" to "") else runCatching { lookupLyrics(metadata.artist, metadata.title, metadata.durationMs) }.getOrDefault("" to "")
                     }
+                    val finalTitle=backupRow?.optString("title")?.takeIf(String::isNotBlank)?:metadata.title.takeUnless{it=="Unknown track"}.orEmpty().ifBlank{stem}
+                    val finalArtist=backupRow?.optString("artist")?.takeIf(String::isNotBlank)?:metadata.artist
+                    val eqRaw=backupRow?.optString("eqGains")?.takeIf{it.startsWith("v3|")||it.startsWith("v2|")}
+                    val eq=eqRaw?.let(dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsCodec::decode)
+                    val overrideCrossfade=backupRow?.optLong("crossfadeDurationMs",-1)?.takeIf{it in 0..12000}
                     val managedAudio = bundles.create(file.uri, name.substringAfterLast('.', "mp3"), resolvedArtwork, resolvedLyrics.first, resolvedLyrics.second)
                     val added = database.withTransaction {
                         if (dao.getByUri(file.uri.toString()) != null || dao.findByAudioHash(hash) != null ||
@@ -1112,12 +1122,12 @@ class TrackRepository(
                         val now = System.currentTimeMillis()
                         val row = TrackEntity(
                             uri = file.uri.toString(),
-                            title = metadata.title.takeUnless { it == "Unknown track" }.orEmpty().ifBlank { stem },
-                            artist = metadata.artist, durationMs = metadata.durationMs,
+                            title = finalTitle,
+                            artist = finalArtist, durationMs = metadata.durationMs,
                             artwork = resolvedArtwork ?: metadata.artwork, isAvailable = true, importedAt = now,
-                            sortOrder = now, artistId = ensureArtistIds(metadata.artist).firstOrNull(),
+                            sortOrder = now, artistId = ensureArtistIds(finalArtist).firstOrNull(),
                             audioHash = hash, localFilePath = managedAudio,
-                            lyrics = resolvedLyrics.first, lyricsLrc = resolvedLyrics.second,
+                            lyrics = resolvedLyrics.first, lyricsLrc = resolvedLyrics.second, eqEnabled=eq?.enabled,eqParametric=eq?.parametric,eqPreset=eq?.preset?.name,eqGains=eqRaw,crossfadeEnabled=overrideCrossfade?.let{it>0},crossfadeDurationMs=overrideCrossfade,progressBarStyle=backupRow?.optString("progressBarStyle")?.takeIf{v->dev.noloquideus.nothingplayer.progress.ProgressBarStyle.entries.any{it.name==v}},glyphMode=backupRow?.optString("glyphMode")?.takeIf{v->dev.noloquideus.nothingplayer.glyph.GlyphMode.entries.any{it.name==v}},glyphIntensity=backupRow?.optDouble("glyphIntensity",Double.NaN)?.takeIf{it.isFinite()&&it in 0.0..1.0}?.toFloat(),
                         )
                         dao.upsert(row)
                         linkArtists(row.uri, row.artist)
@@ -1134,6 +1144,26 @@ class TrackRepository(
                 errors += "$name: ${error.message ?: "Import failed"}"
             }
             onProgress(index + 1, files.size)
+        }
+        if(restoreBackup){
+            val manifest=root.findFile("library.json")?.let{protection.readLocalText(it.uri)}?.let{runCatching{JSONObject(it)}.getOrNull()}
+            val albums=manifest?.optJSONArray("albums")
+            if(albums!=null){
+                for(i in 0 until albums.length().coerceAtMost(20000)){
+                    val row=albums.optJSONObject(i)?:continue
+                    val title=row.optString("title").trim().take(100).ifBlank{"Restored playlist"}
+                    val hashes=row.optJSONArray("tracks")?:continue
+                    val uris=buildList{for(j in 0 until hashes.length().coerceAtMost(20000)){val hash=hashes.optString(j);if(hash.matches(Regex("[a-fA-F0-9]{64}")))dao.findByAudioHash(hash)?.takeIf{it.isAvailable}?.let{add(it.uri)}}}.distinct()
+                    if(uris.isEmpty())continue
+                    database.withTransaction{
+                        val existing=albumDao.getAlbums().filter{it.title==title}
+                        if(existing.none{albumDao.tracksInAlbum(it.id).map{m->m.trackUri}==uris}){
+                            val id=albumDao.insertAlbum(AlbumEntity(title=title))
+                            uris.forEachIndexed{index,uri->albumDao.insertTrack(AlbumTrackEntity(id,uri,index.toLong()))}
+                        }
+                    }
+                }
+            }
         }
         FolderImportResult(imported, skipped, errors)
     }

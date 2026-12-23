@@ -1,19 +1,49 @@
-param([switch]$SkipNative,[switch]$NoAudioDevice)
+param(
+    [switch]$SkipNative,
+    [switch]$NoAudioDevice,
+    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.2.0'})
+)
 $ErrorActionPreference='Stop'
+# jpackage's Windows installers require a numeric, three-part MSI product version.
+if($Version -notmatch '^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})\z'){
+    throw "Invalid Windows package version: $Version (expected major.minor.patch)"
+}
+$parts=$Version.Split('.') | ForEach-Object {[int]$_}
+if($parts[0] -gt 255 -or $parts[1] -gt 255 -or $parts[2] -gt 65535){throw "Windows package version exceeds MSI limits: $Version"}
 $root=(Resolve-Path "$PSScriptRoot\..").Path
+$previousVersion=$env:DESKTOP_VERSION
+$env:DESKTOP_VERSION=$Version
 Push-Location $root
 try {
     if(!$SkipNative){& "$PSScriptRoot\prepare-desktop.ps1"}
     $env:Path="$root\desktop\build\vendor\wix;$env:Path"
-    $tasks=@('-PdesktopOnly=true',':core:audio:test',':core:library:test',':core:playback:test',':core:visualization:test',':core:network:test',':desktop:desktopSmoke',':desktop:createDistributable',':desktop:packageExe',':desktop:packageMsi','--console=plain','--max-workers=4')
+    $tasks=@('-PdesktopOnly=true',':core:audio:test',':core:library:test',':core:playback:test',':core:visualization:test',':core:network:test',':desktop:test',':desktop:desktopSmoke',':desktop:createDistributable',':desktop:packageExe',':desktop:packageMsi','--console=plain','--max-workers=4')
     if($NoAudioDevice){$tasks+='-PnoAudioDevice'}
     & .\gradlew.bat @tasks
     if($LASTEXITCODE -ne 0){throw 'Windows build or verification failed'}
     $output=Join-Path $root 'desktop\build\compose\binaries\main'
     $app=Join-Path $output 'app\Nothing Player'
-    if(!(Test-Path "$app\Nothing Player.exe")){throw 'Missing Windows executable'}
+    $launcher=Join-Path $app 'Nothing Player.exe'
+    $exe=Join-Path $output "exe\Nothing Player-$Version.exe"
+    $msi=Join-Path $output "msi\Nothing Player-$Version.msi"
+    foreach($file in @($launcher,$exe,$msi)){
+        if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0){throw "Missing or empty Windows package: $file"}
+    }
+    # Exercise the shipped app image rather than only the Gradle development classpath.
+    $smokeArguments=@('--self-test')
+    if($NoAudioDevice){$smokeArguments+='--no-device'}
+    $smoke=Start-Process -FilePath $launcher -ArgumentList $smokeArguments -WorkingDirectory $env:TEMP -WindowStyle Hidden -PassThru -Wait
+    if($smoke.ExitCode -ne 0){throw "Packaged Windows launcher self-test failed: $($smoke.ExitCode)"}
     $portable=Join-Path $output 'NothingPlayer-Windows-x64-portable.zip'
     & tar.exe -a -cf $portable -C (Split-Path $app -Parent) (Split-Path $app -Leaf)
     if($LASTEXITCODE -ne 0){throw 'Portable ZIP failed'}
-    Get-ChildItem "$output\exe\*.exe","$output\msi\*.msi",$portable | Select-Object Name,Length,FullName
-} finally {Pop-Location}
+    $archiveEntries=@(& tar.exe -tf $portable)
+    if($LASTEXITCODE -ne 0){throw 'Portable ZIP cannot be read'}
+    foreach($entry in @('Nothing Player/Nothing Player.exe','Nothing Player/runtime/bin/java.dll','Nothing Player/app/resources/ffmpeg.exe','Nothing Player/app/resources/nothing_windows_audio.dll')){
+        if($entry -notin $archiveEntries){throw "Portable ZIP missing required file: $entry"}
+    }
+    Get-Item -LiteralPath @($exe,$msi,$portable) | Select-Object Name,Length,FullName
+} finally {
+    $env:DESKTOP_VERSION=$previousVersion
+    Pop-Location
+}

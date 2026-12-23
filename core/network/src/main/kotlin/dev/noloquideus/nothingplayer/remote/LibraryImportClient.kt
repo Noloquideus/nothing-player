@@ -1,7 +1,7 @@
 package dev.noloquideus.nothingplayer.remote
 
-import android.net.Uri
-import android.os.SystemClock
+import java.net.URI
+import java.net.URLDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -22,7 +22,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-internal data class SpotifyAuthorization(
+data class SpotifyAuthorization(
     val clientId: String,
     val redirectUri: String,
     val state: String,
@@ -31,10 +31,10 @@ internal data class SpotifyAuthorization(
     val url: String,
 )
 
-internal fun pkceChallenge(verifier: String): String =
+fun pkceChallenge(verifier: String): String =
     Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
 
-internal data class DirectLibraryImport(val playlists: List<ImportedPlaylist>, val skippedPlaylists: Int = 0)
+data class DirectLibraryImport(val playlists: List<ImportedPlaylist>, val skippedPlaylists: Int = 0)
 
 /** Read-only metadata imports through official APIs. Access tokens and API keys are never persisted. */
 class LibraryImportClient {
@@ -44,9 +44,12 @@ class LibraryImportClient {
         .followRedirects(false).followSslRedirects(false).build()
     private val random = SecureRandom()
 
-    internal fun spotifyAuthorization(clientId: String, packageName: String): SpotifyAuthorization {
+    fun spotifyAuthorization(clientId: String, packageName: String): SpotifyAuthorization = spotifyAuthorizationForRedirect(clientId,spotifyRedirect(packageName))
+
+    fun spotifyAuthorizationForRedirect(clientId:String,redirect:String):SpotifyAuthorization {
         require(clientId.matches(Regex("[A-Za-z0-9]{16,80}"))) { "Enter a valid Spotify Client ID." }
-        val redirect = spotifyRedirect(packageName)
+        val uri=URI(redirect)
+        require(uri.rawQuery==null&&uri.rawFragment==null&&(uri.scheme!="http"||uri.host=="127.0.0.1"&&uri.port in 1..65535)){"Only an explicit loopback or app redirect is allowed"}
         val state = randomToken()
         val verifier = randomToken()
         val url = "https://accounts.spotify.com/authorize".toHttpUrl().newBuilder()
@@ -58,18 +61,25 @@ class LibraryImportClient {
             .addQueryParameter("code_challenge_method", "S256")
             .addQueryParameter("code_challenge", pkceChallenge(verifier))
             .build().toString()
-        return SpotifyAuthorization(clientId, redirect, state, verifier, SystemClock.elapsedRealtime(), url)
+        return SpotifyAuthorization(clientId, redirect, state, verifier, (System.nanoTime()/1_000_000L), url)
     }
 
-    internal fun validateCallback(pending: SpotifyAuthorization, callback: Uri): String {
-        val expected = Uri.parse(pending.redirectUri)
-        require(callback.scheme == expected.scheme && callback.host == expected.host && callback.path.orEmpty() == expected.path.orEmpty()) { "Invalid Spotify callback." }
-        require(callback.getQueryParameter("state") == pending.state && SystemClock.elapsedRealtime() - pending.createdAt in 0..600_000L) { "Spotify sign-in expired or could not be verified." }
-        require(callback.getQueryParameter("error") == null) { "Spotify authorization was declined." }
-        return callback.getQueryParameter("code")?.takeIf { it.isNotBlank() && it.length <= 2048 } ?: error("Spotify did not return an authorization code.")
+    fun validateCallback(pending: SpotifyAuthorization, callbackUrl:String):String {
+        val expected=URI(pending.redirectUri)
+        val callback=URI(callbackUrl)
+        require(callback.scheme==expected.scheme&&callback.host==expected.host&&callback.port==expected.port&&callback.path.orEmpty()==expected.path.orEmpty()&&callback.userInfo==null&&callback.rawFragment==null){"Invalid Spotify callback."}
+        val params=mutableMapOf<String,String>()
+        callback.rawQuery.orEmpty().split('&').filter(String::isNotBlank).forEach{item->
+            val k=URLDecoder.decode(item.substringBefore('='),Charsets.UTF_8)
+            val v=URLDecoder.decode(item.substringAfter('=',""),Charsets.UTF_8)
+            require(params.put(k,v)==null){"Duplicate callback parameter"}
+        }
+        require(params["state"]==pending.state&&(System.nanoTime()/1_000_000L)-pending.createdAt in 0..600_000L){"Spotify sign-in expired or could not be verified."}
+        require(params["error"]==null){"Spotify authorization was declined."}
+        return params["code"]?.takeIf{it.isNotBlank()&&it.length<=2048}?:error("Spotify did not return an authorization code.")
     }
 
-    internal suspend fun importSpotify(auth: SpotifyAuthorization, code: String): DirectLibraryImport = withContext(Dispatchers.IO) {
+    suspend fun importSpotify(auth: SpotifyAuthorization, code: String): DirectLibraryImport = withContext(Dispatchers.IO) {
         val token = requestJson(Request.Builder().url("https://accounts.spotify.com/api/token").post(FormBody.Builder()
             .add("grant_type", "authorization_code").add("code", code).add("client_id", auth.clientId)
             .add("redirect_uri", auth.redirectUri).add("code_verifier", auth.verifier).build()).build()).text("access_token")
@@ -173,6 +183,47 @@ class LibraryImportClient {
         }
     }
 
+    /** Authorized MusicKit tokens are supplied by the user; no browser/session scraping. */
+    suspend fun importAppleLibrary(developerToken:String,userToken:String):DirectLibraryImport=withContext(Dispatchers.IO){
+        require(developerToken.length in 10..8192&&userToken.length in 10..8192){"Developer and Music User tokens are required"}
+        val origin="https://api.music.apple.com"
+        suspend fun pages(path:String,max:Int):List<JsonObject>{
+            var next=path
+            val visited=hashSetOf<String>()
+            val result=mutableListOf<JsonObject>()
+            repeat(400){
+                val url=(if(next.startsWith("/"))origin+next else next).toHttpUrl()
+                require(url.scheme=="https"&&url.host=="api.music.apple.com"&&url.encodedPath.startsWith("/v1/me/library/")&&url.username.isEmpty()&&url.password.isEmpty()){"Invalid Apple Music pagination link"}
+                require(visited.add(url.toString())){"Duplicate Apple Music page"}
+                val obj=requestJson(Request.Builder().url(url).header("Authorization","Bearer $developerToken").header("Music-User-Token",userToken).build())
+                result+=obj.array("data").mapNotNull{it as? JsonObject}
+                require(result.size<=max){"Apple Music library exceeds the import limit"}
+                next=obj.text("next")
+                if(next.isBlank())return result
+            }
+            error("Apple Music pagination limit reached")
+        }
+        fun song(row:JsonObject):ImportedSong? {
+            val a=row.obj("attributes")?:return null
+            val name=a.text("name").takeIf(String::isNotBlank)?:return null
+            val catalog=a.obj("playParams")?.text("catalogId")?.takeIf{it.matches(Regex("[1-9][0-9]{1,14}"))}
+            return ImportedSong(name,a.text("artistName"),a.text("albumName"),a.text("durationInMillis").toLongOrNull()?:0,catalog)
+        }
+        val results=mutableListOf<ImportedPlaylist>()
+        val songs=pages("/v1/me/library/songs?limit=100",15000).mapNotNull(::song)
+        if(songs.isNotEmpty())results+=importedPlaylist(ImportProvider.APPLE,"Library songs",songs)
+        var skipped=0
+        for(item in pages("/v1/me/library/playlists?limit=100",300)){
+            val id=item.text("id")
+            if(!id.matches(Regex("[A-Za-z0-9._-]{1,200}"))){skipped++;continue}
+            val list=try{pages("/v1/me/library/playlists/$id/tracks?limit=100",15000).mapNotNull(::song)}catch(e:ImportHttpException){if(e.status in setOf(403,404)){skipped++;continue}else throw e}
+            if(list.isNotEmpty())results+=importedPlaylist(ImportProvider.APPLE,item.obj("attributes")?.text("name").orEmpty().ifBlank{"Playlist"},list)
+            require(results.sumOf{it.songs.size}<=15000){"Apple Music library exceeds import limit"}
+        }
+        require(results.isNotEmpty()){"No Apple Music library songs returned"}
+        DirectLibraryImport(results,skipped)
+    }
+
     private fun randomToken(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
     private suspend fun requestJson(request: Request): JsonObject = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
@@ -212,7 +263,7 @@ class LibraryImportClient {
     companion object {
         const val SPOTIFY_HOST = "import"
         fun spotifyRedirect(packageName: String) = "$packageName.spotify://$SPOTIFY_HOST"
-        internal fun parsePlaylistId(value: String): String? {
+        fun parsePlaylistId(value: String): String? {
             val clean = value.trim()
             val pattern = Regex("[A-Za-z0-9_-]{10,100}")
             if (pattern.matches(clean)) return clean
@@ -223,7 +274,7 @@ class LibraryImportClient {
     }
 }
 
-internal class ImportHttpException(val status: Int) : Exception(when (status) {
+class ImportHttpException(val status: Int) : Exception(when (status) {
     401 -> "The service authorization expired. Sign in again."
     403 -> "The service denied access. Check API permissions, subscription or account access."
     404 -> "The requested playlist is unavailable."

@@ -88,7 +88,10 @@ class DeviceProfileCatalogRepository {
     }
 
     private fun request(url: String): String {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val target=URL(url)
+        require(target.protocol=="https"&&target.host in setOf("api.github.com","raw.githubusercontent.com","api.spinorama.org")&&target.userInfo==null){"Unrecognized catalog host"}
+        val connection = target.openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects=false
         connection.connectTimeout = 20_000
         connection.readTimeout = 30_000
         connection.requestMethod = "GET"
@@ -97,7 +100,7 @@ class DeviceProfileCatalogRepository {
         return try {
             val c = connection
             if (c.responseCode !in 200..299) error("Catalog request failed: HTTP ${c.responseCode}")
-            BufferedReader(InputStreamReader(c.inputStream)).use { it.readText() }
+            BufferedReader(InputStreamReader(c.inputStream)).use { reader->val result=StringBuilder();val buf=CharArray(8192);while(true){val n=reader.read(buf);if(n<0)break;require(result.length+n<=12_000_000){"Catalog response too large"};result.append(buf,0,n)};result.toString() }
         } finally {
             connection.disconnect()
         }

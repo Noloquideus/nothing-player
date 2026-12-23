@@ -48,9 +48,9 @@ object WindowsAudio {
             if (split.size == 2) AudioEndpoint(split[0], split[1]) else null
         }
     }
-    fun open(endpoint: String, rate: Int = 48_000): Sink {
+    fun open(endpoint: String, rate: Int = 48_000,channels:Int=2,exclusive:Boolean=false): Sink {
         check(loaded)
-        return Sink(nativeOpen(endpoint, rate, 2).also { require(it != 0L) })
+        return Sink(nativeOpen(endpoint, rate, channels,exclusive).also { require(it != 0L) })
     }
     class Sink internal constructor(private var handle: Long) : AutoCloseable {
         fun write(pcm: FloatArray, samples: Int = pcm.size): Int = nativeWrite(handle, pcm, samples)
@@ -58,15 +58,17 @@ object WindowsAudio {
         fun pause(paused: Boolean) = nativePause(handle, paused)
         override fun close() { val h=handle; handle=0; if (h!=0L) nativeClose(h) }
     }
+    fun exclusiveSupported(endpoint:String,rate:Int,channels:Int):Boolean{check(loaded);return nativeExclusiveSupported(endpoint,rate,channels)}
+    private external fun nativeExclusiveSupported(endpoint:String,rate:Int,channels:Int):Boolean
     private external fun nativeDevices(): Array<String>
-    private external fun nativeOpen(endpoint: String, sampleRate: Int, channels: Int): Long
+    private external fun nativeOpen(endpoint: String, sampleRate: Int, channels: Int,exclusive:Boolean): Long
     private external fun nativeWrite(handle: Long, pcm: FloatArray, sampleCount: Int): Int
     private external fun nativePadding(handle: Long): Int
     private external fun nativePause(handle: Long, paused: Boolean)
     private external fun nativeClose(handle: Long)
 }
 
-internal class PcmDecoder(private val address: String, positionMs: Long, rate: Int = 48_000, private val resource: AutoCloseable? = null, speed: Float = 1f, pitch: Float = 0f, private val channels:Int=2) : AutoCloseable {
+internal class PcmDecoder(private val address: String, positionMs: Long, rate: Int = 48_000, private val resource: AutoCloseable? = null, speed: Float = 1f, pitch: Float = 0f, private val channels:Int=2,private val pcm16:Boolean=false) : AutoCloseable {
     private val command = buildList {
         add(DesktopRuntime.tool("ffmpeg")); addAll(listOf("-nostdin","-hide_banner","-loglevel","error"))
         if(positionMs > 0) addAll(listOf("-ss", (positionMs/1000.0).toString()))
@@ -80,7 +82,7 @@ internal class PcmDecoder(private val address: String, positionMs: Long, rate: I
             filters+="atempo="+tempo
             addAll(listOf("-af",filters.joinToString(",")))
         }
-        addAll(listOf("-ac",channels.toString(),"-ar",rate.toString(),"-f","f32le","pipe:1"))
+        addAll(listOf("-ac",channels.toString(),"-ar",rate.toString(),"-f",if(pcm16)"s16le" else "f32le","pipe:1"))
     }
     private val process = try { ProcessBuilder(command).start() } catch (e: Exception) { resource?.close(); throw e }
     private val errors = StringBuilder()
@@ -88,16 +90,18 @@ internal class PcmDecoder(private val address: String, positionMs: Long, rate: I
         runCatching { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { if(errors.length<4000) errors.appendLine(it.take(500)) } } }
     }
     fun read(frames: Int = 1024): FloatArray? {
-        val bytes = process.inputStream.readNBytes(frames*channels*4)
+        val width=if(pcm16)2 else 4
+        val bytes = process.inputStream.readNBytes(frames*channels*width)
         if(bytes.isEmpty()) {
             process.waitFor(3,TimeUnit.SECONDS)
             errorReader.join(100)
             if(!process.isAlive && process.exitValue()!=0) throw IOException("Audio decode: "+errors.toString().takeLast(500))
             return null
         }
-        if(bytes.size%(channels*4)!=0) throw IOException("Incomplete PCM frame")
-        val data=FloatArray(bytes.size/4)
-        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(data)
+        if(bytes.size%(channels*width)!=0) throw IOException("Incomplete PCM frame")
+        val data=FloatArray(bytes.size/width)
+        val buffer=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        if(pcm16){for(i in data.indices)data[i]=buffer.short/32768f}else buffer.asFloatBuffer().get(data)
         return data
     }
     override fun close() {

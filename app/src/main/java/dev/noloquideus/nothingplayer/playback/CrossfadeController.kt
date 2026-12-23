@@ -301,29 +301,4 @@ internal class CrossfadeController(
         overlapNativeDsp.reset()
     }
 
-    private fun crossfadeGains(preset: CrossfadePreset, progress: Float): Triple<Float, Float, Float> {
-        val p = progress.coerceIn(0f, 1f)
-        return when (preset) {
-            CrossfadePreset.EQUAL_POWER -> {
-                val angle = p * (Math.PI.toFloat() / 2f)
-                val outgoing = cos(angle)
-                val incoming = sin(angle)
-                Triple(outgoing, incoming, safeOverlapGain(outgoing, incoming))
-            }
-            CrossfadePreset.LINEAR -> Triple(1f - p, p, 1f)
-            CrossfadePreset.SMOOTH -> {
-                val smooth = p * p * (3f - 2f * p)
-                Triple(1f - smooth, smooth, 1f)
-            }
-            CrossfadePreset.LONG_BLEND -> {
-                val smooth = p * p * p * (p * (p * 6f - 15f) + 10f)
-                Triple(1f - smooth, smooth, 1f - .08f * 4f * p * (1f - p))
-            }
-            CrossfadePreset.QUICK_CUT -> {
-                val cut = ((p - .65f) / .35f).coerceIn(0f, 1f)
-                Triple(1f - cut, if (p < .65f) 0f else (p - .65f) / .35f, 1f)
-            }
-        }
-    }
-
 }

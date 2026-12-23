@@ -141,8 +141,41 @@ object MetadataServices {
         val audio=AuthorizedAudioDownloader().download(grant.downloadUrl,dir,progress)
         TrackImport.probe(audio,store).copy(title=grant.title.ifBlank{remote.title},artist=grant.artist.ifBlank{remote.artist})
     }
+    data class LyricsCandidate(val id:String,val title:String,val artist:String,val durationMs:Long,val plain:String,val lrc:String)
+    suspend fun searchLyrics(query:String):List<LyricsCandidate> = withContext(Dispatchers.IO){
+        require(query.isNotBlank())
+        val url="https://lrclib.net/api/search".toHttpUrl().newBuilder().addQueryParameter("q",query).build()
+        client.newCall(Request.Builder().url(url).header("User-Agent","NothingPlayerDesktop").build()).execute().use{r->
+            require(r.isSuccessful){"LRCLIB HTTP "+r.code}
+            val body=r.body?:error("Empty response");require(!body.source().request(4_000_001)){"Response too large"}
+            Json.parseToJsonElement(body.source().readUtf8()).jsonArray.mapNotNull{v->val j=v as? JsonObject?:return@mapNotNull null
+                val id=j["id"]?.jsonPrimitive?.contentOrNull?:return@mapNotNull null
+                LyricsCandidate(id,j["trackName"]?.jsonPrimitive?.contentOrNull.orEmpty(),j["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty(),(j["duration"]?.jsonPrimitive?.doubleOrNull?.times(1000))?.toLong()?:0,j["plainLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty(),j["syncedLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            }.distinctBy{it.id}
+        }
+    }
+    data class MusicMetadata(val title:String,val artist:String,val album:String,val durationMs:Long,val artwork:String?)
+    suspend fun searchMetadata(query:String):List<MusicMetadata> = withContext(Dispatchers.IO){
+        require(query.isNotBlank())
+        val url="https://itunes.apple.com/search".toHttpUrl().newBuilder().addQueryParameter("term",query).addQueryParameter("entity","song").addQueryParameter("limit","30").build()
+        client.newCall(Request.Builder().url(url).build()).execute().use{r->
+            require(r.isSuccessful){"Metadata search failed"}
+            val body=r.body?:error("Empty response")
+            require(!body.source().request(2_000_001)){"Metadata response too large"}
+            Json.parseToJsonElement(body.source().readUtf8()).jsonObject["results"]?.jsonArray.orEmpty().mapNotNull{element->
+                val obj=element as? JsonObject?:return@mapNotNull null
+                val title=obj["trackName"]?.jsonPrimitive?.contentOrNull?.takeIf{it.isNotBlank()}?:return@mapNotNull null
+                MusicMetadata(title,obj["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty(),obj["collectionName"]?.jsonPrimitive?.contentOrNull.orEmpty(),obj["trackTimeMillis"]?.jsonPrimitive?.longOrNull?:0,obj["artworkUrl100"]?.jsonPrimitive?.contentOrNull)
+            }
+        }
+    }
+    suspend fun directAudio(url:String,store:LibraryStore,progress:(Int?)->Unit):DesktopTrack=withContext(Dispatchers.IO){
+        val directory=File(store.root,"downloads/"+UUID.randomUUID()).apply{mkdirs()}
+        val file=AuthorizedAudioDownloader().download(url,directory,progress)
+        TrackImport.probe(file,store)
+    }
     data class Recognition(val title:String,val artist:String,val score:Double)
-    fun captureAndIdentify(key:String,seconds:Int=8):List<Recognition> {
+    fun captureAndIdentify(key:String,seconds:Int=8,onLevel:(Float,Float)->Unit={_,_->},onMatching:()->Unit={}):List<Recognition> {
         require(key.isNotBlank()){"Enter your AcoustID API client key"}
         val format=AudioFormat(16000f,16,1,true,false)
         val line=AudioSystem.getTargetDataLine(format)
@@ -151,11 +184,12 @@ object MetadataServices {
         try{
             line.open(format);line.start()
             var at=0
-            while(at<bytes.size){if(Thread.currentThread().isInterrupted)throw InterruptedException();val n=line.read(bytes,at,bytes.size-at);if(n<=0)break;at+=n}
+            while(at<bytes.size){if(Thread.currentThread().isInterrupted)throw InterruptedException();val n=line.read(bytes,at,minOf(3200,bytes.size-at));if(n<=0)break;var energy=0.0;for(i in at until at+n-1 step 2){val v=(((bytes[i].toInt() and 255) or (bytes[i+1].toInt() shl 8)).toShort()/32768.0);energy+=v*v};at+=n;onLevel(kotlin.math.sqrt(energy/(n/2).coerceAtLeast(1)).toFloat().times(8).coerceIn(0f,1f),at.toFloat()/bytes.size)}
             line.stop();line.close()
             val samples=ShortArray(at/2){i->((bytes[i*2].toInt() and 255) or (bytes[i*2+1].toInt() shl 8)).toShort()}
             require(SignalQualityAnalyzer.classify(samples) !in setOf(SignalQuality.NO_SIGNAL,SignalQuality.TOO_SHORT)){"Microphone signal is too quiet or short"}
             AudioInputStream(bytes.inputStream(),format,at/2L).use{AudioSystem.write(it,AudioFileFormat.Type.WAVE,f)}
+            onMatching()
             val fingerprint=DesktopRuntime.run("ffmpeg",listOf("-v","error","-i",f.absolutePath,"-f","chromaprint","-fp_format","base64","pipe:1")).trim()
             require(fingerprint.isNotBlank()){"No fingerprint"}
             val body=FormBody.Builder().add("client",key).add("duration",(at/32000).toString()).add("fingerprint",fingerprint).add("meta","recordings").build()

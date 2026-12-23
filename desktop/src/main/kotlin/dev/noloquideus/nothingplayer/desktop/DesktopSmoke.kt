@@ -18,6 +18,7 @@ object DesktopSmoke {
     fun run(device:Boolean) {
         DesktopRuntime.initialize()
         check(File(DesktopRuntime.tool("ffmpeg")).isFile)
+        val cli=File(DesktopRuntime.directory,"whisper/whisper-cli.exe");check(cli.isFile);check(ProcessBuilder(cli.absolutePath,"--help").redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().waitFor()==0)
         val pcm=FloatArray(4096){ i->(.1*sin(2*PI*440*(i/2)/48000)).toFloat() }
         val ff=FfmpegNative.createFilterGraph(48000,2,"volume(volume=2:precision=float);aformat(sample_fmts=flt)")
         check(ff!=0L){"FFmpeg Windows libavfilter unavailable"}
@@ -40,9 +41,23 @@ object DesktopSmoke {
         val t=TrackImport.probe(wav,store);check(t.durationMs in 980..1020);store.add(listOf(t));check(LibraryStore(root).state.value.tracks.size==1)
         PcmDecoder(wav.absolutePath,0).use{decoder->check(decoder.read()?.size==2048)}
         val measured=MetadataServices.measure(t);check(measured.dna!=null && measured.lufs?.isFinite()==true && measured.truePeak?.isFinite()==true)
+        check(pureFormat(t).rate==48000&&pureFormat(t).channels==2)
+        PcmDecoder(wav.absolutePath,0,48000,channels=2,pcm16=true).use{decoder->val p=decoder.read()!!;check(p.all{abs(it*32768f-round(it*32768f))<.001f})}
+        store.edit(measured)
+        // Android-compatible hashed folder roundtrip, including playlist membership.
+        store.update{it.copy(playlists=listOf(DesktopPlaylist(name="Android transfer fixture",tracks=listOf(t.id))))}
+        val transferParent=File(root,"transfer").apply{mkdirs()}
+        val transfer=AndroidBackup.export(store,transferParent);check(AndroidBackup.verify(transfer))
+        val transferStore=LibraryStore(File(root,"android-restore"))
+        check(AndroidBackup.import(transferStore,transfer)==1)
+        check(transferStore.state.value.playlists.single().tracks.size==1)
+        check(AndroidBackup.import(transferStore,transfer)==0)
+        val sidecar=transfer.listFiles()!!.first{it.name.endsWith(".json")&&it.name!="backup-manifest.json"}
+        sidecar.appendText("corrupted");check(runCatching{AndroidBackup.verify(transfer)}.isFailure)
+        transferStore.close()
         val archive=File(root,"backup.zip")
-        BackupArchive.export(store,archive);val restored=LibraryStore(File(root,"restore"));check(BackupArchive.import(restored,archive)==1);check(File(restored.state.value.tracks.first().address).isFile)
-        if(device){val devices=WindowsAudio.devices();check(devices.size>1){"No Windows render devices"};println("Endpoints: "+devices.size)
+        BackupArchive.export(store,archive);val restored=LibraryStore(File(root,"restore"));check(BackupArchive.import(restored,archive)==1);check(File(restored.state.value.tracks.first().address).isFile);check(restored.state.value.tracks.first().dna!=null)
+        if(device){val devices=WindowsAudio.devices();check(devices.size>1){"No Windows render devices"};println("Endpoints: "+devices.size);println("Default endpoint exact 48 kHz stereo 16-bit support: "+WindowsAudio.exclusiveSupported("",48000,2))
             WindowsAudio.open("").use{sink->check(sink.write(FloatArray(2048))==1024);sink.pause(true);sink.pause(false)}
             // Test real playback without audible test tones and without touching the user's library.
             val silence=ByteArray(48000*2*2*3)
@@ -67,6 +82,6 @@ object DesktopSmoke {
                 check(player.state.value.error==null)
             }
         }
-        println("Desktop smoke: FFmpeg, FAUST, SotF, AutoEQ, DPAPI, metadata, decode, Audio DNA, ZIP"+(if(device)", WASAPI playback/seek/crossfade" else "")+" verified")
+        println("Desktop smoke: FFmpeg, FAUST, SotF, AutoEQ, DPAPI, metadata, decode, Audio DNA, ZIP, Android folder, Whisper CLI"+(if(device)", WASAPI playback/seek/crossfade" else "")+" verified")
     }
 }

@@ -30,7 +30,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Nothing Player"
-            packageVersion = providers.environmentVariable("DESKTOP_VERSION").orElse("0.1.0").get()
+            packageVersion = providers.environmentVariable("DESKTOP_VERSION").orElse("0.2.0").get()
             description = "Nothing Player for Windows"
             vendor = "Noloquideus"
             appResourcesRootDir.set(layout.buildDirectory.dir("runtime"))
@@ -60,4 +60,12 @@ tasks.withType<JavaExec>().configureEach {
     if (name == "run") {
         systemProperty("nothing.desktop.devResources", layout.buildDirectory.dir("runtime/windows-x64").get().asFile.absolutePath)
     }
+}
+val desktopUiSmoke by tasks.registering(JavaExec::class) {
+    group = "verification"
+    dependsOn(tasks.named("classes"))
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.noloquideus.nothingplayer.desktop.MainKt")
+    args("--ui-smoke")
+    systemProperty("nothing.desktop.devResources", layout.buildDirectory.dir("runtime/windows-x64").get().asFile.absolutePath)
 }

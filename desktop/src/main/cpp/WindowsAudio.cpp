@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@ struct Output {
     IAudioRenderClient* render = nullptr;
     UINT32 capacity = 0;
     int channels = 2;
+    bool exclusive = false;
     bool started = false, paused = false;
     ~Output() {
         if (client && started) client->Stop();
@@ -89,9 +91,26 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_dev_noloquideus_nothingplayer_des
     return result;
 }
 
-extern "C" JNIEXPORT jlong JNICALL Java_dev_noloquideus_nothingplayer_desktop_WindowsAudio_nativeOpen(JNIEnv* env,jobject,jstring endpoint,jint rate,jint channels) {
-    if (rate<8000 || rate>192000 || channels!=2) { error(env,"invalid format",E_INVALIDARG); return 0; }
-    auto* o=new Output(); o->channels=channels;
+extern "C" JNIEXPORT jboolean JNICALL Java_dev_noloquideus_nothingplayer_desktop_WindowsAudio_nativeExclusiveSupported(JNIEnv* env,jobject,jstring endpoint,jint rate,jint channels) {
+    if(rate<8000||rate>192000||(channels!=1&&channels!=2))return JNI_FALSE;
+    Output o; if(!o.com.usable()) return JNI_FALSE;
+    HRESULT hr=CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&o.enumerator));
+    if(FAILED(hr))return JNI_FALSE;
+    auto id=text(env,endpoint);
+    hr=id.empty()?o.enumerator->GetDefaultAudioEndpoint(eRender,eMultimedia,&o.device):o.enumerator->GetDevice(id.c_str(),&o.device);
+    if(FAILED(hr))return JNI_FALSE;
+    hr=o.device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(&o.client));
+    if(FAILED(hr))return JNI_FALSE;
+    WAVEFORMATEXTENSIBLE fmt{};
+    fmt.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;fmt.Format.nChannels=static_cast<WORD>(channels);
+    fmt.Format.nSamplesPerSec=rate;fmt.Format.wBitsPerSample=16;fmt.Format.nBlockAlign=static_cast<WORD>(channels*2);
+    fmt.Format.nAvgBytesPerSec=rate*fmt.Format.nBlockAlign;fmt.Format.cbSize=22;fmt.Samples.wValidBitsPerSample=16;
+    fmt.dwChannelMask=channels==1?SPEAKER_FRONT_CENTER:(SPEAKER_FRONT_LEFT|SPEAKER_FRONT_RIGHT);fmt.SubFormat=KSDATAFORMAT_SUBTYPE_PCM;
+    return o.client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE,&fmt.Format,nullptr)==S_OK?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT jlong JNICALL Java_dev_noloquideus_nothingplayer_desktop_WindowsAudio_nativeOpen(JNIEnv* env,jobject,jstring endpoint,jint rate,jint channels,jboolean exclusive) {
+    if (rate<8000 || rate>192000 || (channels!=2 && !(exclusive && channels==1))) { error(env,"invalid format",E_INVALIDARG); return 0; }
+    auto* o=new Output(); o->channels=channels; o->exclusive=exclusive;
     auto fail=[&](const char* phase,HRESULT hr)->jlong { delete o; error(env,phase,hr); return 0; };
     if (!o->com.usable()) return fail("COM",o->com.status);
     HRESULT hr=CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&o->enumerator));
@@ -103,13 +122,20 @@ extern "C" JNIEXPORT jlong JNICALL Java_dev_noloquideus_nothingplayer_desktop_Wi
     if(FAILED(hr)) return fail("activate",hr);
     WAVEFORMATEXTENSIBLE fmt{};
     fmt.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE; fmt.Format.nChannels=static_cast<WORD>(channels);
-    fmt.Format.nSamplesPerSec=rate; fmt.Format.wBitsPerSample=32; fmt.Format.nBlockAlign=static_cast<WORD>(channels*4);
+    fmt.Format.nSamplesPerSec=rate; fmt.Format.wBitsPerSample=exclusive?16:32; fmt.Format.nBlockAlign=static_cast<WORD>(channels*(exclusive?2:4));
     fmt.Format.nAvgBytesPerSec=rate*fmt.Format.nBlockAlign; fmt.Format.cbSize=22;
-    fmt.Samples.wValidBitsPerSample=32; fmt.dwChannelMask=SPEAKER_FRONT_LEFT|SPEAKER_FRONT_RIGHT;
-    fmt.SubFormat=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
-    hr=o->client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-        1000000,0,&fmt.Format,nullptr);
-    if(FAILED(hr)) return fail("initialize shared float PCM",hr);
+    fmt.Samples.wValidBitsPerSample=fmt.Format.wBitsPerSample; fmt.dwChannelMask=channels==1?SPEAKER_FRONT_CENTER:(SPEAKER_FRONT_LEFT|SPEAKER_FRONT_RIGHT);
+    fmt.SubFormat=exclusive?KSDATAFORMAT_SUBTYPE_PCM:KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+    if(exclusive) {
+        hr=o->client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE,&fmt.Format,nullptr);
+        if(hr!=S_OK) return fail("exclusive format unsupported",hr);
+        hr=o->client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE,0,1000000,0,&fmt.Format,nullptr);
+        if(FAILED(hr)) return fail("initialize exclusive 16-bit PCM",hr);
+    } else {
+        hr=o->client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            1000000,0,&fmt.Format,nullptr);
+        if(FAILED(hr)) return fail("initialize shared float PCM",hr);
+    }
     hr=o->client->GetBufferSize(&o->capacity);
     if(FAILED(hr)) return fail("buffer size",hr);
     hr=o->client->GetService(IID_PPV_ARGS(&o->render));
@@ -134,7 +160,10 @@ extern "C" JNIEXPORT jint JNICALL Java_dev_noloquideus_nothingplayer_desktop_Win
         UINT32 block=std::min(room,static_cast<UINT32>(frames-written));
         BYTE* buffer=nullptr; hr=o->render->GetBuffer(block,&buffer);
         if(FAILED(hr)){error(env,"get render buffer",hr);return written;}
-        std::memcpy(buffer,pcm.data()+written*o->channels,block*o->channels*sizeof(float));
+        if(o->exclusive){
+            auto* target=reinterpret_cast<short*>(buffer);
+            for(UINT32 i=0;i<block*o->channels;i++)target[i]=static_cast<short>(std::clamp(std::lround((std::isfinite(pcm[written*o->channels+i])?pcm[written*o->channels+i]:0.0f)*32768.0f),-32768L,32767L));
+        }else std::memcpy(buffer,pcm.data()+written*o->channels,block*o->channels*sizeof(float));
         hr=o->render->ReleaseBuffer(block,0);
         if(FAILED(hr)){error(env,"release render buffer",hr);return written;}
         written+=block;

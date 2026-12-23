@@ -1,4 +1,4 @@
-name: Release Android APK
+name: Release Android and Windows
 
 on:
   workflow_dispatch:
@@ -7,16 +7,65 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: write
+  contents: read
+
+# A tag gets one release, and only after both platform builds succeed.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and publish APK
+  version:
+    name: Validate release version
     runs-on: ubuntu-latest
-    env:
-      VERSION_NAME: ${{ github.ref_name }}
-      VERSION_CODE: ${{ github.run_number }}
+    outputs:
+      asset: ${{ steps.version.outputs.asset }}
+      windows: ${{ steps.version.outputs.windows }}
+      android: ${{ steps.version.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve Android and MSI version
+        id: version
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          numeric='(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})'
+          suffix='(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?'
+          if [[ "$REF_TYPE" == tag ]]; then
+            [[ "$REF_NAME" =~ ^v${numeric}${suffix}$ ]] || {
+              echo 'Release tag must be vMAJOR.MINOR.PATCH with an optional prerelease suffix' >&2
+              exit 1
+            }
+            asset="${REF_NAME#v}"
+            android="$REF_NAME"
+          else
+            # Keep manual branch builds useful without publishing a release.
+            asset="$(sed -nE 's/^[[:space:]]*versionName = providers\.environmentVariable\("APP_VERSION_NAME"\)\.orNull \?: "([^"]+)".*$/\1/p' app/build.gradle.kts)"
+            [[ "$asset" =~ ^${numeric}$ ]] || {
+              echo 'Cannot determine the default version for a branch build' >&2
+              exit 1
+            }
+            android="$asset"
+          fi
+          windows="${asset%%-*}"
+          IFS=. read -r major minor patch <<< "$windows"
+          (( major <= 255 && minor <= 255 && patch <= 65535 )) || {
+            echo 'Windows Installer requires major/minor <= 255 and patch <= 65535' >&2
+            exit 1
+          }
+          {
+            echo "asset=$asset"
+            echo "windows=$windows"
+            echo "android=$android"
+          } >> "$GITHUB_OUTPUT"
 
+  android:
+    name: Build signed Android APK
+    needs: version
+    runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -72,7 +121,8 @@ jobs:
       - name: Build signed release APK
         shell: bash
         env:
-          APP_VERSION_NAME: ${{ startsWith(github.ref_name, 'v') && github.ref_name || '0.9.0' }}
+          APP_VERSION_NAME: ${{ needs.version.outputs.android }}
+          ASSET_VERSION: ${{ needs.version.outputs.asset }}
           APP_VERSION_CODE: ${{ github.run_number }}
           ANDROID_SIGNING_STORE_FILE: ${{ runner.temp }}/nothing-player-release.keystore
           ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -92,36 +142,121 @@ jobs:
           done
           test "$assembled" -eq 1
           mkdir -p release
-          cp app/build/outputs/apk/release/app-release.apk "release/nothing-player-${APP_VERSION_NAME#v}.apk"
-          sha256sum "release/nothing-player-${APP_VERSION_NAME#v}.apk" > "release/nothing-player-${APP_VERSION_NAME#v}.apk.sha256"
+          cp app/build/outputs/apk/release/app-release.apk "release/nothing-player-$ASSET_VERSION.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "release/nothing-player-$ASSET_VERSION.apk"
+          cd release
+          sha256sum "nothing-player-$ASSET_VERSION.apk" > "nothing-player-$ASSET_VERSION.apk.sha256"
 
       - name: Remove signing material from workspace
         if: always()
         shell: bash
         run: rm -f -- "$RUNNER_TEMP/nothing-player-release.keystore"
 
-      - name: Upload build artifact
+      - name: Upload Android release artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nothing-player-release-${{ github.ref_name }}
-          path: release/*.apk
+          name: nothing-player-android-release
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
 
-      - name: Prepare release notes from changelog
-        if: startsWith(github.ref, 'refs/tags/v')
+  windows:
+    name: Build verified Windows x64 installers
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DESKTOP_VERSION: ${{ needs.version.outputs.windows }}
+      ASSET_VERSION: ${{ needs.version.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+      - name: Build and verify packaged Windows app
+        shell: pwsh
+        run: ./scripts/build-desktop.ps1 -NoAudioDevice
+      - name: Stage versioned Windows release assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='desktop/build/compose/binaries/main'
+          $release=New-Item -ItemType Directory -Force -Path 'release'
+          $packages=@(
+            @("$base/exe/Nothing Player-$env:DESKTOP_VERSION.exe", "nothing-player-$env:ASSET_VERSION-windows-x64.exe"),
+            @("$base/msi/Nothing Player-$env:DESKTOP_VERSION.msi", "nothing-player-$env:ASSET_VERSION-windows-x64.msi"),
+            @("$base/NothingPlayer-Windows-x64-portable.zip", "nothing-player-$env:ASSET_VERSION-windows-x64-portable.zip")
+          )
+          foreach($package in $packages){
+            $target=Join-Path $release.FullName $package[1]
+            Copy-Item -LiteralPath $package[0] -Destination $target -ErrorAction Stop
+            $hash=(Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText("$target.sha256", "$hash  $($package[1])" + [char]10, [Text.UTF8Encoding]::new($false))
+          }
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nothing-player-windows-release
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish Android and Windows release
+    needs: [version, android, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      ASSET_VERSION: ${{ needs.version.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nothing-player-*-release
+          path: release
+          merge-multiple: true
+      - name: Verify complete release and SHA-256 checksums
         shell: bash
         run: |
-          awk -v version="${GITHUB_REF_NAME#v}" '
+          set -euo pipefail
+          cd release
+          assets=(
+            "nothing-player-$ASSET_VERSION.apk"
+            "nothing-player-$ASSET_VERSION-windows-x64.exe"
+            "nothing-player-$ASSET_VERSION-windows-x64.msi"
+            "nothing-player-$ASSET_VERSION-windows-x64-portable.zip"
+          )
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+            test -s "$asset.sha256"
+            sha256sum -c "$asset.sha256"
+          done
+      - name: Prepare release notes from changelog
+        shell: bash
+        run: |
+          awk -v version="$ASSET_VERSION" '
             index($0, "## [" version "]") == 1 { found = 1; next }
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > release/release-notes.md
           grep -q '^[-] ' release/release-notes.md
-
       - name: Create GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           body_path: release/release-notes.md
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: release/*.apk
+          fail_on_unmatched_files: true
+          files: |
+            release/*.apk
+            release/*.exe
+            release/*.msi
+            release/*.zip
+            release/*.sha256

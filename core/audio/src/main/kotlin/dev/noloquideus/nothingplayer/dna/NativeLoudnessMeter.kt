@@ -21,6 +21,19 @@ class NativeLoudnessMeter(
         if (used == buffer.size) flush()
     }
 
+    /** Block API for real-time PCM: identical samples, fewer per-frame allocations. */
+    fun acceptInterleaved(samples:FloatArray) {
+        check(handle!=0L&&samples.size%channels==0)
+        var at=0
+        frames+=samples.size/channels
+        while(at<samples.size){
+            val count=minOf(samples.size-at,buffer.size-used)
+            samples.copyInto(buffer,used,at,at+count)
+            at+=count;used+=count
+            if(used==buffer.size)flush()
+        }
+    }
+
     fun finish(): Result {
         check(handle != 0L)
         flush()

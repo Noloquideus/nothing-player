@@ -306,7 +306,7 @@ class RemoteMusicViewModel(
     }
     fun completeSpotifyImport(uri: Uri) {
         val auth = spotifyAuth ?: return
-        val code = try { importClient.validateCallback(auth, uri) }
+        val code = try { importClient.validateCallback(auth, uri.toString()) }
         catch (e: Exception) {
             spotifyAuth = null
             _library.update { it.copy(spotifyPending = false, error = e.message ?: "Spotify sign-in could not be verified.") }

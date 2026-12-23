@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.desktop
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,9 +30,11 @@ import java.time.LocalDate
     var edit by remember{mutableStateOf<DesktopTrack?>(null)}
     var newPlaylist by remember{mutableStateOf(false)}
     var playlistName by remember{mutableStateOf("")}
+    var editPlaylist by remember{mutableStateOf<String?>(null)}
+    var artistCover by remember{mutableStateOf<String?>(null)}
     Header("LIBRARY",library.tracks.size.toString()+" tracks / "+library.playlists.size+" playlists")
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-        OutlinedTextField(query,{query=it},label={Text("Search title, artist, album")},singleLine=true,modifier=Modifier.weight(1f).heightIn(min=48.dp))
+        OutlinedTextField(query,{query=it},label={Text(t("Search title, artist, album"))},singleLine=true,modifier=Modifier.weight(1f).heightIn(min=48.dp))
         Choice("Sort",sort,listOf("Title","Artist","Album","Recently added","Most played")){sort=it}
         Action("FILES",filled=true,onClick=onAdd)
         Action("FOLDER",onClick=onFolder)
@@ -46,26 +49,30 @@ import java.time.LocalDate
     Row(Modifier.padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         listOf("Tracks","Albums","Artists","Playlists").forEach{m->Action(m,filled=mode==m){mode=m;filter=""}}
         if(mode=="Playlists")Action("+ Playlist"){newPlaylist=true}
-        if(filter.isNotBlank())Action("Clear "+filter){filter=""}
+        if(filter.isNotBlank())Action("Clear "+(library.playlists.firstOrNull{it.id==filter}?.name?:filter)){filter=""}
     }
     val raw=library.tracks.filter{query.isBlank()||listOf(it.title,it.artist,it.album,it.genre).any{v->v.contains(query,true)}}
     if(mode!="Tracks"&&filter.isBlank()){
         val groups=when(mode){
             "Albums"->raw.groupBy{it.album.ifBlank{"Unknown album"}}
             "Artists"->raw.groupBy{it.artist.ifBlank{"Unknown artist"}}
-            else->library.playlists.associate{p->p.name to p.tracks.mapNotNull{id->library.tracks.firstOrNull{it.id==id}}}
+            else->library.playlists.associate{p->p.id to p.tracks.mapNotNull{id->library.tracks.firstOrNull{it.id==id}}}
         }
         LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
             items(groups.entries.toList(),key={it.key}){entry->Row(Modifier.fillMaxWidth().background(LocalPanel.current).clickable{filter=entry.key}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
-                Cover(entry.value.firstOrNull(),Modifier.size(54.dp));Spacer(Modifier.width(14.dp));Column(Modifier.weight(1f)){Text(entry.key,fontWeight=FontWeight.Bold);Text(entry.value.size.toString()+" tracks",color=Muted,fontSize=12.sp)}
-                Action("PLAY",enabled=entry.value.isNotEmpty()){player.play(entry.value.first(),entry.value)}
+                val playlist=if(mode=="Playlists")library.playlists.firstOrNull{it.id==entry.key}else null
+                val art=if(mode=="Artists")library.artistCovers[entry.key] else playlist?.cover
+                Cover(entry.value.firstOrNull()?.let{if(art!=null)it.copy(cover=art)else it}?:art?.let{DesktopTrack("art","","",cover=it)},Modifier.size(54.dp));Spacer(Modifier.width(14.dp));Column(Modifier.weight(1f)){Text(playlist?.name?:entry.key,fontWeight=FontWeight.Bold);Text(entry.value.size.toString()+" tracks",color=Muted,fontSize=12.sp)}
+                Action("PLAY",enabled=entry.value.isNotEmpty()){player.play(entry.value.first(),entry.value,overrides=playlist?.overrides.orEmpty())}
+                if(playlist!=null)Action("EDIT PLAYLIST"){editPlaylist=playlist.id}
+                if(mode=="Artists")Action("ARTIST COVER"){artistCover=entry.key}
             }}
         }
     }else{
         val selected=when(mode){
             "Albums"->raw.filter{it.album.ifBlank{"Unknown album"}==filter}
             "Artists"->raw.filter{it.artist.ifBlank{"Unknown artist"}==filter}
-            "Playlists"->library.playlists.firstOrNull{it.name==filter}?.tracks?.mapNotNull{id->raw.firstOrNull{it.id==id}}.orEmpty()
+            "Playlists"->library.playlists.firstOrNull{it.id==filter}?.tracks?.mapNotNull{id->raw.firstOrNull{it.id==id}}.orEmpty()
             else->raw
         }
         val ordered=if(mode=="Playlists")selected else when(sort){
@@ -75,20 +82,23 @@ import java.time.LocalDate
             "Most played"->selected.sortedByDescending{it.totalPlayedMs}
             else->selected.sortedBy{it.title.lowercase()}
         }
-        if(ordered.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Text("NO TRACKS",fontFamily=FontFamily.Monospace,fontSize=21.sp,color=Muted);Text("Import a folder or select music files.",color=Muted);Spacer(Modifier.height(12.dp));Action("IMPORT FILES",filled=true,onClick=onAdd)}}
+        if(ordered.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Text(t("NO TRACKS"),fontFamily=FontFamily.Monospace,fontSize=21.sp,color=Muted);Text(t("Import a folder or select music files."),color=Muted);Spacer(Modifier.height(12.dp));Action("IMPORT FILES",filled=true,onClick=onAdd)}}
         else {
-            Row(Modifier.padding(bottom=7.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){Action("PLAY ALL",filled=true){player.play(ordered.first(),ordered)};Text(ordered.size.toString()+" visible",color=Muted,modifier=Modifier.align(Alignment.CenterVertically))}
+            Row(Modifier.padding(bottom=7.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){Action("PLAY ALL",filled=true){player.play(ordered.first(),ordered,overrides=library.playlists.firstOrNull{it.id==filter}?.overrides.orEmpty())};Text(ordered.size.toString()+" visible",color=Muted,modifier=Modifier.align(Alignment.CenterVertically))}
             LazyColumn(verticalArrangement=Arrangement.spacedBy(3.dp)){
-                items(ordered,key={it.id}){track->TrackRow(track,{player.play(track,ordered)},{player.enqueue(track.id,true)},{edit=track})}
+                items(ordered,key={it.id}){track->TrackRow(track,{player.play(track,ordered,overrides=library.playlists.firstOrNull{it.id==filter}?.overrides.orEmpty())},{player.enqueue(track.id,true)},{edit=track},Modifier.animateItem(fadeInSpec=LocalMotionSettings.current.tween(MotionEffect.LIST_INSERT),fadeOutSpec=LocalMotionSettings.current.tween(MotionEffect.LIST_REMOVE),placementSpec=LocalMotionSettings.current.tween(MotionEffect.LIST_MOVE)))}
             }
         }
     }
-    if(newPlaylist)AlertDialog(onDismissRequest={newPlaylist=false},title={Text("New playlist")},text={OutlinedTextField(playlistName,{playlistName=it},label={Text("Name")})},confirmButton={TextButton(onClick={if(playlistName.isNotBlank()){store.update{it.copy(playlists=it.playlists+DesktopPlaylist(name=playlistName.trim()))};newPlaylist=false;playlistName=""}}){Text("Create")}},dismissButton={TextButton(onClick={newPlaylist=false}){Text("Cancel")}})
+    if(newPlaylist)AlertDialog(onDismissRequest={newPlaylist=false},title={Text(t("New playlist"))},text={OutlinedTextField(playlistName,{playlistName=it},label={Text(t("Name"))})},confirmButton={TextButton(onClick={if(playlistName.isNotBlank()){store.update{it.copy(playlists=it.playlists+DesktopPlaylist(name=playlistName.trim()))};newPlaylist=false;playlistName=""}}){Text(t("Create"))}},dismissButton={TextButton(onClick={newPlaylist=false}){Text(t("Cancel"))}})
     edit?.let{TrackEditor(it,library,store,player,work){edit=null}}
+    editPlaylist?.let{id->library.playlists.firstOrNull{it.id==id}?.let{PlaylistEditor(it,library,store,work){editPlaylist=null}}}
+    artistCover?.let{artist->ArtworkCropDialog(store,library.artistCovers[artist],work,{path->store.update{it.copy(artistCovers=if(path==null)it.artistCovers-artist else it.artistCovers+(artist to path))};artistCover=null},{artistCover=null})}
+
 }
 
-@Composable fun TrackRow(track:DesktopTrack,onPlay:()->Unit,onNext:()->Unit,onEdit:()->Unit){
-    Row(Modifier.fillMaxWidth().background(LocalPanel.current).clickable(onClick=onPlay).padding(horizontal=10.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+@Composable fun TrackRow(track:DesktopTrack,onPlay:()->Unit,onNext:()->Unit,onEdit:()->Unit,modifier:Modifier=Modifier){
+    Row(modifier.fillMaxWidth().background(LocalPanel.current).clickable(onClick=onPlay).padding(horizontal=10.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         Cover(track,Modifier.size(48.dp))
         Column(Modifier.weight(1f)){Text(track.title,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(listOf(track.artist,track.album).filter(String::isNotBlank).joinToString(" / "),color=Muted,fontSize=12.sp,maxLines=1)}
         Text(time(track.durationMs),fontFamily=FontFamily.Monospace,color=Muted,fontSize=12.sp)
@@ -102,48 +112,62 @@ import java.time.LocalDate
     var lyrics by remember(track.id){mutableStateOf(track.lyrics)}
     var lrc by remember(track.id){mutableStateOf(track.lrc)}
     var cover by remember(track.id){mutableStateOf(track.cover)}
+    var crop by remember{mutableStateOf(false)}
     var remove by remember{mutableStateOf(false)}
     var perEq by remember{mutableStateOf(track.eq!=null)}
-    AlertDialog(onDismissRequest=close,title={Text("Edit track")},text={
+    var crossfade by remember{mutableStateOf(track.crossfadeOverride?:-1L)}
+    var progressOverride by remember{mutableStateOf(track.progressOverride?:"Global")}
+    var glyph by remember{mutableStateOf(track.glyphMode?:"Global")}
+    var glyphIntensity by remember{mutableStateOf(track.glyphIntensity?:.75f)}
+    AlertDialog(onDismissRequest=close,title={Text(t("Edit track"))},text={
         Column(Modifier.heightIn(max=530.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 Cover(track.copy(cover=cover),Modifier.size(90.dp))
-                Column{Action("Choose cover"){chooseFiles(extensions=arrayOf("jpg","jpeg","png","webp")){files->cover=files.first().absolutePath}}
+                Column{Action("Choose / crop cover"){crop=true}
                     Action("Remove cover"){cover=null}}
             }
-            OutlinedTextField(title,{title=it},label={Text("Title")},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(artist,{artist=it},label={Text("Artist")},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(album,{album=it},label={Text("Album")},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(lyrics,{lyrics=it},label={Text("Lyrics")},modifier=Modifier.fillMaxWidth().height(100.dp))
-            OutlinedTextField(lrc,{lrc=it},label={Text("Synced LRC")},modifier=Modifier.fillMaxWidth().height(100.dp))
+            OutlinedTextField(title,{title=it},label={Text(t("Title"))},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(artist,{artist=it},label={Text(t("Artist"))},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(album,{album=it},label={Text(t("Album"))},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(lyrics,{lyrics=it},label={Text(t("Lyrics"))},modifier=Modifier.fillMaxWidth().height(100.dp))
+            OutlinedTextField(lrc,{lrc=it},label={Text(t("Synced LRC"))},modifier=Modifier.fillMaxWidth().height(100.dp))
+            Label("AUDIO VARIANTS")
+            Text(if(File(track.address).isFile)File(track.address).name else "No attached audio",color=Muted)
+            Action("ATTACH AUDIO FILE"){chooseFiles{files->work("Validating audio variant..."){val latest=store.state.value.tracks.firstOrNull{it.id==track.id}?:track;val updated=AudioVariants.add(latest,files.first(),store);store.edit(updated);player.refreshTrack(updated);"Audio variant attached"}};close()}
+            track.variants.forEach{variant->
+                Row(verticalAlignment=Alignment.CenterVertically){Text(variant.label,Modifier.weight(1f),fontSize=12.sp);Action(if(variant.id==track.activeVariantId)"ACTIVE" else "SELECT",enabled=variant.id!=track.activeVariantId){work("Switching audio variant..."){val updated=AudioVariants.activate(track,variant.id);store.edit(updated);player.refreshTrack(updated);"Variant selected"};close()}}
+            }
             Toggle("Use current EQ for this track",perEq){perEq=it}
+            Toggle("Override crossfade",crossfade>=0){crossfade=if(it)library.prefs.crossfadeMs else -1L}
+            if(crossfade>=0)ValueSlider("Crossfade seconds",crossfade/1000f,0f..12f){crossfade=(it*1000).toLong()}
+            Choice("Progress",progressOverride,listOf("Global")+dev.noloquideus.nothingplayer.progress.ProgressBarStyle.entries.map{it.name}){progressOverride=it}
+            Choice("Glyph pattern",glyph,listOf("Global")+dev.noloquideus.nothingplayer.glyph.GlyphMode.entries.map{it.name}){glyph=it}
+            if(glyph!="Global")ValueSlider("Glyph intensity",glyphIntensity,0f..1f){glyphIntensity=it}
             if(library.playlists.isNotEmpty())Choice("Add to","Select",listOf("Select")+library.playlists.map{it.name}){name->
                 if(name!="Select")store.update{lib->lib.copy(playlists=lib.playlists.map{if(it.name==name)it.copy(tracks=(it.tracks+track.id).distinct())else it})}
             }
             Action("Find lyrics"){work("Searching LRCLIB..."){val t=MetadataServices.lyrics(track.copy(title=title,artist=artist,album=album));store.edit(t);"Lyrics saved"};close()}
             Action("Find cover"){work("Searching artwork..."){store.edit(MetadataServices.artwork(track.copy(title=title,artist=artist,album=album),store));"Cover saved"};close()}
             Action("Remove from library"){remove=true}
-        }},confirmButton={TextButton(onClick={if(title.isNotBlank()){store.edit(track.copy(title=title,artist=artist,album=album,lyrics=lyrics,lrc=lrc,cover=cover,eq=if(perEq)library.prefs.eq else null));close()}}){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
-    if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Remove track?")},text={Text("The original audio file stays untouched.")},confirmButton={TextButton(onClick={store.remove(track.id);player.removeFromQueue(track.id);remove=false;close()}){Text("Remove")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancel")}})
+        }},confirmButton={TextButton(onClick={if(title.isNotBlank()){store.edit(track.copy(title=title,artist=artist,album=album,lyrics=lyrics,lrc=lrc,cover=cover,eq=if(perEq)library.prefs.eq else null,crossfadeOverride=crossfade.takeIf{it>=0},progressOverride=progressOverride.takeUnless{it=="Global"},glyphMode=glyph.takeUnless{it=="Global"},glyphIntensity=glyphIntensity.takeUnless{glyph=="Global"}));close()}}){Text(t("Save"))}},dismissButton={TextButton(onClick=close){Text(t("Cancel"))}})
+    if(crop)ArtworkCropDialog(store,cover,work,{cover=it;crop=false},{crop=false})
+    if(remove)AlertDialog(onDismissRequest={remove=false},title={Text(t("Remove track?"))},text={Text(t("The original audio file stays untouched."))},confirmButton={TextButton(onClick={store.remove(track.id);player.removeFromQueue(track.id);remove=false;close()}){Text(t("Remove"))}},dismissButton={TextButton(onClick={remove=false}){Text(t("Cancel"))}})
 }
 
 @Composable fun NowPlayingPage(state:DesktopPlaybackState,library:DesktopLibrary,store:LibraryStore,player:DesktopPlayback,work:Work){
     val track=state.track
-    Header("NOW PLAYING",if(state.playing)"WASAPI / 48 kHz / Float PCM" else "Paused or idle")
-    if(track==null){Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Choose music in Library",color=Muted)};return}
+    Header("NOW PLAYING",if(state.playing)state.outputDescription else "Paused or idle")
+    if(track==null){Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text(t("Choose music in Library"),color=Muted)};return}
     val actual=library.tracks.firstOrNull{it.id==track.id}?:track
     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(22.dp)){
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Box(Modifier.fillMaxWidth().aspectRatio(1f)){
                 Cover(actual,Modifier.fillMaxSize())
-                if(library.prefs.liveCover&&state.playing&&library.prefs.coverLighting){
-                    val glow=(state.signal.bass*.4f*library.prefs.reactionIntensity).coerceIn(0f,.65f)
-                    Box(Modifier.fillMaxSize().border(BorderStroke((3+state.signal.bass*9).dp,LocalAccent.current.copy(alpha=glow)),RoundedCornerShape(8.dp)))
-                }
+                LiveCoverOverlay(state,library.prefs,Modifier.fillMaxSize())
             }
             Text(actual.title,fontSize=24.sp,fontWeight=FontWeight.Bold,maxLines=2)
             Text(actual.artist+" / "+actual.album,color=Muted,fontSize=13.sp)
-            AudioCanvas(state,library.prefs,Modifier.fillMaxWidth().height(130.dp))
+            AudioCanvas(state,library.prefs,Modifier.fillMaxWidth().height(130.dp),player::seek)
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 Action("A "+(state.loop.startMs?.let(::time)?:"-")){player.setLoopStart()}
                 Action("B "+(state.loop.endMs?.let(::time)?:"-")){player.setLoopEnd()}
@@ -156,9 +180,10 @@ import java.time.LocalDate
             val active=LrcParser.lineAt(lines,state.positionMs)
             if(lines.isNotEmpty()){
                 val listState=rememberLazyListState()
-                LaunchedEffect(active){if(active>=0)listState.animateScrollToItem((active-2).coerceAtLeast(0))}
+                val motion=LocalMotionSettings.current
+                LaunchedEffect(active){if(active>=0){if(motion.enabled(MotionEffect.LYRICS_SCROLL))listState.animateScrollToItem((active-2).coerceAtLeast(0))else listState.scrollToItem((active-2).coerceAtLeast(0))}}
                 LazyColumn(Modifier.weight(1f),state=listState,verticalArrangement=Arrangement.spacedBy(14.dp)){
-                    itemsIndexed(lines){i,line->Text(line.text,color=if(i==active)LocalAccent.current else Muted,fontSize=if(i==active)23.sp else 17.sp,fontWeight=if(i==active)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.clickable{player.seek(line.timeMs)})}
+                    itemsIndexed(lines){i,line->val tint by animateColorAsState(if(i==active)LocalAccent.current else Muted,motion.tween(MotionEffect.LYRICS_HIGHLIGHT));Text(line.text,color=tint,fontSize=if(i==active)23.sp else 17.sp,fontWeight=if(i==active)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.clickable{player.seek(line.timeMs)})}
                 }
             }else{
                 Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())){Text(actual.lyrics.ifBlank{"No lyrics yet."},color=Muted,fontSize=17.sp,lineHeight=27.sp)}
@@ -180,7 +205,7 @@ import java.time.LocalDate
             if(t!=null)Row(Modifier.fillMaxWidth().background(LocalPanel.current).padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 Cover(t,Modifier.size(40.dp));Text(t.title,Modifier.weight(1f),color=if(id==state.track?.id)LocalAccent.current else Color.White)
                 Action("PLAY"){player.play(t,state.queue.mapNotNull{x->library.tracks.firstOrNull{it.id==x}})}
-                Action("NEXT"){player.enqueue(id,true)};Action("REMOVE",enabled=id!=state.track?.id){player.removeFromQueue(id)}
+                Action("UP"){player.moveQueue(id,-1)};Action("DOWN"){player.moveQueue(id,1)};Action("NEXT"){player.enqueue(id,true)};Action("REMOVE",enabled=id!=state.track?.id){player.removeFromQueue(id)}
             }
         }
     }
@@ -225,7 +250,7 @@ import java.time.LocalDate
             }}
         }
     }
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Remove duplicate records?")},text={Text("Only library entries will be removed. Audio files will stay.")},confirmButton={TextButton(onClick={selected.forEach(store::remove);selected=emptySet();scans=emptyList();confirm=false}){Text("Remove")}},dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text(t("Remove duplicate records?"))},text={Text(t("Only library entries will be removed. Audio files will stay."))},confirmButton={TextButton(onClick={selected.forEach(store::remove);selected=emptySet();scans=emptyList();confirm=false}){Text(t("Remove"))}},dismissButton={TextButton(onClick={confirm=false}){Text(t("Cancel"))}})
 }
 
 @Composable fun WrappedPage(library:DesktopLibrary){
