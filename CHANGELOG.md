@@ -4,6 +4,8 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.48] - 2026-12-24
+
 ### Added
 
 - Add DSP Quick Switch (2×2) with two configurable EQ/device-profile shortcuts and confirmed session-only Pure Audio; Lyrics Live (4×2) with current/next saved LRC cues, playback progress and one-tap opening; Music Radar (2×2) for randomly playing local tracks or albums; Listening Wrapped (4×2) with actual daily listening time, top artist and hour activity.
