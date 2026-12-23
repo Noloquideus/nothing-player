@@ -17,14 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Usb
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -145,6 +137,8 @@ fun StudioScreen(
     onOpenPureAudio: () -> Unit,
     progressBarSettings: ProgressBarSettingsRepository,
     audioDeviceProfiles: AudioDeviceProfileRepository,
+    playback: dev.noloquideus.nothingplayer.playback.PlaybackConnection,
+    runtime: dev.noloquideus.nothingplayer.playback.PlaybackRuntime,
     initialVisual: Boolean = false,
 ) {
     val effectiveStudioStateFlow = remember(playerViewModel, glyphViewModel, equalizerViewModel) {
@@ -234,10 +228,10 @@ fun StudioScreen(
                                         studioState.playback.crossfadePreset, onOpenMixer, modifier,
                                     )
                                     DesignTile.STUDIO_SPEED -> StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, modifier)
-                                    DesignTile.STUDIO_SMART_GAIN -> StudioAudioToolTile(id, tr("SMART GAIN"), tr("Loudness and headroom"), Icons.Default.Tune, onOpenSmartGain, modifier)
-                                    DesignTile.STUDIO_DSP_BATTLE -> StudioAudioToolTile(id, tr("DSP BATTLE"), tr("Compare sound profiles · A/B & ABX"), Icons.Default.CompareArrows, onOpenDspBattle, modifier)
-                                    DesignTile.STUDIO_SIGNAL_PATH -> StudioAudioToolTile(id, tr("SIGNAL PATH"), tr("Source to output"), Icons.Default.AccountTree, onOpenSignalPath, modifier)
-                                    DesignTile.STUDIO_PURE_AUDIO -> StudioAudioToolTile(id, tr("PURE AUDIO"), tr("Direct USB playback"), Icons.Default.Usb, onOpenPureAudio, modifier)
+                                    DesignTile.STUDIO_SMART_GAIN -> StudioSmartGainTile(playback, onOpenSmartGain, modifier)
+                                    DesignTile.STUDIO_DSP_BATTLE -> StudioBattleTile(onOpenDspBattle, modifier)
+                                    DesignTile.STUDIO_SIGNAL_PATH -> StudioSignalPathTile(runtime, onOpenSignalPath, modifier)
+                                    DesignTile.STUDIO_PURE_AUDIO -> StudioPureAudioTile(onOpenPureAudio, modifier)
                                     else -> Unit
                                 }
                             }
@@ -247,24 +241,6 @@ fun StudioScreen(
                 }
                 Spacer(Modifier.height(20.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun StudioAudioToolTile(
-    id: DesignTile, title: String, subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit, modifier: Modifier,
-) {
-    StudioNamedTile(id, title, onClick, modifier) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = LocalStudioAccent.current, modifier = Modifier.size(36.dp))
-            Spacer(Modifier.height(8.dp))
-            Text(subtitle, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -398,7 +374,7 @@ private fun StudioDspPerformanceTile(onClick: () -> Unit, modifier: Modifier) {
 
 
 @Composable
-private fun StudioNamedTile(id: DesignTile, title: String, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun StudioNamedTile(id: DesignTile, title: String, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
     val theme = LocalDesignState.current.active
     val tile = theme.resolveTile(id, title)
     Surface(
@@ -417,7 +393,7 @@ private fun StudioNamedTile(id: DesignTile, title: String, onClick: () -> Unit, 
     }
 }
 
-private val LocalStudioAccent = staticCompositionLocalOf { Color(0xFFFF3B30) }
+internal val LocalStudioAccent = staticCompositionLocalOf { Color(0xFFFF3B30) }
 
 
 @Composable

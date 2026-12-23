@@ -419,6 +419,8 @@ fun NothingPlayerApp(
                 onOpenPureAudio = { navController.navigate(Routes.PureAudio) },
                 progressBarSettings = progressBarSettings,
                 audioDeviceProfiles = audioDeviceProfiles,
+                playback = playback,
+                runtime = runtime,
                 initialVisual = studioRoute == Routes.StudioVisual,
             )
         } }

@@ -1875,5 +1875,8 @@
   "Last scan": "Последняя проверка",
   "Listening stats": "Статистика прослушивания",
   "Keep the marked tracks. Eligible entries move to Recently removed; album entries and tracks with alternate audio versions are skipped. Audio files and listening history are not deleted.": "Отмеченные треки сохранятся. Остальные могут переместиться в «Недавно удалённые»; треки в альбомах и с альтернативными версиями пропускаются. Аудио и история не удаляются.",
-  "DUPLICATE CANDIDATE": "КАНДИДАТ НА УДАЛЕНИЕ"
+  "DUPLICATE CANDIDATE": "КАНДИДАТ НА УДАЛЕНИЕ",
+  "PAUSED": "ПАУЗА",
+  "ACCEPTED": "ПРИНЯТО",
+  "CONFIGURED": "НАСТРОЕНО"
 }

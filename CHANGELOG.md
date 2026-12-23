@@ -6,6 +6,8 @@ All notable changes to Nothing Player are documented here.
 
 ### Changed
 
+- Match Smart Gain, DSP Battle, Signal Path and Pure Audio to the Studio instrument tiles with theme-aware meters and signal diagrams. Live indicators use measured/reportable state; the A/B illustration is schematic.
+
 - Expand Library Doctor and move it directly into Library: inspect local audio containers and SHA-256 checksums, review exact and possible duplicates, find missing or invalid artwork, lyrics and tags, and run scoped batch repairs. Duplicate entries are moved to Recently removed without deleting audio files; online enrichment and permanent cleanup require confirmation.
 - Rework Listening Wrapped with real active listening time, period and year selection, artist, track and genre rankings, listening-hours heatmap and musical discoveries. Preserve existing day/session history and record hourly duration from this update; missing local genre tags remain unknown.
 - Extend DSP Battle to Sound A/B: compare independent snapshots of current sound, presets, device-correction profiles and dry reference, edit EQ/FX per side, match loudness and run blind ABX on the same local excerpt without altering playback settings.
