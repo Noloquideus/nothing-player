@@ -26,10 +26,14 @@ enum class RecognitionButtonStyle(val title: String, val description: String) {
 private val Context.recognitionAppearance by preferencesDataStore("recognition_appearance")
 
 class RecognitionAppearanceRepository(context: Context) {
-    private val store = context.applicationContext.recognitionAppearance
+    private val appContext = context.applicationContext
+    private val store = appContext.recognitionAppearance
     private val key = stringPreferencesKey("button_style")
     val buttonStyle: Flow<RecognitionButtonStyle> = store.data.map { RecognitionButtonStyle.fromStored(it[key]) }
-    suspend fun setStyle(style: RecognitionButtonStyle) = store.edit { it[key] = style.name }
+    suspend fun setStyle(style: RecognitionButtonStyle) {
+        store.edit { it[key] = style.name }
+        dev.noloquideus.nothingplayer.widget.RecognitionWidgetProvider.refresh(appContext)
+    }
 }
 
 internal object RecognitionVisualSignal {

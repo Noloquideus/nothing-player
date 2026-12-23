@@ -114,39 +114,53 @@ internal fun RecognitionButton(
             val t = previewPhase?.invoke() ?: phase?.value ?: if (demo) 1.2f else 0f
             val signal = if (demo && l > 0f) RecognitionVisualSignal.demo(t) else levels
             val p = if (demo) RecognitionVisualSignal.demoProgress(t) else capture
-            val c = center
-            val radius = size.minDimension * .5f
-            val energy = if (l > 0f) RecognitionVisualSignal.energy(signal) * l else 0f
             val palette = ButtonPalette(colors.background, colors.surface, colors.surfaceVariant, colors.onSurface, colors.outline, colors.primary)
-            when (style) {
-                RecognitionButtonStyle.MATRIX -> matrix(c, radius, a, l, signal, t, energy, palette)
-                RecognitionButtonStyle.RADAR -> radar(c, radius, a, t, energy, palette)
-                RecognitionButtonStyle.ORBIT -> orbit(c, radius, a, l, signal, t, energy, palette)
-                RecognitionButtonStyle.PULSE -> pulse(c, radius, a, l, signal, t, energy, palette)
-                RecognitionButtonStyle.SIGNAL -> signalPad(c, radius, a, l, signal, t, palette)
-                RecognitionButtonStyle.PRISM -> prism(c, radius, a, l, signal, t, energy, palette)
-            }
-            if (a > 0f) {
-                if (style == RecognitionButtonStyle.SIGNAL) {
-                    val width = radius * 1.54f
-                    val y = c.y + radius * .75f
-                    drawLine(palette.outline.copy(alpha = a), Offset(c.x - width / 2f, y), Offset(c.x + width / 2f, y), radius * .022f, StrokeCap.Round)
-                    if (l > 0f && p > 0f) drawLine(palette.accent.copy(alpha = l), Offset(c.x - width / 2f, y), Offset(c.x - width / 2f + width * p, y), radius * .028f, StrokeCap.Round)
-                    if (m > 0f) {
-                        val x = c.x - width / 2f + (width * .80f) * ((sin(t) + 1f) * .5f)
-                        drawLine(palette.accent.copy(alpha = m), Offset(x, y), Offset(x + width * .20f, y), radius * .028f, StrokeCap.Round)
-                    }
-                } else {
-                    arc(palette.outline.copy(alpha = .55f * a), c, radius * .985f, 0f, 360f, radius * .013f)
-                    if (l > 0f && p > 0f) arc(palette.accent.copy(alpha = l), c, radius * .985f, -90f, p * 360f, radius * .025f)
-                    if (m > 0f) arc(palette.accent.copy(alpha = m), c, radius * .985f, t / TAU * 360f - 90f, 64f, radius * .025f)
-                }
-            }
+            drawRecognitionDesign(style, a, l, m, signal, p, t, palette)
         }
     }
 }
 
-private data class ButtonPalette(val background: Color, val surface: Color, val elevated: Color, val text: Color, val outline: Color, val accent: Color)
+internal data class ButtonPalette(val background: Color, val surface: Color, val elevated: Color, val text: Color, val outline: Color, val accent: Color)
+
+/** Shared by Compose and the launcher widget artwork; no composition or microphone required. */
+internal fun DrawScope.drawRecognitionDesign(
+    style: RecognitionButtonStyle,
+    a: Float,
+    l: Float,
+    m: Float,
+    signal: List<Float>,
+    p: Float,
+    t: Float,
+    palette: ButtonPalette,
+) {
+    val c = center
+    val radius = size.minDimension * .5f
+    val energy = if (l > 0f) RecognitionVisualSignal.energy(signal) * l else 0f
+    when (style) {
+        RecognitionButtonStyle.MATRIX -> matrix(c, radius, a, l, signal, t, energy, palette)
+        RecognitionButtonStyle.RADAR -> radar(c, radius, a, t, energy, palette)
+        RecognitionButtonStyle.ORBIT -> orbit(c, radius, a, l, signal, t, energy, palette)
+        RecognitionButtonStyle.PULSE -> pulse(c, radius, a, l, signal, t, energy, palette)
+        RecognitionButtonStyle.SIGNAL -> signalPad(c, radius, a, l, signal, t, palette)
+        RecognitionButtonStyle.PRISM -> prism(c, radius, a, l, signal, t, energy, palette)
+    }
+    if (a > 0f) {
+        if (style == RecognitionButtonStyle.SIGNAL) {
+            val width = radius * 1.54f
+            val y = c.y + radius * .75f
+            drawLine(palette.outline.copy(alpha = a), Offset(c.x - width / 2f, y), Offset(c.x + width / 2f, y), radius * .022f, StrokeCap.Round)
+            if (l > 0f && p > 0f) drawLine(palette.accent.copy(alpha = l), Offset(c.x - width / 2f, y), Offset(c.x - width / 2f + width * p, y), radius * .028f, StrokeCap.Round)
+            if (m > 0f) {
+                val x = c.x - width / 2f + (width * .80f) * ((sin(t) + 1f) * .5f)
+                drawLine(palette.accent.copy(alpha = m), Offset(x, y), Offset(x + width * .20f, y), radius * .028f, StrokeCap.Round)
+            }
+        } else {
+            arc(palette.outline.copy(alpha = .55f * a), c, radius * .985f, 0f, 360f, radius * .013f)
+            if (l > 0f && p > 0f) arc(palette.accent.copy(alpha = l), c, radius * .985f, -90f, p * 360f, radius * .025f)
+            if (m > 0f) arc(palette.accent.copy(alpha = m), c, radius * .985f, t / TAU * 360f - 90f, 64f, radius * .025f)
+        }
+    }
+}
 
 private fun DrawScope.arc(color: Color, center: Offset, radius: Float, start: Float, sweep: Float, width: Float) {
     drawArc(color, start, sweep, false, center - Offset(radius, radius), Size(radius * 2, radius * 2), style = Stroke(width, cap = StrokeCap.Round))

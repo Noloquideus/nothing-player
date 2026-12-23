@@ -174,7 +174,7 @@ internal fun decodeSharedDesign(raw: String): SharedDesign? = if (raw.length > 1
     designJson.decodeFromString<SharedDesign>(raw).takeIf { it.version == 1 }?.let { it.copy(name = it.name.cleanLabel() ?: "Imported theme", theme = it.theme.normalized()) }
 }.getOrNull()
 
-private fun readState(context: Context): DesignState {
+internal fun readState(context: Context): DesignState {
     val raw = context.getSharedPreferences("design_theme", Context.MODE_PRIVATE).getString("state", null) ?: return DesignState()
     return runCatching {
         val stored = designJson.decodeFromString<SavedDesign>(raw)
@@ -201,9 +201,11 @@ fun DesignProvider(content: @Composable () -> Unit) {
     val prefs = remember(app) { app.getSharedPreferences("design_theme", Context.MODE_PRIVATE) }
     SideEffect { if (DesignRuntime.current != state.active) DesignRuntime.current = state.active }
     fun persist(next: DesignState) {
+        val previous = state.active
         state = next
         DesignRuntime.current = next.active
         prefs.edit().putString("state", designJson.encodeToString(SavedDesign(next.active, next.presets.filterNot { it.builtIn }, next.selectedPresetId))).apply()
+        if (previous != next.active) dev.noloquideus.nothingplayer.widget.RecognitionWidgetProvider.refresh(app)
     }
     val actions = DesignActions(
         apply = { proposed -> val active = proposed.normalized(); persist(state.copy(active = active, selectedPresetId = state.presets.firstOrNull { it.theme == active }?.id)) },

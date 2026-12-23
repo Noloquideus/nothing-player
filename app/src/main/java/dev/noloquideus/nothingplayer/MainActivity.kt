@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
         app.refreshLibrary()
         val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         app.glyphCoordinator.setAudioPermissionGranted(audioGranted)
-        if (!audioGranted) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (!audioGranted && dev.noloquideus.nothingplayer.widget.recognitionWidgetLaunchRequests.request.value == null) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         app.glyphCoordinator.setAppVisible(true)
     }
 

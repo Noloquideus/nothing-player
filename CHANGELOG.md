@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Add a 2×2 Recognize home-screen widget using the selected recognition button design and current theme. Tap opens Recognize and starts listening after foreground and microphone permission checks; launcher artwork updates automatically on style changes.
+
 ## [0.10.47] - 2026-12-23
 
 ### Added

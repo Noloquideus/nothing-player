@@ -197,6 +197,13 @@ fun NothingPlayerApp(
     val navController = rememberNavController()
     val backStackEntry = navController.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
+    val widgetRequests = dev.noloquideus.nothingplayer.widget.recognitionWidgetLaunchRequests
+    val widgetRequest by widgetRequests.request.collectAsStateWithLifecycle()
+    LaunchedEffect(widgetRequest, currentRoute) {
+        if (widgetRequest != null && currentRoute != null && currentRoute != Routes.Identify) {
+            navController.navigate(Routes.Identify) { launchSingleTop = true }
+        }
+    }
     val runtime = (LocalContext.current.applicationContext as NothingPlayerApplication).playbackRuntime
     LaunchedEffect(currentRoute) {
         runtime.setSignalMonitoring(currentRoute in setOf(Routes.Studio, Routes.AudioLab, Routes.SignalPath, Routes.SmartGain))
@@ -500,6 +507,8 @@ fun NothingPlayerApp(
             RecognitionScreen(
                 onBack = navController::popBackStack,
                 onOpenSettings = { navController.navigate(Routes.Shazam) },
+                autoStartRequest = widgetRequest,
+                onAutoStartConsumed = widgetRequests::consume,
                 onSaveMatch = { title, artist ->
                     libraryViewModel.saveRecognized(title, artist)
                     navController.popBackStack()

@@ -16,4 +16,7 @@
     <string name="playback_unsupported_audio">Этот аудиоформат не воспроизводится. Повторяем попытку один раз.</string>
     <string name="playback_track_skipped">Трек пропущен после неудачной повторной попытки.</string>
     <string name="playback_unknown_error">Ошибка воспроизведения. Повторяем попытку один раз.</string>
+    <string name="widget_recognition_name">Nothing Player — Распознавание</string>
+    <string name="widget_recognition_description">Распознавание музыки с выбранным оформлением кнопки</string>
+    <string name="widget_recognition_action">Нажмите, чтобы распознать музыку</string>
 </resources>

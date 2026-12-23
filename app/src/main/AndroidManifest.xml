@@ -57,6 +57,14 @@
             </intent-filter>
         </service>
 
+        <activity android:name=".widget.RecognitionWidgetActivity" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" android:noHistory="true" android:taskAffinity=""
+            android:excludeFromRecents="true" />
+        <receiver android:name=".widget.RecognitionWidgetProvider" android:label="@string/widget_recognition_name" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_recognition_info" />
+        </receiver>
+
         <receiver android:name=".widget.MusicControlWidgetProvider" android:label="@string/widget_control_description" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_control_info" />

@@ -16,4 +16,7 @@
     <string name="playback_unsupported_audio">This audio format cannot be played. Retrying once.</string>
     <string name="playback_track_skipped">The track was skipped after a failed retry.</string>
     <string name="playback_unknown_error">Playback failed. Retrying once.</string>
+    <string name="widget_recognition_name">Nothing Player — Recognize</string>
+    <string name="widget_recognition_description">Recognize music with your selected button design</string>
+    <string name="widget_recognition_action">Tap to recognize nearby music</string>
 </resources>
