@@ -1,47 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/lyrics_live_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@drawable/widget_background"
-    android:paddingStart="14dp"
-    android:paddingEnd="14dp"
-    android:paddingTop="9dp"
-    android:paddingBottom="9dp">
-
-    <LinearLayout
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:id="@+id/lyrics_live_header"
-            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/widget_lyrics_live_title" android:fontFamily="monospace"
-            android:textColor="#FF3933" android:textSize="11sp" android:letterSpacing="0.08"
+    android:id="@+id/lyrics_live_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_polish_panel"
+    android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="12dp" android:layout_height="12dp" android:src="@drawable/widget_polish_glyph_lyrics" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/lyrics_live_header" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:text="@string/widget_lyrics_live_title" android:fontFamily="monospace" android:textStyle="bold"
+            android:textColor="#FF5A54" android:textSize="10sp" android:letterSpacing="0.03"
             android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" />
-        <TextView android:id="@+id/lyrics_live_clock"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="—" android:fontFamily="monospace" android:textColor="#A0A0A0" android:textSize="10sp"
+        <TextView android:id="@+id/lyrics_live_clock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp"
+            android:background="@drawable/widget_polish_inner" android:paddingStart="5dp" android:paddingEnd="5dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+            android:text="-" android:fontFamily="monospace" android:textColor="#D0D0D0" android:textSize="9sp"
             android:includeFontPadding="false" android:maxLines="1" />
     </LinearLayout>
-
-    <TextView android:id="@+id/lyrics_live_track"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="4dp" android:textColor="#BABABA" android:textSize="11sp"
-        android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
-
-    <TextView android:id="@+id/lyrics_live_current"
-        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:gravity="center_vertical" android:text="@string/widget_lyrics_live_empty"
-        android:textSize="17sp" android:textStyle="bold" android:textColor="#F4F4F4"
-        android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" />
-    <TextView android:id="@+id/lyrics_live_next"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_lyrics_live_open_player" android:textSize="13sp"
-        android:textColor="#9A9A9A" android:maxLines="1" android:ellipsize="end"
-        android:includeFontPadding="false" />
-
-    <ProgressBar android:id="@+id/lyrics_live_progress"
-        style="@android:style/Widget.ProgressBar.Horizontal"
-        android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="7dp"
+    <TextView android:id="@+id/lyrics_live_track" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:textColor="#B5B5B5" android:textSize="10sp" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="3dp" android:layout_marginBottom="3dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="3dp" android:layout_height="match_parent" android:background="@drawable/widget_polish_rail" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/lyrics_live_current" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="8dp"
+            android:gravity="center_vertical" android:text="@string/widget_lyrics_live_empty"
+            android:fontFamily="sans-serif-medium" android:textSize="16sp" android:textStyle="bold" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="16sp" android:autoSizeStepGranularity="1sp" android:textColor="#F8F8F8"
+            android:maxLines="2" android:ellipsize="end" android:includeFontPadding="true" />
+    </LinearLayout>
+    <TextView android:id="@+id/lyrics_live_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="11dp"
+        android:text="@string/widget_lyrics_live_open_player" android:textSize="12sp" android:textColor="#AAAAAA" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+    <ProgressBar android:id="@+id/lyrics_live_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="5dp"
         android:max="1000" android:progress="0" android:progressDrawable="@drawable/widget_lyrics_live_progress" />
 </LinearLayout>

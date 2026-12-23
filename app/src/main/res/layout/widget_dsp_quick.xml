@@ -1,25 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_background" android:orientation="vertical" android:padding="8dp">
-    <TextView android:id="@+id/dsp_quick_header" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical"
-        android:fontFamily="monospace" android:textStyle="bold" android:letterSpacing="0.08"
-        android:textColor="#F5F5F5" android:textSize="10sp" android:singleLine="true" android:ellipsize="end"
-        android:text="@string/dsp_quick_header" android:contentDescription="@string/dsp_quick_configure" />
+    android:background="@drawable/widget_polish_panel" android:orientation="vertical" android:padding="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="12dp" android:layout_height="12dp" android:src="@drawable/widget_polish_glyph_eq" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/dsp_quick_header" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginStart="4dp" android:gravity="center_vertical|end"
+            android:fontFamily="monospace" android:textStyle="bold" android:letterSpacing="0.01"
+            android:textColor="#E6E6E6" android:textSize="9sp" android:maxLines="1" android:ellipsize="end"
+            android:includeFontPadding="true"
+            android:text="@string/dsp_quick_header" android:contentDescription="@string/dsp_quick_configure" />
+    </LinearLayout>
     <TextView android:id="@+id/dsp_quick_first" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1.5" android:layout_marginTop="3dp"
+        android:layout_height="0dp" android:layout_weight="1.6" android:layout_marginTop="4dp"
         android:background="@drawable/widget_dsp_quick_button_background" android:gravity="center_vertical"
-        android:fontFamily="sans-serif-medium" android:paddingStart="6dp" android:paddingEnd="4dp" android:textColor="#F5F5F5"
-        android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:text="@string/dsp_quick_headphones" />
+        android:fontFamily="sans-serif-medium" android:paddingStart="7dp" android:paddingEnd="5dp" android:textColor="#F5F5F5"
+        android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="true" android:text="@string/dsp_quick_headphones" />
     <TextView android:id="@+id/dsp_quick_second" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1.5" android:layout_marginTop="3dp"
+        android:layout_height="0dp" android:layout_weight="1.6" android:layout_marginTop="3dp"
         android:background="@drawable/widget_dsp_quick_button_background" android:gravity="center_vertical"
-        android:fontFamily="sans-serif-medium" android:paddingStart="6dp" android:paddingEnd="4dp" android:textColor="#F5F5F5"
-        android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:text="@string/dsp_quick_speaker" />
+        android:fontFamily="sans-serif-medium" android:paddingStart="7dp" android:paddingEnd="5dp" android:textColor="#F5F5F5"
+        android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="true" android:text="@string/dsp_quick_speaker" />
     <TextView android:id="@+id/dsp_quick_pure" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1.5" android:layout_marginTop="3dp"
-        android:background="@drawable/widget_dsp_quick_button_background" android:gravity="center_vertical"
-        android:fontFamily="monospace" android:paddingStart="6dp" android:paddingEnd="4dp" android:textColor="#F5F5F5"
-        android:textSize="10sp" android:singleLine="true" android:ellipsize="end" android:text="@string/dsp_quick_pure_off" />
+        android:layout_height="0dp" android:layout_weight="1.65" android:layout_marginTop="3dp"
+        android:background="@drawable/widget_polish_accent_button" android:gravity="center"
+        android:fontFamily="monospace" android:paddingStart="5dp" android:paddingEnd="5dp" android:textColor="#F5F5F5" android:textStyle="bold"
+        android:textSize="9sp" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="true" android:text="@string/dsp_quick_pure_off" />
 </LinearLayout>

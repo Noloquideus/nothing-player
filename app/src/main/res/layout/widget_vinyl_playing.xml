@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/vinyl_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_vinyl_background" android:padding="7dp">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginEnd="17dp" android:layout_marginBottom="15dp">
+        <ViewFlipper android:id="@+id/vinyl_flipper" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:autoStart="true" android:flipInterval="1800" android:animateFirstView="true"
+            android:inAnimation="@anim/widget_vinyl_spin" android:importantForAccessibility="no">
+            <ImageView android:id="@+id/vinyl_artwork" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/vinyl_disc" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/vinyl_artwork_second" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/vinyl_disc" android:importantForAccessibility="no" />
+        </ViewFlipper>
+        <ImageButton android:id="@+id/vinyl_play" android:layout_width="31dp" android:layout_height="31dp"
+            android:layout_gravity="center" android:background="@drawable/widget_vinyl_play_background"
+            android:padding="7dp" android:scaleType="fitCenter" android:tint="#F4F4F4" android:src="@android:drawable/ic_media_play"
+            android:contentDescription="@string/widget_play_pause" />
+    </FrameLayout>
+    <ImageView android:id="@+id/vinyl_head" android:layout_width="17dp" android:layout_height="match_parent"
+        android:layout_marginTop="5dp" android:layout_marginBottom="20dp" android:layout_gravity="center_vertical|end"
+        android:scaleType="fitCenter" android:src="@drawable/widget_vinyl_head" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="3dp">
+        <TextView android:id="@+id/vinyl_position" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:text="0:00" android:textColor="#F5F5F5" android:textSize="10sp" android:fontFamily="monospace" android:includeFontPadding="false" />
+        <TextView android:id="@+id/vinyl_duration" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="0:00" android:textColor="#A3A3A3" android:textSize="10sp" android:fontFamily="monospace" android:includeFontPadding="false" />
+        <ImageView android:id="@+id/vinyl_status_dot" android:layout_width="7dp" android:layout_height="7dp" android:layout_marginStart="6dp"
+            android:src="@drawable/widget_vinyl_status_red" android:importantForAccessibility="no" />
+    </LinearLayout>
+</FrameLayout>

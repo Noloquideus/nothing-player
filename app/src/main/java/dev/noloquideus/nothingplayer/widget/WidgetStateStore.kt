@@ -11,6 +11,7 @@ class WidgetStateStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun update(player: Player, refreshArtwork: Boolean = false) {
+        playingInProcess = player.isPlaying
         val item = player.currentMediaItem
         val metadata = if (item != null) player.mediaMetadata else null
         val title = (metadata?.title ?: item?.mediaMetadata?.title)?.toString().orEmpty()
@@ -29,10 +30,11 @@ class WidgetStateStore(context: Context) {
         edit.apply()
     }
 
-    fun setStopped() { prefs.edit().putBoolean(KEY_PLAYING, false).apply() }
+    fun setStopped() { playingInProcess = false; prefs.edit().putBoolean(KEY_PLAYING, false).apply() }
 
-    fun snapshot(): Snapshot {
-        val artwork = prefs.getString(KEY_ARTWORK, null)?.let {
+    fun snapshot(includeArtwork: Boolean = true): Snapshot {
+        val encoded = prefs.getString(KEY_ARTWORK, null)
+        val artwork = encoded?.takeIf { includeArtwork }?.let {
             runCatching {
                 val bytes = Base64.decode(it, Base64.NO_WRAP)
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -42,14 +44,15 @@ class WidgetStateStore(context: Context) {
             mediaId = prefs.getString(KEY_MEDIA_ID, null).orEmpty(),
             title = prefs.getString(KEY_TITLE, null).orEmpty(),
             artist = prefs.getString(KEY_ARTIST, null).orEmpty(),
-            playing = prefs.getBoolean(KEY_PLAYING, false),
+            playing = playingInProcess && prefs.getBoolean(KEY_PLAYING, false),
             positionMs = prefs.getLong(KEY_POSITION, 0L),
             durationMs = prefs.getLong(KEY_DURATION, 0L),
             artwork = artwork,
+            artworkRevision = encoded?.hashCode(),
         )
     }
 
-    data class Snapshot(val mediaId: String, val title: String, val artist: String, val playing: Boolean, val positionMs: Long, val durationMs: Long, val artwork: Bitmap?)
+    data class Snapshot(val mediaId: String, val title: String, val artist: String, val playing: Boolean, val positionMs: Long, val durationMs: Long, val artwork: Bitmap?, val artworkRevision: Int? = null)
 
     private fun smallArtwork(bytes: ByteArray): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -65,6 +68,8 @@ class WidgetStateStore(context: Context) {
     }.getOrNull()
 
     private companion object {
+        // A persisted playing flag is not proof of a surviving playback service after process death.
+        @Volatile private var playingInProcess = false
         const val PREFS = "widget_state"
         const val KEY_MEDIA_ID = "media_id"
         const val KEY_TITLE = "title"

@@ -28,7 +28,7 @@ object WidgetUpdater {
 
     private fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
-        for (provider in listOf(MusicControlWidgetProvider::class.java, AudioDnaWidgetProvider::class.java, VinylWidgetProvider::class.java)) {
+        for (provider in listOf(MusicControlWidgetProvider::class.java, AudioDnaWidgetProvider::class.java)) {
             val ids = manager.getAppWidgetIds(ComponentName(context, provider))
             if (ids.isNotEmpty()) {
                 context.sendBroadcast(
@@ -37,5 +37,6 @@ object WidgetUpdater {
                 )
             }
         }
+        VinylWidgetProvider.refresh(context)
     }
 }

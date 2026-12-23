@@ -1,35 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/wrapped_widget_root"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_background" android:orientation="vertical" android:padding="10dp">
+    android:id="@+id/wrapped_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_polish_panel" android:orientation="vertical" android:padding="9dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/widget_wrapped_title" android:textSize="10sp" android:fontFamily="monospace"
-            android:textColor="#F5F5F5" android:letterSpacing="0.08" android:includeFontPadding="false" android:maxLines="1" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/widget_wrapped_today" android:textSize="10sp" android:fontFamily="monospace"
-            android:textColor="#E51D2A" android:letterSpacing="0.03" android:includeFontPadding="false" />
+        <ImageView android:layout_width="13dp" android:layout_height="13dp" android:src="@drawable/widget_polish_glyph_wrapped" android:importantForAccessibility="no" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp"
+            android:text="@string/widget_wrapped_title" android:textSize="10sp" android:fontFamily="monospace" android:textStyle="bold"
+            android:textColor="#F5F5F5" android:letterSpacing="0.03" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_polish_badge"
+            android:paddingStart="5dp" android:paddingEnd="5dp" android:paddingTop="2dp" android:paddingBottom="2dp"
+            android:text="@string/widget_wrapped_today" android:textSize="9sp" android:fontFamily="monospace" android:textStyle="bold"
+            android:textColor="#FF665F" android:includeFontPadding="false" />
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="7dp" android:orientation="horizontal" android:baselineAligned="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="5dp" android:orientation="horizontal" android:baselineAligned="false">
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical">
             <TextView android:id="@+id/wrapped_duration" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/widget_wrapped_initial_time"
-                android:textSize="22sp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="22sp" android:autoSizeStepGranularity="1sp" android:textStyle="bold" android:fontFamily="monospace" android:textColor="#F5F5F5"
-                android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
-                android:text="@string/widget_wrapped_listened" android:textSize="9sp" android:fontFamily="monospace" android:textColor="#A3A3A3" android:includeFontPadding="false" android:maxLines="1" />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                android:text="@string/widget_wrapped_top_artist" android:textSize="9sp" android:fontFamily="monospace" android:textColor="#E51D2A" android:includeFontPadding="false" android:maxLines="1" />
+                android:textSize="23sp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="23sp" android:autoSizeStepGranularity="1sp"
+                android:textStyle="bold" android:fontFamily="monospace" android:textColor="#F8F8F8" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp"
+                android:text="@string/widget_wrapped_listened" android:textSize="9sp" android:fontFamily="monospace" android:textColor="#B3B3B3" android:includeFontPadding="false" android:maxLines="1" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                android:text="@string/widget_wrapped_top_artist" android:textSize="9sp" android:fontFamily="monospace" android:textStyle="bold" android:textColor="#FF6059" android:includeFontPadding="false" android:maxLines="1" />
             <TextView android:id="@+id/wrapped_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/widget_wrapped_no_artist"
                 android:textSize="12sp" android:textStyle="bold" android:textColor="#F5F5F5" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" />
         </LinearLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.12" android:layout_marginStart="10dp" android:orientation="vertical" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.18" android:layout_marginStart="5dp"
+            android:orientation="vertical" android:gravity="center_vertical" android:padding="5dp" android:background="@drawable/widget_polish_inner">
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/widget_wrapped_hourly"
-                android:textSize="9sp" android:fontFamily="monospace" android:textColor="#A3A3A3" android:maxLines="1" android:includeFontPadding="false" />
+                android:textSize="9sp" android:fontFamily="monospace" android:textColor="#B6B6B6" android:maxLines="1" android:includeFontPadding="false" android:ellipsize="end" />
             <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="3dp">
                 <ImageView android:id="@+id/wrapped_chart" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:visibility="gone" />
                 <TextView android:id="@+id/wrapped_chart_empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="@string/widget_wrapped_empty"
-                    android:textSize="9sp" android:textColor="#A3A3A3" android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" />
+                    android:textSize="9sp" android:textColor="#AFAFAF" android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" />
             </FrameLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="2dp">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="00" android:textSize="8sp" android:fontFamily="monospace" android:textColor="#A3A3A3" android:includeFontPadding="false" />
