@@ -8,7 +8,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaController
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
@@ -16,6 +15,7 @@ import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile
 import dev.noloquideus.nothingplayer.equalizer.applyCorrectionTo
 import dev.noloquideus.nothingplayer.equalizer.withStudioImpulse
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -31,6 +31,21 @@ internal data class ResolvedCrossfade(
     val overridden: Boolean,
 )
 
+/** No hand-off for manual skips, a changed queue, or failed/buffering secondary audio. */
+internal fun crossfadeHandoffPosition(
+    reason: Int,
+    expectedMediaId: String?,
+    actualMediaId: String?,
+    secondaryReady: Boolean,
+    secondaryPositionMs: Long,
+    durationMs: Long,
+): Long? {
+    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || expectedMediaId == null ||
+        expectedMediaId != actualMediaId || !secondaryReady) return null
+    val position = secondaryPositionMs.coerceAtLeast(0L)
+    return if (durationMs > 0) position.coerceAtMost(durationMs - 1L) else position
+}
+
 /**
  * Owns the secondary player and the hand-off state used by true crossfade.
  *
@@ -42,7 +57,7 @@ internal class CrossfadeController(
     private val appContext: Context,
     private val runtime: PlaybackRuntime,
     private val scope: CoroutineScope,
-    private val playerProvider: () -> MediaController?,
+    private val playerProvider: () -> Player?,
     private val configProvider: (String?) -> ResolvedCrossfade,
     private val presetProvider: () -> CrossfadePreset,
     private val equalizerProvider: () -> Map<String, EqualizerSettings?>,
@@ -72,13 +87,17 @@ internal class CrossfadeController(
     }
     private var overlapPlayer: ExoPlayer? = null
     private var overlapMediaId: String? = null
+    private var overlapNextMediaId: String? = null
     private var overlapJob: Job? = null
-    private var suppressTransitionFade = false
+    private var attemptedMediaId: String? = null
+    private var generation = 0L
+    private var handingOff = false
     // Read-only UI snapshot, updated after the existing gain commands are applied.
     var visualProgress: Float? = null
         private set
 
     fun maybeStart(player: Player) {
+        if (handingOff) return
         // A paused track must never prepare or start the secondary player.
         // publish() is also called from pause events, so checking only the
         // remaining duration would incorrectly start a crossfade in the
@@ -90,15 +109,18 @@ internal class CrossfadeController(
         val mediaId = player.currentMediaItem?.mediaId ?: return
         val config = configProvider(mediaId)
         val nextIndex = player.nextMediaItemIndex
-        if (!config.enabled || nextIndex == C.INDEX_UNSET || player.duration <= 0L) {
+        if (!config.enabled || player.repeatMode == Player.REPEAT_MODE_ONE || nextIndex == C.INDEX_UNSET || player.duration <= 0L) {
             if (overlapJob != null || overlapMediaId != null) cancel()
             else if (player.volume != baseVolumeProvider(mediaId)) player.volume = baseVolumeProvider(mediaId)
             return
         }
-        if (overlapJob != null || overlapMediaId == mediaId) return
         val remaining = player.duration - player.currentPosition
+        if (remaining > config.durationMs) attemptedMediaId = null
+        if (overlapJob != null || overlapMediaId != null || attemptedMediaId == mediaId) return
         if (remaining !in 1..config.durationMs) return
         val nextItem = player.getMediaItemAt(nextIndex)
+        if (nextItem.mediaId == mediaId) return
+        attemptedMediaId = mediaId
         val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext)
             .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapSmartGain, overlapParametricEq, overlapNativeDsp))
             .build().also { created ->
@@ -117,7 +139,8 @@ internal class CrossfadeController(
                 overlapPlayer = created
             }
         overlapMediaId = mediaId
-        runtime.setPauseAtEnd(true)
+        overlapNextMediaId = nextItem.mediaId
+        val token = ++generation
         try {
             secondary.stop()
             secondary.clearMediaItems()
@@ -148,8 +171,7 @@ internal class CrossfadeController(
             cancel()
             return
         }
-        overlapJob = scope.launch {
-            var handedOff = false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 // Do not fade in a player that is still buffering. This keeps
                 // the overlap continuous instead of fading into silence.
@@ -159,7 +181,14 @@ internal class CrossfadeController(
                 }
                 if (!isActive || secondary.playbackState != Player.STATE_READY || secondary.playerError != null) return@launch
                 val fadeStart = (player.duration - config.durationMs).coerceAtLeast(0L)
-                while (isActive && player.currentMediaItem?.mediaId == mediaId && player.currentPosition < player.duration) {
+                // The primary Media3 timeline must always own automatic
+                // advancement. Never pause it at the boundary, and never
+                // race it with a second explicit seek-to-next command.
+                while (isActive && token == generation && player.currentMediaItem?.mediaId == mediaId) {
+                    if (!player.playWhenReady || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) return@launch
+                    val expectedNext = player.nextMediaItemIndex
+                    if (!configProvider(mediaId).enabled || player.repeatMode == Player.REPEAT_MODE_ONE ||
+                        expectedNext == C.INDEX_UNSET || player.getMediaItemAt(expectedNext).mediaId != nextItem.mediaId) return@launch
                     if (secondary.playerError != null || secondary.playbackState == Player.STATE_IDLE || secondary.playbackState == Player.STATE_ENDED) {
                         return@launch
                     }
@@ -173,56 +202,61 @@ internal class CrossfadeController(
                     visualProgress = progress
                     delay(20L)
                 }
-                if (!isActive || player.currentMediaItem?.mediaId != mediaId) return@launch
-                val nextPosition = secondary.currentPosition.coerceAtLeast(0L)
-                secondary.pause()
-                visualProgress = null
-                suppressTransitionFade = true
-                runtime.setPauseAtEnd(false)
-                player.seekToNextMediaItem()
-                player.seekTo(nextPosition)
-                player.volume = baseVolumeProvider(nextItem.mediaId)
-                player.play()
-                handedOff = true
-                secondary.clearMediaItems()
-                secondary.volume = 0f
-                overlapMediaId = null
             } finally {
-                visualProgress = null
-                if (!handedOff) {
-                    secondary.pause()
-                    secondary.clearMediaItems()
-                    secondary.volume = 0f
-                    overlapMediaId = null
-                    runtime.setPauseAtEnd(false)
-                    if (player.currentMediaItem?.mediaId == mediaId) player.volume = baseVolumeProvider(mediaId)
+                if (token == generation) {
+                    // A stale cancelled coroutine cannot clear a newer overlap.
+                    stopOverlap(cancelJob = false)
+                    player.volume = baseVolumeProvider(player.currentMediaItem?.mediaId)
                 }
-                overlapJob = null
             }
+        }
+        overlapJob = job
+        job.start()
+    }
+
+    /** Called on Media3's actual queue transition, before publishing UI state. */
+    fun onMediaItemTransition(player: Player, mediaItem: MediaItem?, reason: Int) {
+        val secondary = overlapPlayer
+        val nextId = mediaItem?.mediaId
+        val nextPosition = crossfadeHandoffPosition(
+            reason = reason, expectedMediaId = overlapNextMediaId, actualMediaId = nextId,
+            secondaryReady = overlapMediaId != null && secondary != null && secondary.playbackState == Player.STATE_READY && secondary.playerError == null,
+            secondaryPositionMs = secondary?.currentPosition ?: 0L,
+            durationMs = player.duration,
+        )
+        handingOff = true
+        try {
+            stopOverlap()
+            attemptedMediaId = null
+            // Media3 has already selected the next item. Seeking within it is
+            // safe only on the matching automatic transition, not manual skips.
+            if (nextPosition != null && player.playWhenReady) player.seekTo(nextPosition)
+            player.volume = baseVolumeProvider(nextId)
+        } finally {
+            handingOff = false
         }
     }
 
-    fun cancel() {
+    private fun stopOverlap(cancelJob: Boolean = true) {
+        generation++
         visualProgress = null
-        overlapJob?.cancel()
+        val job = overlapJob
         overlapJob = null
         overlapMediaId = null
-        suppressTransitionFade = false
-        runtime.setPauseAtEnd(false)
+        overlapNextMediaId = null
+        if (cancelJob) job?.cancel()
         overlapPlayer?.let { secondary ->
             secondary.pause()
             secondary.clearMediaItems()
             secondary.volume = 0f
         }
+    }
+
+    fun cancel() {
+        stopOverlap()
         playerProvider()?.let { player ->
             player.volume = baseVolumeProvider(player.currentMediaItem?.mediaId)
         }
-    }
-
-    fun consumeSuppressTransitionFade(): Boolean {
-        if (!suppressTransitionFade) return false
-        suppressTransitionFade = false
-        return true
     }
 
     override fun close() {

@@ -39,9 +39,6 @@ class PlaybackRuntime {
     fun smartGainForMediaId(id: String?): SmartGainResult =
         if (PureAudioState.isBypassed) noSmartGain else id?.let { _smartGainPlans.value[it] } ?: noSmartGain
 
-    private val _pauseAtEnd = MutableStateFlow(false)
-    val pauseAtEnd = _pauseAtEnd.asStateFlow()
-
     private val _inputSignalMetrics = MutableStateFlow(AudioSignalMetrics.DEFAULT)
     val inputSignalMetrics: StateFlow<AudioSignalMetrics> = _inputSignalMetrics.asStateFlow()
 
@@ -57,7 +54,6 @@ class PlaybackRuntime {
     fun applyEqualizer(settings: EqualizerSettings) { _equalizerSettings.value = settings }
     fun setBaseEqualizer(settings: EqualizerSettings) { _baseEqualizerSettings.value = settings }
     fun setGlobalEqualizer(settings: EqualizerSettings) { _globalEqualizerSettings.value = settings }
-    fun setPauseAtEnd(value: Boolean) { _pauseAtEnd.value = value }
     fun setSignalMonitoring(enabled: Boolean) { _signalMonitoring.value = enabled }
 
     /**

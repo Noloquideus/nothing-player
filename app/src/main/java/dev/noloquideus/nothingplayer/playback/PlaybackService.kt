@@ -226,7 +226,6 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivity)
             .setId("nothing-player-wear")
             .build()
-        widgetScope.launch { runtime.pauseAtEnd.collect { player.pauseAtEndOfMediaItems = it } }
         PcmOwnerCoordinator.setListener {
             widgetScope.launch { if (!PureAudioState.suppressCrossfade) equalizer.apply(runtime.equalizerSettings.value) }
         }

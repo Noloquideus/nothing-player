@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Prevent Crossfade from pausing the primary player at the end of a track. The Media3 queue now advances naturally, then resumes at the matching overlap position; manual skips, changed queues and unavailable secondary streams fall back to ordinary playback.
+
 ## [0.10.46] - 2026-12-23
 
 ### Changed

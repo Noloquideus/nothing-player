@@ -226,14 +226,12 @@ class PlaybackConnection(
                 playbackError = null
             }
             previousMediaId = mediaItem?.mediaId
-            if (crossfadeController.consumeSuppressTransitionFade())
-            else player.volume = baseVolume(mediaItem?.mediaId)
+            crossfadeController.onMediaItemTransition(player, mediaItem, reason)
             publish(player)
         }
         override fun onPlayerError(error: PlaybackException) {
             crossfadeController.cancel()
             val player = _controller.value ?: return
-            runtime.setPauseAtEnd(false)
             player.volume = baseVolume(player.currentMediaItem?.mediaId)
             playbackError = PlaybackFailure.from(error)
             failedMediaId = player.currentMediaItem?.mediaId
@@ -270,7 +268,6 @@ class PlaybackConnection(
             track.uri to track.personalSettings().equalizer
         }
         val player = _controller.value ?: return
-        runtime.setPauseAtEnd(false)
         val currentUri = player.currentMediaItem?.mediaId
         if (!force && (currentUri?.startsWith(RADIO_MEDIA_PREFIX) == true || currentUri?.startsWith(REMOTE_MEDIA_PREFIX) == true)) return
         val savedUri = resumePrefs.getString(KEY_MEDIA_ID, null)
