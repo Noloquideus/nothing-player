@@ -7,9 +7,6 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-// Bump whenever extraction or feature math changes so older profiles are not shown as current.
-const val AUDIO_DNA_ALGORITHM_VERSION = 6
-
 @Entity(tableName = "audio_dna")
 data class AudioDnaEntity(
     @PrimaryKey val trackUri: String,

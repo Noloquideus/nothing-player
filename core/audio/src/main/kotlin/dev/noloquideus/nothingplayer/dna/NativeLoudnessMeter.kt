@@ -1,7 +1,7 @@
 package dev.noloquideus.nothingplayer.dna
 
 /** Streams decoded interleaved PCM to libebur128 without retaining the audio in memory. */
-internal class NativeLoudnessMeter(
+class NativeLoudnessMeter(
     private val sampleRate: Int,
     private val channels: Int,
 ) : AutoCloseable {
@@ -69,6 +69,6 @@ internal class NativeLoudnessMeter(
     private external fun closeNative(handle: Long)
 
     companion object {
-        init { System.loadLibrary("nothing_loudness") }
+        init { dev.noloquideus.nothingplayer.equalizer.NativeLibraryLoader.load("nothing_loudness") }
     }
 }

@@ -2,6 +2,10 @@
 
 Nothing Player is a local MP3 player built specifically for the **Nothing Phone (4a) Pro**. It analyzes the audio played by the app and renders Beat, Bass, Wave, or Spectrum animations on the phone's real 13×13 Glyph Matrix through Nothing's official Glyph Matrix SDK.
 
+## Windows desktop (x64)
+
+The same repository also contains a native Windows desktop app. See [Windows build and feature guide](desktop/README.md) for EXE/MSI and portable builds.
+
 ## MVP features
 
 - Import multiple MP3 files through Android's system document picker.

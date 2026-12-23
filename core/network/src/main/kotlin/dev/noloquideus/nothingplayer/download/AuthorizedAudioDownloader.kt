@@ -13,7 +13,7 @@ import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Only public HTTPS endpoints; content nodes may redirect to another public host. */
-internal class AuthorizedAudioDownloader {
+class AuthorizedAudioDownloader {
     private val client = OkHttpClient.Builder()
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> =
@@ -94,7 +94,7 @@ internal class AuthorizedAudioDownloader {
     private companion object { const val MAX_BYTES = 250L * 1024 * 1024 }
 }
 
-internal fun isPublicAddress(address: InetAddress): Boolean {
+fun isPublicAddress(address: InetAddress): Boolean {
     if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
         address.isSiteLocalAddress || address.isMulticastAddress) return false
     val b = address.address.map { it.toInt() and 255 }
@@ -107,7 +107,7 @@ internal fun isPublicAddress(address: InetAddress): Boolean {
     } else b.size == 16 && (b[0] and 0xe0) == 0x20 && !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8)
 }
 
-internal fun audioExtension(file: File): String? {
+fun audioExtension(file: File): String? {
     val h = ByteArray(16)
     val size = file.inputStream().use { it.read(h) }
     if (size < 12) return null

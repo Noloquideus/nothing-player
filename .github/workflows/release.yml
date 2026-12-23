@@ -60,7 +60,7 @@ jobs:
       - name: Verify unit tests
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :core:audio:test :core:library:test :core:playback:test :core:visualization:test :app:testDebugUnitTest; then
+            if ./gradlew --no-daemon :core:audio:test :core:library:test :core:playback:test :core:visualization:test :core:network:test :app:testDebugUnitTest; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then

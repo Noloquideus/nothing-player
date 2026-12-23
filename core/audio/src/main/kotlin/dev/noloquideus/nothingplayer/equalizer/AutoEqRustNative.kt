@@ -2,7 +2,7 @@ package dev.noloquideus.nothingplayer.equalizer
 
 /** Upstream AutoEQ optimizer for measured response curves, run on a worker thread. */
 object AutoEqRustNative {
-    private val loaded = runCatching { System.loadLibrary("nothing_sotf_bridge"); true }.getOrDefault(false)
+    private val loaded = runCatching { NativeLibraryLoader.load("nothing_sotf_bridge"); true }.getOrDefault(false)
 
     enum class Target { HEADPHONES, SPEAKER, ROOM }
 

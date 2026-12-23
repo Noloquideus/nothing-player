@@ -121,12 +121,13 @@ internal fun OnlineImportedLibrary(
                             Text(song.title.ifBlank { song.externalId ?: tr("Unknown track") }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(song.match?.let { "${tr("Matched")}: ${it.artist}" } ?: song.artist.ifBlank { tr("Not matched") }, color = if (song.match != null) colors.primary else colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (song.assets != null) {
+                            val assets = song.assets
+                            if (assets != null) {
                                 val labels = listOfNotNull(
-                                    if (song.assets.localUri != null) tr("Local audio") else null,
+                                    if (assets.localUri != null) tr("Local audio") else null,
                                     if (song.downloadMatch != null) tr("Download available") else null,
-                                    if (song.assets.hasCover) tr("Cover") else null,
-                                    if (song.assets.hasLyrics) tr("Lyrics") else null,
+                                    if (assets.hasCover) tr("Cover") else null,
+                                    if (assets.hasLyrics) tr("Lyrics") else null,
                                 )
                                 if (labels.isNotEmpty()) Text(labels.joinToString(" • "), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                             }

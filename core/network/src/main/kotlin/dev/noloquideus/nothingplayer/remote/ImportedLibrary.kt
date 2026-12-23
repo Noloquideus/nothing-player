@@ -1,13 +1,5 @@
 package dev.noloquideus.nothingplayer.remote
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
-import android.util.AtomicFile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
@@ -22,6 +14,7 @@ import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
+
 
 @Serializable
 enum class ImportProvider(val label: String) {
@@ -59,13 +52,13 @@ data class ImportedAssets(val localUri: String? = null, val hasCover: Boolean = 
 data class ImportedPlaylist(val id: String, val name: String, val provider: ImportProvider, val songs: List<ImportedSong>)
 
 private val SPOTIFY_ID = Regex("[A-Za-z0-9]{22}")
-internal val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
-private const val MAX_TRACKS = 15_000
-private const val MAX_PLAYLISTS = 300
+val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+const val MAX_TRACKS = 15_000
+const val MAX_PLAYLISTS = 300
 private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024
 private const val MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 
-internal fun importedPlaylist(provider: ImportProvider, name: String, songs: List<ImportedSong>): ImportedPlaylist {
+fun importedPlaylist(provider: ImportProvider, name: String, songs: List<ImportedSong>): ImportedPlaylist {
     val safeName = name.trim().take(200).ifBlank { provider.label }
     val digest = MessageDigest.getInstance("SHA-256")
     fun add(value: String) { digest.update(value.toByteArray(Charsets.UTF_8)); digest.update(0.toByte()) }
@@ -76,7 +69,7 @@ internal fun importedPlaylist(provider: ImportProvider, name: String, songs: Lis
 }
 
 /** A transfer imports metadata, never executable code, credentials or protected audio. */
-internal object ImportedLibraryParser {
+object ImportedLibraryParser {
     fun parse(provider: ImportProvider, name: String, input: InputStream): List<ImportedPlaylist> {
         val result = if (name.endsWith(".zip", true)) parseZip(provider, input) else {
             val text = decodeText(readBounded(input, if (provider == ImportProvider.APPLE && name.startsWith("Apple Music Library ", true)) 32 * 1024 * 1024 else MAX_ENTRY_BYTES))
@@ -456,65 +449,11 @@ internal object ImportedLibraryParser {
     }
 }
 
-/** Durable online metadata, kept locally. No tokens or streaming URLs in this file. */
-class ImportedLibraryStore(context: Context) {
-    private val app = context.applicationContext
-    private val file = AtomicFile(File(app.noBackupFilesDir, "online-library.json"))
-    private val mutex = Mutex()
-    private val json = Json { ignoreUnknownKeys = true }
-
-    suspend fun read(): List<ImportedPlaylist> = withContext(Dispatchers.IO) { mutex.withLock { readLocked() } }
-    suspend fun parse(provider: ImportProvider, uri: Uri): List<ImportedPlaylist> = withContext(Dispatchers.IO) {
-        val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        } ?: "playlist"
-        app.contentResolver.openInputStream(uri)?.use { ImportedLibraryParser.parse(provider, name, it) } ?: error("Could not read the file.")
-    }
-    suspend fun add(incoming: List<ImportedPlaylist>): List<ImportedPlaylist> = mutate { current ->
-        val combined = (current + incoming).distinctBy { it.id }
-        require(combined.size <= MAX_PLAYLISTS && combined.sumOf { it.songs.size } <= MAX_TRACKS) { "Imported library limit reached." }
-        combined
-    }
-    suspend fun remove(id: String): List<ImportedPlaylist> = mutate { it.filterNot { playlist -> playlist.id == id } }
-    suspend fun setMatch(playlistId: String, index: Int, match: ImportedMatch?): List<ImportedPlaylist> = mutate { current ->
-        current.map { playlist ->
-            if (playlist.id != playlistId || index !in playlist.songs.indices) playlist
-            else playlist.copy(songs = playlist.songs.toMutableList().apply { set(index, get(index).copy(match = match)) })
-        }
-    }
-    suspend fun setMatches(playlistId: String, matches: Map<Int, ImportedMatch>): List<ImportedPlaylist> = mutate { current ->
-        current.map { playlist ->
-            if (playlist.id != playlistId) playlist else playlist.copy(songs = playlist.songs.mapIndexed { index, song ->
-                matches[index]?.let { song.copy(match = it) } ?: song
-            })
-        }
-    }
-    suspend fun setEnriched(playlistId: String, updates: Map<Int, ImportedSong>): List<ImportedPlaylist> = mutate { current ->
-        current.map { playlist ->
-            if (playlist.id != playlistId) playlist else playlist.copy(songs = playlist.songs.mapIndexed { index, song ->
-                updates[index] ?: song
-            })
-        }
-    }
-    private suspend fun mutate(change: (List<ImportedPlaylist>) -> List<ImportedPlaylist>): List<ImportedPlaylist> = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val current = change(readLocked())
-            val stream = file.startWrite()
-            try { stream.write(json.encodeToString(current).toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
-            catch (e: Exception) { file.failWrite(stream); throw e }
-            current
-        }
-    }
-    private fun readLocked(): List<ImportedPlaylist> =
-        if (!file.baseFile.exists()) emptyList() else json.decodeFromString<List<ImportedPlaylist>>(file.readFully().toString(Charsets.UTF_8))
-}
-
-/** Some servers use URLs as IDs (including WebDAV); persist only a stable digest. */
-internal fun remoteTrackKey(id: String): String = MessageDigest.getInstance("SHA-256")
+fun remoteTrackKey(id: String): String = MessageDigest.getInstance("SHA-256")
     .digest(id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
 /** Conservative auto-matching: exact normalized title and artist, optional duration corroboration. */
-internal fun exactMatch(song: ImportedSong, candidates: List<RemoteTrack>): RemoteTrack? {
+fun exactMatch(song: ImportedSong, candidates: List<RemoteTrack>): RemoteTrack? {
     fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     val title = normalize(song.title)

@@ -1,11 +1,13 @@
 package dev.noloquideus.nothingplayer.equalizer.faust
 
+import dev.noloquideus.nothingplayer.equalizer.NativeLibraryLoader
+
 import dev.noloquideus.nothingplayer.equalizer.DEFAULT_FREQUENCIES_HZ
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
 
 object FaustNative {
-    private val loaded = runCatching { System.loadLibrary("nothing_faust_dsp"); true }.getOrDefault(false)
+    private val loaded = runCatching { NativeLibraryLoader.load("nothing_faust_dsp"); true }.getOrDefault(false)
     fun create(sampleRate: Int): Long = if (loaded) runCatching { nativeCreate(sampleRate) }.getOrDefault(0L) else 0L
     fun setParameters(handle: Long, preampDb: Float, limiter: Boolean) { if (handle != 0L) nativeSetParameters(handle, preampDb, limiter) }
     fun setChain(handle: Long, settings: EqualizerSettings): Boolean {

@@ -2,7 +2,7 @@ package dev.noloquideus.nothingplayer.equalizer
 
 /** JNI bridge to the pinned upstream SotF Rust plugin. */
 object SotfRustNative {
-    private val loaded = runCatching { System.loadLibrary("nothing_sotf_bridge"); true }.getOrDefault(false)
+    private val loaded = runCatching { NativeLibraryLoader.load("nothing_sotf_bridge"); true }.getOrDefault(false)
 
     fun isLoaded(): Boolean = loaded
 

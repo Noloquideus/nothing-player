@@ -2,7 +2,7 @@ package dev.noloquideus.nothingplayer.equalizer
 
 /** JNI surface for the standalone realtime SotF-compatible plugin graph. */
 internal object SotfNative {
-    private val loaded = runCatching { System.loadLibrary("nothing_sotf_dsp"); true }.getOrDefault(false)
+    private val loaded = runCatching { NativeLibraryLoader.load("nothing_sotf_dsp"); true }.getOrDefault(false)
     fun configure(sampleRate: Int, channels: Int) { if (loaded) runCatching { nativeConfigure(sampleRate, channels) } }
     fun process(
         pcm: FloatArray,

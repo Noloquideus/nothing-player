@@ -1,0 +1,32 @@
+name: Windows Desktop CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+      - name: Build and verify Windows x64
+        shell: pwsh
+        run: ./scripts/build-desktop.ps1 -NoAudioDevice
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: NothingPlayer-Windows-x64
+          path: |
+            desktop/build/compose/binaries/main/exe/*.exe
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/compose/binaries/main/*portable.zip
+          if-no-files-found: error

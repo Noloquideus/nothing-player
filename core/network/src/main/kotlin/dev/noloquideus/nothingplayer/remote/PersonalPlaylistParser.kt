@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 
 /** Local metadata only. Never fetches pages, executes scripts, reads credentials or uses stream URLs. */
-internal object PersonalPlaylistParser {
+object PersonalPlaylistParser {
     fun supported(provider: ImportProvider) = provider in setOf(ImportProvider.VK, ImportProvider.YANDEX, ImportProvider.SOUNDCLOUD)
 
     // Only public track paths on known services. Never retain query parameters, secret share links, or CDN URLs.

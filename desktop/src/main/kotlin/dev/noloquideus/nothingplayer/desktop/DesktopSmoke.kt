@@ -1,0 +1,72 @@
+package dev.noloquideus.nothingplayer.desktop
+
+import dev.noloquideus.nothingplayer.equalizer.*
+import dev.noloquideus.nothingplayer.equalizer.faust.FaustNative
+import dev.noloquideus.nothingplayer.equalizer.ffmpeg.FfmpegNative
+import dev.noloquideus.nothingplayer.playback.SmartGainMath
+import java.io.File
+import java.nio.file.Files
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
+import kotlin.math.*
+
+object DesktopSmoke {
+    fun run(device:Boolean) {
+        DesktopRuntime.initialize()
+        check(File(DesktopRuntime.tool("ffmpeg")).isFile)
+        val pcm=FloatArray(4096){ i->(.1*sin(2*PI*440*(i/2)/48000)).toFloat() }
+        val ff=FfmpegNative.createFilterGraph(48000,2,"volume(volume=2:precision=float);aformat(sample_fmts=flt)")
+        check(ff!=0L){"FFmpeg Windows libavfilter unavailable"}
+        try { val out=FfmpegNative.processFilterGraph(ff,pcm);check(out!=null&&out.isNotEmpty()&&out.maxOf{abs(it)}>.15f){"FFmpeg graph output"} }finally{FfmpegNative.releaseFilterGraph(ff)}
+        val faust=FaustNative.create(48000);check(faust!=0L){"FAUST Windows DLL unavailable"}
+        try{check(FaustNative.process(faust,pcm,2)?.isNotEmpty()==true)}finally{FaustNative.release(faust)}
+        val sotf=SotfRustNative.create(48000,2);check(sotf!=0L){"SotF Windows DLL unavailable"}
+        try{check(SotfRustNative.setGain(sotf,6f));check(SotfRustNative.process(sotf,pcm)?.isNotEmpty()==true)}finally{SotfRustNative.release(sotf)}
+        val hz=FloatArray(100){i->(20.0*1000.0.pow(i/99.0)).toFloat()}
+        val response=FloatArray(hz.size){i->(3*sin(i/22.0)).toFloat()}
+        val correction=AutoEqRustNative.optimize(hz,response,AutoEqRustNative.Options(3,4f,48000,AutoEqRustNative.Target.SPEAKER,150))
+        check(correction!=null&&correction.isNotEmpty()&&correction.size%3==0&&correction.all(Float::isFinite)){"AutoEQ native optimization"}
+        val secret="test synthetic account".toByteArray();check(WindowsSecrets.unprotect(WindowsSecrets.protect(secret)).contentEquals(secret))
+        val root=Files.createTempDirectory("nothing-player-smoke-").toFile()
+        val store=LibraryStore(root)
+        val wav=File(root,"test.wav")
+        val audio=ByteBuffer.allocate(48000*2*2).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(48000){i->val sample=(4000*sin(2*PI*440*i/48000)).toInt().toShort();audio.putShort(sample);audio.putShort(sample)}
+        AudioInputStream(audio.array().inputStream(),AudioFormat(48000f,16,2,true,false),48000).use{AudioSystem.write(it,AudioFileFormat.Type.WAVE,wav)}
+        val t=TrackImport.probe(wav,store);check(t.durationMs in 980..1020);store.add(listOf(t));check(LibraryStore(root).state.value.tracks.size==1)
+        PcmDecoder(wav.absolutePath,0).use{decoder->check(decoder.read()?.size==2048)}
+        val measured=MetadataServices.measure(t);check(measured.dna!=null && measured.lufs?.isFinite()==true && measured.truePeak?.isFinite()==true)
+        val archive=File(root,"backup.zip")
+        BackupArchive.export(store,archive);val restored=LibraryStore(File(root,"restore"));check(BackupArchive.import(restored,archive)==1);check(File(restored.state.value.tracks.first().address).isFile)
+        if(device){val devices=WindowsAudio.devices();check(devices.size>1){"No Windows render devices"};println("Endpoints: "+devices.size)
+            WindowsAudio.open("").use{sink->check(sink.write(FloatArray(2048))==1024);sink.pause(true);sink.pause(false)}
+            // Test real playback without audible test tones and without touching the user's library.
+            val silence=ByteArray(48000*2*2*3)
+            fun silentTrack(name:String):DesktopTrack{
+                val f=File(root,name+".wav")
+                AudioInputStream(silence.inputStream(),AudioFormat(48000f,16,2,true,false),48000L*3).use{AudioSystem.write(it,AudioFileFormat.Type.WAVE,f)}
+                return TrackImport.probe(f,store)
+            }
+            val first=silentTrack("first");val second=silentTrack("second")
+            store.add(listOf(first,second));store.prefs{it.copy(crossfadeMs=500L)}
+            fun await(label:String,condition:()->Boolean){
+                val end=System.nanoTime()+12_000_000_000L
+                while(!condition()&&System.nanoTime()<end)Thread.sleep(25)
+                check(condition()){label}
+            }
+            DesktopPlayback(store).use{player->
+                player.play(first,listOf(first,second))
+                await("WASAPI playback position"){player.state.value.positionMs>=300}
+                player.toggle();check(!player.state.value.playing)
+                player.seek(1200);player.toggle()
+                await("WASAPI automatic transition"){player.state.value.track?.id==second.id}
+                check(player.state.value.error==null)
+            }
+        }
+        println("Desktop smoke: FFmpeg, FAUST, SotF, AutoEQ, DPAPI, metadata, decode, Audio DNA, ZIP"+(if(device)", WASAPI playback/seek/crossfade" else "")+" verified")
+    }
+}

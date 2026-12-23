@@ -74,3 +74,8 @@ AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization re
 
 The repository does not bundle the separate YTDLnis application; the normal download path is fully in-process.
 
+
+## Windows desktop
+
+- Native FFmpeg 8.1.2 full shared Windows builds: <https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2>; the corresponding FFmpeg source is <https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz>. The build's configuration is available via ffmpeg.exe -buildconf. GNU GPLv3 and the dependent-library notices apply; the matching distribution license is copied as FFMPEG-LICENSE.txt. The binaries are separate replaceable files in the application resources directory; scripts/prepare-desktop.ps1 reconstitutes the pinned runtime.
+- libebur128, FAUST and SotF DSP code use the same vendored source and notices as the Android build. The libebur128 license is copied as LIBEBUR128-LICENSE.txt. Compose Desktop, Skiko, the JDK runtime and other Java dependencies retain their respective upstream notices and licenses.

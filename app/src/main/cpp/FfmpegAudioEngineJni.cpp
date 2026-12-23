@@ -1,7 +1,51 @@
 #include <jni.h>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <cstdarg>
+#include <cstring>
+#include <cwchar>
+#include <cstdio>
+static constexpr int RTLD_NOW = 0, RTLD_LOCAL = 0;
+static constexpr int ANDROID_LOG_WARN = 5, ANDROID_LOG_ERROR = 6;
+static void __android_log_print(int, const char* tag, const char* fmt, ...) {
+    std::fprintf(stderr, "%s: ", tag);
+    va_list args;
+    va_start(args, fmt);
+    std::vfprintf(stderr, fmt, args);
+    va_end(args);
+    std::fprintf(stderr, "\n");
+}
+static void* dlopen(const char* name, int) {
+    const wchar_t* dll = nullptr;
+    if (std::strncmp(name, "libavfilter.so", 14) == 0) dll = L"avfilter-11.dll";
+    else if (std::strncmp(name, "libavutil.so", 12) == 0) dll = L"avutil-60.dll";
+    else if (std::strncmp(name, "libswresample.so", 16) == 0) dll = L"swresample-6.dll";
+    if (!dll) return nullptr;
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&dlopen), &self)) return nullptr;
+    wchar_t path[32768];
+    const DWORD n = GetModuleFileNameW(self, path, static_cast<DWORD>(sizeof(path) / sizeof(*path)));
+    if (!n || n >= sizeof(path) / sizeof(*path)) return nullptr;
+    wchar_t* slash = std::wcsrchr(path, L'\\');
+    if (!slash) return nullptr;
+    slash[1] = 0;
+    if (std::wcslen(path) + std::wcslen(dll) >= sizeof(path) / sizeof(*path)) return nullptr;
+    std::wcscat(path, dll);
+    return reinterpret_cast<void*>(LoadLibraryExW(path, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS));
+}
+static void* dlsym(void* lib, const char* name) {
+    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(lib), name));
+}
+static void dlclose(void* lib) { if (lib) FreeLibrary(reinterpret_cast<HMODULE>(lib)); }
+#else
 #include <android/log.h>
 #include <dlfcn.h>
+#endif
 #include <cstdint>
 #include <cmath>
 #include <memory>

@@ -16,7 +16,13 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NothingPlayer"
-if (!providers.gradleProperty("coreOnly").map(String::toBoolean).getOrElse(false)) {
+val coreOnly = providers.gradleProperty("coreOnly").map(String::toBoolean).getOrElse(false)
+val desktopOnly = providers.gradleProperty("desktopOnly").map(String::toBoolean).getOrElse(false)
+if (!coreOnly && !desktopOnly) {
     include(":app")
 }
-include(":core:audio", ":core:library", ":core:playback", ":core:visualization")
+include(":core:audio", ":core:library", ":core:playback", ":core:visualization", ":core:network")
+
+if (!coreOnly && (desktopOnly || providers.gradleProperty("desktop").map(String::toBoolean).getOrElse(false))) {
+    include(":desktop")
+}

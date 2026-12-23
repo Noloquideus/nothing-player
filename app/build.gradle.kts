@@ -155,6 +155,7 @@ dependencies {
     implementation(project(":core:library"))
     implementation(project(":core:playback"))
     implementation(project(":core:visualization"))
+    implementation(project(":core:network"))
 
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))
 

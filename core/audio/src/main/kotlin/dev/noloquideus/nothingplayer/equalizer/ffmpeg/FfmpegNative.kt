@@ -1,5 +1,7 @@
 package dev.noloquideus.nothingplayer.equalizer.ffmpeg
 
+import dev.noloquideus.nothingplayer.equalizer.NativeLibraryLoader
+
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.toFfmpegFilterSpec
 
@@ -18,7 +20,7 @@ object FfmpegNative {
     const val STATUS_ERROR_AFTER_CONSUME = 4
 
     private val libraryLoaded = runCatching {
-        System.loadLibrary("nothing_ffmpeg")
+        NativeLibraryLoader.load("nothing_ffmpeg")
         true
     }.getOrDefault(false)
 

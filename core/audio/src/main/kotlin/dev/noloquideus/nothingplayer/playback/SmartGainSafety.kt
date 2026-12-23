@@ -5,7 +5,7 @@ import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.acceptedForRuntime
 import kotlin.math.pow
 
-internal data class SmartGainCommand(
+data class SmartGainCommand(
     val targetDb: Float = 0f,
     val ceilingDb: Float = 0f,
     val reserveDb: Float = 0f,
@@ -29,7 +29,7 @@ data class SmartGainLiveState(
  * or an async DSP handoff cannot cause an old positive gain to be restored in the meantime.
  * This is a conservative estimate, not a limiter or a guarantee about unobserved hardware PCM.
  */
-internal class SmartGainSafetyController {
+class SmartGainSafetyController {
     private var lastPlan: SmartGainResult? = null
     private var lastPrefs: SmartGainSettings? = null
     private var lastRequested: EqualizerSettings? = null
@@ -49,10 +49,10 @@ internal class SmartGainSafetyController {
         val configured = fresh && installed
         val reserve = if (prefs.autoHeadroom) {
             maxOf(
-                SmartGainPlanner.headroom(requested, rate, dsp.currentFirDb.takeIf { installed }, preparing = !installed),
-                dsp.current?.let { SmartGainPlanner.headroom(it, dsp.rate.takeIf { r -> r > 0 } ?: rate, dsp.currentFirDb, preparing = !installed) } ?: 0f,
-                dsp.previous?.let { SmartGainPlanner.headroom(it, dsp.rate.takeIf { r -> r > 0 } ?: rate, dsp.previousFirDb) } ?: 0f,
-                if (!configured) plan.plannedEqualizer?.let { SmartGainPlanner.headroom(it, rate, preparing = true) } ?: 0f else 0f,
+                SmartGainMath.headroom(requested, rate, dsp.currentFirDb.takeIf { installed }, preparing = !installed),
+                dsp.current?.let { SmartGainMath.headroom(it, dsp.rate.takeIf { r -> r > 0 } ?: rate, dsp.currentFirDb, preparing = !installed) } ?: 0f,
+                dsp.previous?.let { SmartGainMath.headroom(it, dsp.rate.takeIf { r -> r > 0 } ?: rate, dsp.previousFirDb) } ?: 0f,
+                if (!configured) plan.plannedEqualizer?.let { SmartGainMath.headroom(it, rate, preparing = true) } ?: 0f else 0f,
                 if (plan.source == SmartGainSource.ALBUM) plan.headroomDb else 0f,
             )
         } else 0f
