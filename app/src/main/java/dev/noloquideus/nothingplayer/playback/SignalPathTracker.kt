@@ -2,8 +2,11 @@ package dev.noloquideus.nothingplayer.playback
 
 import android.content.Context
 import android.media.AudioDeviceInfo
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -18,6 +21,9 @@ import dev.noloquideus.nothingplayer.equalizer.DspRuntimeStatusRegistry
 import dev.noloquideus.nothingplayer.equalizer.DspRuntimeState
 import dev.noloquideus.nothingplayer.equalizer.DspPathSnapshot
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Rates and channel counts are null when not reported, never guessed from a file name. */
 data class SignalPathFormat(
@@ -95,6 +101,11 @@ object SignalPathTracker {
     @Volatile private var primary: WeakReference<ExoPlayer>? = null
     private var primaryDsp: (() -> DspPathSnapshot?)? = null
     @Volatile private var output: WeakReference<AudioTrack>? = null
+    private val routeRevision = MutableStateFlow(0L)
+    val routeChanges = routeRevision.asStateFlow()
+    private val routingListener = AudioRouting.OnRoutingChangedListener { routing ->
+        if (output?.get() === routing) routeRevision.update { it + 1 }
+    }
     @Volatile private var sinkInput: SignalPathFormat? = null
     @Volatile private var decoder: String? = null
     private val listener = object : AnalyticsListener {
@@ -113,7 +124,7 @@ object SignalPathTracker {
     /** Called on the service's main looper when its sole local primary player is created. */
     internal fun attach(player: ExoPlayer, dspPath: () -> DspPathSnapshot?) {
         primary?.get()?.let { previous -> previous.removeAnalyticsListener(listener) }
-        output = null
+        clearTrack()
         sinkInput = null
         decoder = null
         primary = WeakReference(player)
@@ -126,7 +137,7 @@ object SignalPathTracker {
         player.removeAnalyticsListener(listener)
         primary = null
         primaryDsp = null
-        output = null
+        clearTrack()
         sinkInput = null
         decoder = null
     }
@@ -134,12 +145,33 @@ object SignalPathTracker {
     /** Called during confirmed AudioSink configuration, before any app PCM effects. */
     fun reportSinkInput(format: Format) { sinkInput = format.asSignalPathFormat() }
     fun clearSinkInput() { sinkInput = null }
-    internal fun reportTrack(track: AudioTrack) { output = WeakReference(track) }
+    @Synchronized
+    internal fun reportTrack(track: AudioTrack) {
+        if (output?.get() === track) return
+        clearTrack()
+        output = WeakReference(track)
+        runCatching { track.addOnRoutingChangedListener(routingListener, Handler(Looper.getMainLooper())) }
+        routeRevision.update { it + 1 }
+    }
+
+    @Synchronized
+    private fun clearTrack() {
+        output?.get()?.let { track -> runCatching { track.removeOnRoutingChangedListener(routingListener) } }
+        output = null
+        routeRevision.update { it + 1 }
+    }
 
     /** An initialized app-owned AudioTrack, not AudioManager's guessed output device. */
     fun currentAudioTrack(): AudioTrack? = output?.get()?.takeIf {
         runCatching { it.state == AudioTrack.STATE_INITIALIZED }.getOrDefault(false)
     }
+
+    /** A route actually reported by the primary AudioTrack; empty while not routed. */
+    fun currentOutputDevices(): List<AudioDeviceInfo> = currentAudioTrack()?.let { track ->
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 36) track.routedDevices else listOfNotNull(track.routedDevice)
+        }.getOrDefault(emptyList())
+    }.orEmpty()
 
     /** All Player calls happen on its application looper (currently Main). */
     fun snapshot(runtime: PlaybackRuntime): SignalPathSnapshot {
@@ -191,7 +223,7 @@ object SignalPathTracker {
                 decoder = decoder.takeIf { current != null && input != null },
                 sinkInput = input,
                 output = realFormat.takeIf { current != null },
-                outputRoutes = if (playing) track?.let(::routedNames).orEmpty() else emptyList(),
+                outputRoutes = if (playing) routedNames(currentOutputDevices()) else emptyList(),
                 requestedEngine = requested.engine,
                 activeEngine = actualEngine,
                 engineStatus = status?.state,
@@ -216,8 +248,7 @@ object SignalPathTracker {
         }.getOrElse { SignalPathSnapshot(requestedEngine = runtime.equalizerSettings.value.engine) }
     }
 
-    private fun routedNames(track: AudioTrack): List<String> = runCatching {
-        val devices = if (Build.VERSION.SDK_INT >= 36) track.routedDevices else listOfNotNull(track.routedDevice)
+    private fun routedNames(devices: List<AudioDeviceInfo>): List<String> = runCatching {
         devices.map { device ->
             val kind = when (device.type) {
                 AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"

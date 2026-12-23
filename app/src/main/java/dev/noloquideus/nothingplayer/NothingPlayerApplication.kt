@@ -204,6 +204,7 @@ class NothingPlayerApplication : Application() {
                         snapshot.members.asSequence().filter { it.albumId == albumId }.sortedBy { it.sortOrder }
                             .mapNotNull { member -> snapshot.tracks.firstOrNull { it.uri == member.trackUri }?.let(member::applyTo) }.toList(),
                         albumId = albumId,
+                        catalog = snapshot.tracks,
                     )
                 }
             }

@@ -96,7 +96,8 @@ class MainActivity : ComponentActivity() {
         performanceMonitor.stop()
         if (app.markActivityStopped()) {
             app.glyphCoordinator.setAppVisible(false)
-            app.playback.disconnect()
+            // The application-level controller continues observing service playback, including
+            // saved position and listening statistics, when the UI is hidden.
         }
         super.onStop()
     }

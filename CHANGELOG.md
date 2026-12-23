@@ -6,6 +6,10 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Keep crossfade and track-bound A/B loops running under the playback service rather than the visible activity. Respect pauses, seeks, audio-focus suppression, route changes and secondary buffering; isolate overlap DSP ownership and use ordinary transitions for the session-bound Android AudioFX engine.
+- Centralize local and streaming playback recovery with bounded per-item/queue retries. Cancel stale retry requests on user actions and avoid restarting a paused track or circling a broken repeat-all queue.
+- Preserve edited queue membership and order during library refresh and reconnection, fix Play Next placement (including shuffle), and restore positions only for the same media item.
+- Resolve device correction from the primary AudioTrack or the system's anticipated media route while paused. Never reuse disconnected device identities or automatically select a profile for ambiguous multi-output routing.
 - Prevent Crossfade from pausing the primary player at the end of a track. The Media3 queue now advances naturally, then resumes at the matching overlap position; manual skips, changed queues and unavailable secondary streams fall back to ordinary playback.
 
 ## [0.10.46] - 2026-12-23

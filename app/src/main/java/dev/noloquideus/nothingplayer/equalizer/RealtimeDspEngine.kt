@@ -653,7 +653,17 @@ internal data class DspGainConfiguration(
     val settled: Boolean = false,
 )
 
-internal class NativeRealtimeDspRouter : RealtimeDspEngine {
+internal class NativeRealtimeDspRouter(
+    private val ownership: PcmOwnership = PcmOwnerCoordinator,
+    private val publishGlobalStatus: Boolean = true,
+) : RealtimeDspEngine {
+    private fun activateStatus(engine: AudioEngineType, owner: Any) {
+        if (publishGlobalStatus) DspRuntimeStatusRegistry.activate(engine, owner)
+    }
+    private fun publishStatus(engine: AudioEngineType, state: DspRuntimeState, message: String) {
+        if (publishGlobalStatus) DspRuntimeStatusRegistry.update(engine, state, message)
+    }
+
     /** Optional playback gate; offline renderers leave it unset. A queued DSP setting is not
      * consumed until the upstream gain processor has accepted the corresponding safety cap. */
     @Volatile internal var settingsReadyForAudio: ((EqualizerSettings) -> Boolean)? = null
@@ -683,7 +693,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         val engine = installed.request.engine
         val status = when {
             installed.engine != null -> DspRuntimeStatusRegistry.instanceStatus(installed.engine)
-            engine == AudioEngineType.ANDROID_AUDIO_FX && PcmOwnerCoordinator.ownsAudioFx() && PcmOwnerCoordinator.audioFxReady ->
+            engine == AudioEngineType.ANDROID_AUDIO_FX && ownership.ownsAudioFx() && ownership.audioFxReady ->
                 DspRuntimeStatusRegistry.statuses.value[engine]
             else -> null
         }
@@ -1047,8 +1057,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
     private fun acceptPrepared(candidate: Prepared): Boolean {
         if (candidate.engine?.configurationAccepted() == false) {
             retire(candidate.engine)
-            PcmOwnerCoordinator.markFailed()
-            DspRuntimeStatusRegistry.update(candidate.request.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
+            ownership.markFailed()
+            publishStatus(candidate.request.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
             return false
         }
         return true
@@ -1078,7 +1088,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             Prepared(replacement, DspRequest(0L, desired.engine, rate, count, desired))
         }.getOrElse {
             retire(replacement)
-            DspRuntimeStatusRegistry.update(desired.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
+            publishStatus(desired.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
             null
         }
         synchronized(this) {
@@ -1094,7 +1104,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 publishTelemetry()
                 return
             }
-            replacement?.let { DspRuntimeStatusRegistry.activate(desired.engine, it) }
+            replacement?.let { activateStatus(desired.engine, it) }
             active = next
             markOwner(desired.engine)
             publishTelemetry()
@@ -1122,7 +1132,7 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             return
         }
         active = previous
-        previous.engine?.let { DspRuntimeStatusRegistry.activate(previous.request.engine, it) }
+        previous.engine?.let { activateStatus(previous.request.engine, it) }
         markOwner(previous.request.engine)
         publishTelemetry()
     }
@@ -1188,14 +1198,14 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     publishTelemetry()
                     return@synchronized
                 }
-                initial?.let { DspRuntimeStatusRegistry.activate(desired.engine, it) }
+                initial?.let { activateStatus(desired.engine, it) }
                 active = prepared
                 markOwner(desired.engine)
                 publishTelemetry()
             }
         }.onFailure {
             retire(initial)
-            DspRuntimeStatusRegistry.update(desired.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
+            publishStatus(desired.engine, DspRuntimeState.ERROR, it.message ?: "Engine initialization failed")
         }
     }
 
@@ -1216,12 +1226,12 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
     private fun applySettingsNow(settings: EqualizerSettings) {
         rawSettings = settings
-        PcmOwnerCoordinator.request(settings.engine)
+        ownership.request(settings.engine)
         val validationError = settings.structureValidationError(settings.engine.maxFilters)
         if (validationError != null) {
             cancelHeavySchedule()
             invalidatePreparation()
-            DspRuntimeStatusRegistry.update(settings.engine, DspRuntimeState.ERROR, validationError)
+            publishStatus(settings.engine, DspRuntimeState.ERROR, validationError)
             this.settings = effectiveSettings()
             applyLiveSettings(this.settings)
             return
@@ -1278,8 +1288,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 engine?.setSettings(latest)
                 if (engine?.configurationAccepted() == false) {
                     engine.close()
-                    PcmOwnerCoordinator.markFailed()
-                    DspRuntimeStatusRegistry.update(latest.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
+                    ownership.markFailed()
+                    publishStatus(latest.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
                     return@submit
                 }
                 val history = snapshot.first
@@ -1297,8 +1307,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                 DspPerformanceMonitor.recordPrepare(System.nanoTime() - prepareStarted)
             }.getOrElse {
                 engine?.close()
-                PcmOwnerCoordinator.markFailed()
-                DspRuntimeStatusRegistry.update(latest.engine, DspRuntimeState.ERROR, it.message ?: "Engine preparation failed")
+                ownership.markFailed()
+                publishStatus(latest.engine, DspRuntimeState.ERROR, it.message ?: "Engine preparation failed")
                 return@submit
             }
             val desired = synchronized(this) { this.settings }
@@ -1321,8 +1331,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                     scheduleHeavyPreparation()
                 } else if (result.engine?.configurationAccepted() == false) {
                     discarded = result.engine
-                    PcmOwnerCoordinator.markFailed()
-                    DspRuntimeStatusRegistry.update(this.settings.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
+                    ownership.markFailed()
+                    publishStatus(this.settings.engine, DspRuntimeState.ERROR, "Engine rejected the requested configuration")
                 } else {
                     replaced = prepared?.engine
                     val next = result.copy(request = result.request.copy(settings = desired))
@@ -1454,10 +1464,10 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         }
         hasProcessedAudio = true
         drained = false
-        if (PcmOwnerCoordinator.audioFxActivationFailed && settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
-            rawSettings = rawSettings.withEngine(PcmOwnerCoordinator.softwareOwner)
+        if (ownership.audioFxActivationFailed && settings.engine == AudioEngineType.ANDROID_AUDIO_FX) {
+            rawSettings = rawSettings.withEngine(ownership.softwareOwner)
             settings = effectiveSettings()
-            PcmOwnerCoordinator.clearAudioFxActivationFailure()
+            ownership.clearAudioFxActivationFailure()
             restoreSoftwareAfterAudioFxFailure()
         }
         if (prepared == null && transition == null && active?.engine == null) {
@@ -1484,17 +1494,17 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             active?.request?.engine == AudioEngineType.ANDROID_AUDIO_FX &&
             candidate.request.engine != AudioEngineType.ANDROID_AUDIO_FX
         ) {
-            PcmOwnerCoordinator.markSoftwareCandidateReady(candidate.request.revision)
+            ownership.markSoftwareCandidateReady(candidate.request.revision)
         }
         val waitingForAudioFx = candidate?.request?.engine == AudioEngineType.ANDROID_AUDIO_FX &&
             candidate.request.settings.enabled &&
-            PcmOwnerCoordinator.expectsAudioFxConfirmation() &&
-            !PcmOwnerCoordinator.audioFxReady &&
-            !PcmOwnerCoordinator.audioFxPrepared
+            ownership.expectsAudioFxConfirmation() &&
+            !ownership.audioFxReady &&
+            !ownership.audioFxPrepared
         val waitingToLeaveAudioFx = candidate != null &&
             active?.request?.engine == AudioEngineType.ANDROID_AUDIO_FX &&
             candidate.request.engine != AudioEngineType.ANDROID_AUDIO_FX &&
-            PcmOwnerCoordinator.leavingAudioFxNeedsRelease()
+            ownership.leavingAudioFxNeedsRelease()
         val next = candidate?.takeIf {
             transition == null &&
                 it.historySerial == historySerial &&
@@ -1511,8 +1521,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
             val previous = active
             active = next
             catchUpStartedNs = 0L
-            next.engine?.let { DspRuntimeStatusRegistry.activate(next.request.engine, it) }
-            if (next.request.engine != AudioEngineType.ANDROID_AUDIO_FX) PcmOwnerCoordinator.markActive(next.request.engine)
+            next.engine?.let { activateStatus(next.request.engine, it) }
+            if (next.request.engine != AudioEngineType.ANDROID_AUDIO_FX) ownership.markActive(next.request.engine)
             if (next.request.engine == AudioEngineType.ANDROID_AUDIO_FX && previous?.engine != null) {
                 recovery = previous
             }
@@ -1688,8 +1698,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
                         discarded = prepared?.engine
                         prepared = null
                     }
-                    PcmOwnerCoordinator.markFailed()
-                    DspRuntimeStatusRegistry.update(candidate.request.engine, DspRuntimeState.ERROR, failed.message ?: "Engine preparation failed")
+                    ownership.markFailed()
+                    publishStatus(candidate.request.engine, DspRuntimeState.ERROR, failed.message ?: "Engine preparation failed")
                 }
                 retire(discarded)
             } finally {
@@ -1724,17 +1734,17 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
         catchUpStartedNs = 0L
         pendingLiveApply = false
         retire(candidate.engine)
-        PcmOwnerCoordinator.markFailed()
+        ownership.markFailed()
         val running = active?.request?.engine ?: settings.engine
-        DspRuntimeStatusRegistry.update(candidate.request.engine, DspRuntimeState.FALLBACK, "Still running ${running.name}; $message")
+        publishStatus(candidate.request.engine, DspRuntimeState.FALLBACK, "Still running ${running.name}; $message")
     }
 
 
     private fun restoreSoftwareAfterAudioFxFailure() {
         val saved = recovery
-        val owner = PcmOwnerCoordinator.softwareOwner
+        val owner = ownership.softwareOwner
         recovery = null
-        DspRuntimeStatusRegistry.update(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.FALLBACK, "AudioFX failed; temporary bypass until software DSP is ready")
+        publishStatus(AudioEngineType.ANDROID_AUDIO_FX, DspRuntimeState.FALLBACK, "AudioFX failed; temporary bypass until software DSP is ready")
         if (saved?.engine == null || saved.request.engine != owner) {
             saved?.engine?.let { engine ->
                 if (transition?.previous !== saved) retire(engine)
@@ -1809,8 +1819,8 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     private fun markOwner(engine: AudioEngineType) {
-        if (engine == AudioEngineType.ANDROID_AUDIO_FX) PcmOwnerCoordinator.markAudioFxActive()
-        else PcmOwnerCoordinator.markActive(engine)
+        if (engine == AudioEngineType.ANDROID_AUDIO_FX) ownership.markAudioFxActive()
+        else ownership.markActive(engine)
     }
 
 

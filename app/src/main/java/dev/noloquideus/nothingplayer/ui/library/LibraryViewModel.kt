@@ -431,8 +431,8 @@ class LibraryViewModel(
         val queue = tracks.filter(Track::isAvailable).let { if (shuffle) it.shuffled() else it }
         queue.firstOrNull()?.let { playback.playTrack(it, queue) }
     }
-    fun playNext(track: Track) { playback.playNext(track); _message.value = trNow("Added to play next") }
-    fun addToQueue(track: Track) { playback.addToQueue(track); _message.value = trNow("Added to queue") }
+    fun playNext(track: Track) { _message.value = trNow(if (playback.playNext(track)) "Added to play next" else "Unable to add to queue") }
+    fun addToQueue(track: Track) { _message.value = trNow(if (playback.addToQueue(track)) "Added to queue" else "Unable to add to queue") }
     fun remove(track: Track) {
         playback.removeMediaItem(track.uri)
         scope.launch { repository.remove(track.uri); _message.value = trNow("Track removed from library; files kept in Recently removed") }

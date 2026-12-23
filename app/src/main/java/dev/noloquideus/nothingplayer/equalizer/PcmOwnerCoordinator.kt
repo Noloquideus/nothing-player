@@ -1,7 +1,7 @@
 package dev.noloquideus.nothingplayer.equalizer
 
 
-object PcmOwnerCoordinator {
+open class PcmOwnership {
     @Volatile var requested: AudioEngineType = AudioEngineType.NOTHING_DSP
         private set
     @Volatile var active: AudioEngineType = AudioEngineType.NOTHING_DSP
@@ -184,3 +184,6 @@ object PcmOwnerCoordinator {
         listener?.invoke()
     }
 }
+
+/** The primary playback session is the only owner of system AudioFX. */
+object PcmOwnerCoordinator : PcmOwnership()

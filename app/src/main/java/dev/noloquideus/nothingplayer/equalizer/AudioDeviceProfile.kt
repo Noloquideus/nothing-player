@@ -11,6 +11,8 @@ import android.os.Looper
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.noloquideus.nothingplayer.playback.SignalPathTracker
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,7 +39,9 @@ data class AudioOutputIdentity(
     val kind: String
         get() = when (type) {
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "speaker"
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "bluetooth"
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_BLE_BROADCAST, AudioDeviceInfo.TYPE_HEARING_AID -> "bluetooth"
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired"
             AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "usb"
             else -> "other"
@@ -48,6 +53,31 @@ data class AudioOutputIdentity(
             "usb" -> "usb"
             else -> "other"
         }
+}
+
+/** Use platform device IDs to reject routes belonging to disconnected hardware. */
+internal data class RouteCandidate(val id: Int, val identity: AudioOutputIdentity)
+
+/** Actual app-owned route first, then Android's media routing prediction. Never guess a
+ *  choice among multiple simultaneously active outputs or reuse a disconnected route. */
+internal fun resolveAudioOutput(
+    actual: List<RouteCandidate>,
+    anticipated: List<RouteCandidate>,
+    connected: List<RouteCandidate>,
+): AudioOutputIdentity {
+    val unknown = AudioOutputIdentity(AudioDeviceInfo.TYPE_UNKNOWN, "Unknown output")
+    val attached = connected.associateBy { it.id }
+    fun present(routes: List<RouteCandidate>) = routes.mapNotNull { route ->
+        attached[route.id]?.takeIf { current ->
+            current.identity.type == route.identity.type &&
+                (route.identity.address.isBlank() || current.identity.address == route.identity.address)
+        }
+    }.distinctBy { it.id }
+    val active = present(actual)
+    if (active.isNotEmpty()) return active.singleOrNull()?.identity ?: unknown
+    val expected = present(anticipated)
+    if (expected.isNotEmpty()) return expected.singleOrNull()?.identity ?: unknown
+    return attached.values.singleOrNull()?.identity ?: unknown
 }
 
 data class AudioDeviceProfile(
@@ -146,22 +176,34 @@ private val Context.deviceProfileStore by preferencesDataStore("audio_device_pro
 
 class AudioDeviceProfileRepository(private val context: Context) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
-    private var lastRouted: AudioOutputIdentity? = null
+    private val mediaAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
     private val output = MutableStateFlow(readOutput())
     private val handler = Handler(Looper.getMainLooper())
     private val callback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { output.value = readOutput() }
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { output.value = readOutput() }
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            output.value = readOutput(removedDevices.map { it.id }.toSet())
+        }
     }
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
-            output.value = readOutput(configs)
+            // These are system-wide, anonymized playback configurations and may belong
+            // to another app. Use the event only as a signal to re-read our own route.
+            output.value = readOutput()
         }
     }
 
     init {
         audioManager?.registerAudioDeviceCallback(callback, handler)
         audioManager?.registerAudioPlaybackCallback(playbackCallback, handler)
+        // The repository is app-scoped. The primary track also reports Bluetooth/USB
+        // route switches which do not add or remove a physical device.
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            SignalPathTracker.routeChanges.collect { output.value = readOutput() }
+        }
     }
 
     val profiles: Flow<List<AudioDeviceProfile>> = context.deviceProfileStore.data.map { preferences ->
@@ -344,39 +386,16 @@ class AudioDeviceProfileRepository(private val context: Context) {
         return result
     }
 
-    private fun readOutput(configs: List<AudioPlaybackConfiguration> = audioManager?.activePlaybackConfigurations.orEmpty()): AudioOutputIdentity {
-        val mediaConfigs = configs.filter { config ->
-            runCatching { config.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }.getOrDefault(false)
-        }.ifEmpty { configs }
-        val routed = mediaConfigs.mapNotNull { config ->
-            runCatching { config.audioDeviceInfo }.getOrNull()
-        }.firstOrNull { device ->
-            device.type in setOf(
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
-            )
-        }
-        if (routed != null) {
-            return AudioOutputIdentity(routed.type, routed.productName?.toString().orEmpty().ifBlank { "Audio output" }, routed.address).also { lastRouted = it }
-        }
-        lastRouted?.let { return it }
-        val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-        val routedCandidates = devices.filter { it.type in setOf(
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-        ) }
-        if (routedCandidates.size > 1) return AudioOutputIdentity(AudioDeviceInfo.TYPE_UNKNOWN, "Unknown output")
-        val preferred = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
-            ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
-            ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
-            ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-        return preferred?.let { AudioOutputIdentity(it.type, it.productName?.toString().orEmpty().ifBlank { "Audio output" }, it.address) }
-            ?: AudioOutputIdentity(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Phone speaker")
+    private fun readOutput(excluded: Set<Int> = emptySet()): AudioOutputIdentity {
+        fun AudioDeviceInfo.candidate() = RouteCandidate(id,
+            AudioOutputIdentity(type, productName?.toString().orEmpty().ifBlank { "Audio output" }, address))
+        val connected = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty() }
+            .getOrDefault(emptyArray()).filter { it.isSink && it.id !in excluded }.map { it.candidate() }
+        val actual = SignalPathTracker.currentOutputDevices().map { it.candidate() }
+        // minSdk 33: this returns the system's anticipated media route even while paused.
+        val expected = runCatching { audioManager?.getAudioDevicesForAttributes(mediaAttributes).orEmpty() }
+            .getOrDefault(emptyList()).map { it.candidate() }
+        return resolveAudioOutput(actual, expected, connected)
     }
 
     private fun builtins() = listOf(
@@ -393,7 +412,7 @@ class AudioDeviceProfileRepository(private val context: Context) {
     }
 
     private fun AudioDeviceProfile.matches(output: AudioOutputIdentity): Boolean =
-        !isVirtual && (deviceKind == output.kind || deviceKind == output.category) &&
+        !isVirtual && output.type != AudioDeviceInfo.TYPE_UNKNOWN && (deviceKind == output.kind || deviceKind == output.category) &&
             (deviceAddress.isBlank() || deviceAddress == output.address)
 
     private fun AudioDeviceProfile.matchScore(output: AudioOutputIdentity): Int = when {

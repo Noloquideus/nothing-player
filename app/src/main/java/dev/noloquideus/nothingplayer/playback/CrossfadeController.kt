@@ -9,6 +9,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
+import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
+import dev.noloquideus.nothingplayer.equalizer.PcmOwnership
+import dev.noloquideus.nothingplayer.equalizer.PcmOwnerCoordinator
+import dev.noloquideus.nothingplayer.settings.PlaybackPreferences
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeAudioProcessor
 import dev.noloquideus.nothingplayer.equalizer.NativeRealtimeDspRouter
 import dev.noloquideus.nothingplayer.equalizer.AudioDeviceProfile
@@ -22,6 +26,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
+
+internal fun canOverlapWithEngines(outgoing: AudioEngineType, incoming: AudioEngineType): Boolean =
+    outgoing != AudioEngineType.ANDROID_AUDIO_FX && incoming != AudioEngineType.ANDROID_AUDIO_FX
+
+internal fun overlapCanContinue(primaryPlaying: Boolean, primarySuppressed: Boolean,
+    secondaryState: Int, secondaryStarted: Boolean, secondaryPlayWhenReady: Boolean, secondaryFailed: Boolean): Boolean =
+    primaryPlaying && !primarySuppressed && secondaryState == Player.STATE_READY &&
+        (!secondaryStarted || secondaryPlayWhenReady) && !secondaryFailed
+
+/** Bound the sum of two potentially correlated full-scale signals, without an endpoint step. */
+internal fun safeOverlapGain(outgoing: Float, incoming: Float): Float = 1f / (outgoing + incoming).coerceAtLeast(1f)
 
 internal data class CrossfadeConfig(val enabled: Boolean?, val durationMs: Long?)
 
@@ -67,7 +82,7 @@ internal class CrossfadeController(
 ) : AutoCloseable {
     private val overlapSmartGain = SmartGainAudioProcessor()
     private val overlapParametricEq = dev.noloquideus.nothingplayer.equalizer.ParametricEqAudioProcessor()
-    private val overlapNativeRouter = NativeRealtimeDspRouter()
+    private val overlapNativeRouter = NativeRealtimeDspRouter(PcmOwnership(), publishGlobalStatus = false)
     private val overlapNativeDsp = NativeRealtimeAudioProcessor(overlapNativeRouter)
     private val overlapGainSafety = SmartGainSafetyController()
     @Volatile private var overlapGainMediaId: String? = null
@@ -94,7 +109,10 @@ internal class CrossfadeController(
     private var handingOff = false
     // Read-only UI snapshot, updated after the existing gain commands are applied.
     var visualProgress: Float? = null
-        private set
+        private set(value) {
+            field = value
+            runtime.crossfadeProgress = value
+        }
 
     fun maybeStart(player: Player) {
         if (handingOff) return
@@ -109,7 +127,7 @@ internal class CrossfadeController(
         val mediaId = player.currentMediaItem?.mediaId ?: return
         val config = configProvider(mediaId)
         val nextIndex = player.nextMediaItemIndex
-        if (!config.enabled || player.repeatMode == Player.REPEAT_MODE_ONE || nextIndex == C.INDEX_UNSET || player.duration <= 0L) {
+        if (!config.enabled || !player.isCurrentMediaItemSeekable || player.repeatMode == Player.REPEAT_MODE_ONE || nextIndex == C.INDEX_UNSET || player.duration <= 0L) {
             if (overlapJob != null || overlapMediaId != null) cancel()
             else if (player.volume != baseVolumeProvider(mediaId)) player.volume = baseVolumeProvider(mediaId)
             return
@@ -119,7 +137,14 @@ internal class CrossfadeController(
         if (overlapJob != null || overlapMediaId != null || attemptedMediaId == mediaId) return
         if (remaining !in 1..config.durationMs) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        if (nextItem.mediaId == mediaId) return
+        if (nextItem.mediaId == mediaId || mediaId.startsWith("radio:") || nextItem.mediaId.startsWith("radio:")) return
+        // The Android AudioFX engine belongs to one AudioTrack session only. A second session
+        // cannot promise identical effects; use Media3's ordinary transition instead.
+        val nextBase = equalizerProvider()[nextItem.mediaId] ?: baseEqualizerProvider()
+        val device = deviceProfileProvider()
+        val nextSettings = (device?.applyCorrectionTo(nextBase) ?: nextBase).withStudioImpulse()
+        val outgoingSettings = runtime.equalizerSettings.value
+        if (PcmOwnerCoordinator.ownsAudioFx() || !canOverlapWithEngines(outgoingSettings.engine, nextSettings.engine)) return
         attemptedMediaId = mediaId
         val secondary = overlapPlayer ?: ExoPlayer.Builder(appContext)
             .setRenderersFactory(ParametricEqRenderersFactory(appContext, overlapSmartGain, overlapParametricEq, overlapNativeDsp))
@@ -129,6 +154,7 @@ internal class CrossfadeController(
                     false,
                 )
                 created.repeatMode = Player.REPEAT_MODE_OFF
+                created.setHandleAudioBecomingNoisy(PlaybackPreferences(appContext).pauseOnDisconnect())
                 created.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         // A secondary failure must abort the overlap before the
@@ -148,17 +174,13 @@ internal class CrossfadeController(
             // The overlap player is a second ExoPlayer instance, so it does not
             // inherit the primary player's current speed/pitch automatically.
             secondary.setPlaybackParameters(player.playbackParameters)
+            secondary.setHandleAudioBecomingNoisy(PlaybackPreferences(appContext).pauseOnDisconnect())
             // Playlist/member settings have already been applied to the queue
             // Track. Apply that profile only to the incoming player; the main
             // service independently owns the current player's profile.
             // runtime.equalizerSettings already contains device correction for
             // the current track. Use the raw global settings for a track with
             // no personal override, then apply correction exactly once below.
-            val baseSettings = equalizerProvider()[nextItem.mediaId] ?: baseEqualizerProvider()
-            // The overlap player is a separate ExoPlayer, so resolve the same
-            // device-correction layer as the primary playback path. Track EQ
-            // must not bypass the active headphone/speaker correction.
-            val nextSettings = (deviceProfileProvider()?.applyCorrectionTo(baseSettings) ?: baseSettings).withStudioImpulse()
             overlapGainMediaId = nextItem.mediaId
             overlapGainSettings = nextSettings
             overlapProtectedConfiguration = null
@@ -166,7 +188,8 @@ internal class CrossfadeController(
             overlapNativeDsp.setSettings(nextSettings)
             secondary.volume = 0f
             secondary.prepare()
-            secondary.play()
+            // Prepare without advancing the incoming track. QUICK_CUT must not consume
+            // the intro while the incoming gain is deliberately zero.
         } catch (_: Exception) {
             cancel()
             return
@@ -179,26 +202,38 @@ internal class CrossfadeController(
                 while (isActive && secondary.playbackState != Player.STATE_READY && SystemClock.elapsedRealtime() < readyDeadline) {
                     delay(10L)
                 }
-                if (!isActive || secondary.playbackState != Player.STATE_READY || secondary.playerError != null) return@launch
-                val fadeStart = (player.duration - config.durationMs).coerceAtLeast(0L)
+                if (!isActive || secondary.playbackState != Player.STATE_READY || secondary.playerError != null ||
+                    !secondary.isCurrentMediaItemSeekable || !player.isPlaying) return@launch
+                val fadeStart = maxOf((player.duration - config.durationMs).coerceAtLeast(0L), player.currentPosition)
+                val actualFadeDuration = player.duration - fadeStart
+                if (actualFadeDuration <= 0L) return@launch
+                var incomingStarted = false
                 // The primary Media3 timeline must always own automatic
                 // advancement. Never pause it at the boundary, and never
                 // race it with a second explicit seek-to-next command.
                 while (isActive && token == generation && player.currentMediaItem?.mediaId == mediaId) {
-                    if (!player.playWhenReady || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) return@launch
+                    if (!overlapCanContinue(player.isPlaying,
+                            player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                            secondary.playbackState, incomingStarted, secondary.playWhenReady, secondary.playerError != null)) return@launch
                     val expectedNext = player.nextMediaItemIndex
-                    if (!configProvider(mediaId).enabled || player.repeatMode == Player.REPEAT_MODE_ONE ||
-                        expectedNext == C.INDEX_UNSET || player.getMediaItemAt(expectedNext).mediaId != nextItem.mediaId) return@launch
-                    if (secondary.playerError != null || secondary.playbackState == Player.STATE_IDLE || secondary.playbackState == Player.STATE_ENDED) {
-                        return@launch
-                    }
+                    val currentConfig = configProvider(mediaId)
+                    if (!currentConfig.enabled || currentConfig.durationMs != config.durationMs ||
+                        player.repeatMode == Player.REPEAT_MODE_ONE ||
+                        expectedNext == C.INDEX_UNSET || player.getMediaItemAt(expectedNext) != nextItem) return@launch
+                    // If the overlap becomes starved or is paused by a route change, restore the
+                    // primary immediately rather than fading it into silence.
+                    if (deviceProfileProvider() != device || runtime.equalizerSettings.value != outgoingSettings) return@launch
                     if (secondary.playbackParameters != player.playbackParameters) {
                         secondary.setPlaybackParameters(player.playbackParameters)
                     }
-                    val progress = ((player.currentPosition - fadeStart).toFloat() / config.durationMs).coerceIn(0f, 1f)
+                    val progress = ((player.currentPosition - fadeStart).toFloat() / actualFadeDuration).coerceIn(0f, 1f)
                     val (outgoing, incoming, safetyGain) = crossfadeGains(presetProvider(), progress)
                     player.volume = baseVolumeProvider(mediaId) * outgoing * safetyGain
                     secondary.volume = baseVolumeProvider(nextItem.mediaId) * incoming * safetyGain
+                    if (incoming > 0f && !incomingStarted) {
+                        incomingStarted = true
+                        secondary.play()
+                    }
                     visualProgress = progress
                     delay(20L)
                 }
@@ -220,7 +255,7 @@ internal class CrossfadeController(
         val nextId = mediaItem?.mediaId
         val nextPosition = crossfadeHandoffPosition(
             reason = reason, expectedMediaId = overlapNextMediaId, actualMediaId = nextId,
-            secondaryReady = overlapMediaId != null && secondary != null && secondary.playbackState == Player.STATE_READY && secondary.playerError == null,
+            secondaryReady = overlapMediaId != null && secondary != null && secondary.isPlaying && secondary.isCurrentMediaItemSeekable && secondary.playerError == null,
             secondaryPositionMs = secondary?.currentPosition ?: 0L,
             durationMs = player.duration,
         )
@@ -271,7 +306,9 @@ internal class CrossfadeController(
         return when (preset) {
             CrossfadePreset.EQUAL_POWER -> {
                 val angle = p * (Math.PI.toFloat() / 2f)
-                Triple(cos(angle), sin(angle), EQUAL_POWER_GAIN)
+                val outgoing = cos(angle)
+                val incoming = sin(angle)
+                Triple(outgoing, incoming, safeOverlapGain(outgoing, incoming))
             }
             CrossfadePreset.LINEAR -> Triple(1f - p, p, 1f)
             CrossfadePreset.SMOOTH -> {
@@ -280,7 +317,7 @@ internal class CrossfadeController(
             }
             CrossfadePreset.LONG_BLEND -> {
                 val smooth = p * p * p * (p * (p * 6f - 15f) + 10f)
-                Triple(1f - smooth, smooth, .92f)
+                Triple(1f - smooth, smooth, 1f - .08f * 4f * p * (1f - p))
             }
             CrossfadePreset.QUICK_CUT -> {
                 val cut = ((p - .65f) / .35f).coerceIn(0f, 1f)
@@ -289,7 +326,4 @@ internal class CrossfadeController(
         }
     }
 
-    private companion object {
-        const val EQUAL_POWER_GAIN = 0.70710677f
-    }
 }

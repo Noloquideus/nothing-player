@@ -7,6 +7,28 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Application-owned state shared by the Android service and its controller. */
 class PlaybackRuntime {
+    // Controller preferences; the service alone owns the overlap player and timed loop.
+    internal var crossfadeEnabled = false
+    internal var crossfadeDurationMs = 4_000L
+    internal var crossfadePreset = CrossfadePreset.EQUAL_POWER
+    internal var trackCrossfades: Map<String, CrossfadeConfig> = emptyMap()
+    internal var trackEqualizers: Map<String, EqualizerSettings?> = emptyMap()
+    internal var crossfadeProgress: Float? = null
+    internal var cancelCrossfade: (() -> Unit)? = null
+    internal var radioReconnecting = false
+    internal var playLoop = TrackLoop()
+    internal var pendingPlayNext: PendingPlayNext? = null
+
+    internal fun effectiveCrossfade(mediaId: String?): ResolvedCrossfade {
+        val override = mediaId?.let(trackCrossfades::get)
+        return ResolvedCrossfade(
+            enabled = !PureAudioState.suppressCrossfade && !playLoop.isActiveFor(mediaId) &&
+                (override?.enabled ?: crossfadeEnabled),
+            durationMs = (override?.durationMs ?: crossfadeDurationMs).coerceIn(1_000L, 12_000L),
+            overridden = override?.enabled != null,
+        )
+    }
+
     private val _audioSessionId = MutableStateFlow(0)
     val audioSessionId = _audioSessionId.asStateFlow()
 
@@ -82,6 +104,11 @@ class PlaybackRuntime {
     fun serviceStopped() {
         _isPlaying.value = false
         _audioSessionId.value = 0
+        crossfadeProgress = null
+        radioReconnecting = false
+        playLoop = TrackLoop()
+        pendingPlayNext = null
+        cancelCrossfade = null
         resetSignalMetrics()
     }
 }

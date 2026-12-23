@@ -25,7 +25,6 @@ class WidgetActionReceiver : BroadcastReceiver() {
             pressLock.withLock {
                 val app = context.applicationContext as NothingPlayerApplication
                 val playback = app.playback
-                val wasConnected = playback.state.value.isConnected
                 try {
                     playback.connect()
                     val ready = withTimeoutOrNull(6_000L) {
@@ -50,7 +49,6 @@ class WidgetActionReceiver : BroadcastReceiver() {
                         ACTION_NEXT -> playback.next()
                     }
                 } finally {
-                    if (!wasConnected && !app.activityVisible) playback.disconnect()
                     pending.finish()
                 }
             }
