@@ -48,6 +48,10 @@ The installable APK is generated at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## Architecture
+
+See [module boundaries and Desktop design](docs/architecture.md). Common JVM modules are built and tested separately from Android-specific adapters.
+
 ## Online listening
 
 Browse connected streaming sources, import playlist metadata and resolve songs to available sources. See the [online library guide](docs/online-library.md) for supported exports, Spotify authorization and YouTube playlist import.

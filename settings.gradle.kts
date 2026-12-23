@@ -16,4 +16,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NothingPlayer"
-include(":app")
+if (!providers.gradleProperty("coreOnly").map(String::toBoolean).getOrElse(false)) {
+    include(":app")
+}
+include(":core:audio", ":core:library", ":core:playback", ":core:visualization")

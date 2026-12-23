@@ -37,7 +37,7 @@ jobs:
       - name: Verify debug build
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintVitalRelease; then
+            if ./gradlew --no-daemon :core:audio:test :core:library:test :core:playback:test :core:visualization:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintVitalRelease; then
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then

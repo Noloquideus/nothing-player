@@ -1,6 +1,9 @@
 package dev.noloquideus.nothingplayer.settings
 
-import dev.noloquideus.nothingplayer.progress.*
+import dev.noloquideus.nothingplayer.progress.ProgressBarSettings
+import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
+import dev.noloquideus.nothingplayer.progress.ProgressReactionMode
+import dev.noloquideus.nothingplayer.progress.PROGRESS_THEME_ACCENT
 import dev.noloquideus.nothingplayer.glyph.LiveCoverBands
 import dev.noloquideus.nothingplayer.ui.components.ProgressVisualFrame
 import org.junit.Assert.*

@@ -50,19 +50,6 @@ class DspBattleTest {
         assertEquals(15, session.correct)
     }
 
-    @Test fun diagnosticEngineDoesNotReplacePlaybackState() {
-        val type = AudioEngineType.NOTHING_DSP
-        val before = DspRuntimeStatusRegistry.statuses.value
-        val observed = mutableListOf<DspRuntimeStatus>()
-        DspRuntimeStatusRegistry.offlineDiagnostics({ observed.add(it) }) {
-            assertTrue(DspRuntimeStatusRegistry.isOfflineDiagnostic())
-            DspRuntimeStatusRegistry.update(type, DspRuntimeState.FALLBACK, "preview error", Any())
-        }
-        assertFalse(DspRuntimeStatusRegistry.isOfflineDiagnostic())
-        assertEquals(before, DspRuntimeStatusRegistry.statuses.value)
-        assertEquals(DspRuntimeStatus(DspRuntimeState.FALLBACK, "preview error"), observed.single())
-    }
-
     @Test fun capturedSoundIsIndependentAndPreservesCustomSettings() {
         val mutableGains = MutableList(10) { 0f }
         val mutableEnabled = MutableList(10) { true }

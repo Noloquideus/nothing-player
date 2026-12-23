@@ -151,6 +151,11 @@ val packageChangelog by tasks.registering(Copy::class) {
 tasks.named("preBuild").configure { dependsOn(packageLameLicense, packageRecognitionLicenses, packageLoudnessLicenses, packageChangelog) }
 
 dependencies {
+    implementation(project(":core:audio"))
+    implementation(project(":core:library"))
+    implementation(project(":core:playback"))
+    implementation(project(":core:visualization"))
+
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))
 
     implementation(platform(libs.compose.bom))
