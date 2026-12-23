@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_wrapped_name">Nothing Player — Статистика</string>
+    <string name="widget_wrapped_description">Время прослушивания, топ-исполнитель и активность по часам за сегодня</string>
+    <string name="widget_wrapped_title">СТАТИСТИКА</string>
+    <string name="widget_wrapped_today">СЕГОДНЯ</string>
+    <string name="widget_wrapped_listened">ПРОСЛУШАНО</string>
+    <string name="widget_wrapped_top_artist">ТОП-ИСПОЛНИТЕЛЬ</string>
+    <string name="widget_wrapped_hourly">ПО ЧАСАМ</string>
+    <string name="widget_wrapped_no_artist">—</string>
+    <string name="widget_wrapped_empty">Сегодня не слушали</string>
+    <string name="widget_wrapped_no_hour_history">Нет истории по часам</string>
+    <string name="widget_wrapped_unavailable">История недоступна</string>
+    <string name="widget_wrapped_initial_time">0 сек</string>
+    <string name="widget_wrapped_duration_hm">%1$d ч %2$d мин</string>
+    <string name="widget_wrapped_duration_m">%1$d мин</string>
+    <string name="widget_wrapped_duration_s">%1$d сек</string>
+    <string name="widget_wrapped_hour_detail">%1$02d:00, %2$s</string>
+    <string name="widget_wrapped_chart_description">Активность по часам: %1$s</string>
+</resources>

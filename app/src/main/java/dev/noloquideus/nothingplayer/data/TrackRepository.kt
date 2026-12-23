@@ -162,6 +162,7 @@ class TrackRepository(
                 recordListeningTime(update.time)
                 update.start?.let { recordPlayStart(it.trackUri, it.day, it.wallMs) }
             }
+            dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.refresh(context)
         }
     }
 
@@ -175,6 +176,7 @@ class TrackRepository(
                 dao.clearListeningCounters()
             }
             listeningGeneration++
+            dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.refresh(context, immediate = true)
         }
     }
 
@@ -765,6 +767,9 @@ class TrackRepository(
     }
 
     private suspend fun persistLyrics(uri: String) {
+        if (dev.noloquideus.nothingplayer.widget.LyricsLiveWidgetProvider.hasWidgets(context)) {
+            dev.noloquideus.nothingplayer.widget.LyricsLiveWidgetProvider.refresh(context, force = true)
+        }
         dao.getByUri(uri)?.let { row ->
             if (bundles.isManaged(row.localFilePath)) bundles.sync(row.localFilePath, row.artwork, row.lyrics, row.lyricsLrc)
             else protection.saveLyrics(row)

@@ -20,6 +20,9 @@ interface ListeningHourDao {
     @Query("SELECT * FROM listening_hours ORDER BY day DESC, hour ASC")
     fun observeAll(): Flow<List<ListeningHourEntity>>
 
+    @Query("SELECT * FROM listening_hours WHERE day = :day ORDER BY hour ASC")
+    suspend fun getForDay(day: Long): List<ListeningHourEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfMissing(row: ListeningHourEntity)
 

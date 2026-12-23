@@ -16,6 +16,8 @@ import dev.noloquideus.nothingplayer.ui.NothingPlayerApp
 import dev.noloquideus.nothingplayer.ui.theme.NothingPlayerTheme
 import dev.noloquideus.nothingplayer.performance.PerformanceMonitor
 
+internal val lyricsWidgetOpenRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as NothingPlayerApplication
     private lateinit var performanceMonitor: PerformanceMonitor
@@ -72,6 +74,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleImportCallback(intent: Intent?) {
+        if (intent?.action == dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.ACTION_OPEN_WRAPPED) {
+            dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.openRequest.value = true
+            intent.action = null
+        }
+        if (intent?.action == "dev.noloquideus.nothingplayer.widget.OPEN_LYRICS") {
+            lyricsWidgetOpenRequest.value = true
+            intent.action = null
+        }
         val uri = intent?.data ?: return
         if (intent.action == Intent.ACTION_VIEW && uri.scheme == "$packageName.spotify" && uri.host == "import") {
             app.remoteMusicViewModel.completeSpotifyImport(uri)

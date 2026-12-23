@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_lyrics_live_name">Nothing Player · Lyrics Live</string>
+    <string name="widget_lyrics_live_description">Current and next synchronized lyrics, with playback progress</string>
+    <string name="widget_lyrics_live_title">LYRICS LIVE</string>
+    <string name="widget_lyrics_live_playing">LYRICS LIVE · PLAYING</string>
+    <string name="widget_lyrics_live_paused">LYRICS LIVE · PAUSED</string>
+    <string name="widget_lyrics_live_empty">No track playing</string>
+    <string name="widget_lyrics_live_open_player">Tap to open the player</string>
+    <string name="widget_lyrics_live_untimed">Only plain lyrics available</string>
+    <string name="widget_lyrics_live_unavailable">No synchronized lyrics</string>
+    <string name="widget_lyrics_live_add_lrc">Open the player to add timed lyrics</string>
+    <string name="widget_lyrics_live_intro">Intro…</string>
+    <string name="widget_lyrics_live_instrumental">Instrumental…</string>
+    <string name="widget_lyrics_live_buffering">LYRICS LIVE · BUFFERING</string>
+</resources>

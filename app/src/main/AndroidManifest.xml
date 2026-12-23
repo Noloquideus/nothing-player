@@ -65,6 +65,29 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_recognition_info" />
         </receiver>
 
+        <activity android:name=".widget.DspQuickWidgetActivity" android:exported="false" />
+        <receiver android:name=".widget.DspQuickWidgetProvider" android:label="@string/widget_dsp_quick_name" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dsp_quick_info" />
+        </receiver>
+        <receiver android:name=".widget.LyricsLiveWidgetProvider" android:label="@string/widget_lyrics_live_name" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lyrics_live_info" />
+        </receiver>
+        <receiver android:name=".widget.MusicRadarWidgetProvider" android:label="@string/widget_music_radar_name" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_music_radar_info" />
+        </receiver>
+        <receiver android:name=".widget.ListeningWrappedWidgetProvider" android:label="@string/widget_wrapped_name" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wrapped_info" />
+        </receiver>
+
         <receiver android:name=".widget.MusicControlWidgetProvider" android:label="@string/widget_control_description" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_control_info" />

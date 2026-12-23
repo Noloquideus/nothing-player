@@ -6,7 +6,12 @@ All notable changes to Nothing Player are documented here.
 
 ### Added
 
+- Add DSP Quick Switch (2×2) with two configurable EQ/device-profile shortcuts and confirmed session-only Pure Audio; Lyrics Live (4×2) with current/next saved LRC cues, playback progress and one-tap opening; Music Radar (2×2) for randomly playing local tracks or albums; Listening Wrapped (4×2) with actual daily listening time, top artist and hour activity.
 - Add a 2×2 Recognize home-screen widget using the selected recognition button design and current theme. Tap opens Recognize and starts listening after foreground and microphone permission checks; launcher artwork updates automatically on style changes.
+
+### Fixed
+
+- Refresh playback widgets immediately on play/pause, seek, track change and updated media metadata, serialize rapid control taps across receiver instances while retaining the existing Vinyl and compact artwork designs.
 
 ## [0.10.47] - 2026-12-23
 

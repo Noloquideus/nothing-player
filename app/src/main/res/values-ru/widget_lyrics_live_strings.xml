@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_lyrics_live_name">Nothing Player · Текст песни</string>
+    <string name="widget_lyrics_live_description">Текущая и следующая строки текста с прогрессом песни</string>
+    <string name="widget_lyrics_live_title">ТЕКСТ ПЕСНИ</string>
+    <string name="widget_lyrics_live_playing">ТЕКСТ ПЕСНИ · ИГРАЕТ</string>
+    <string name="widget_lyrics_live_paused">ТЕКСТ ПЕСНИ · ПАУЗА</string>
+    <string name="widget_lyrics_live_empty">Трек не воспроизводится</string>
+    <string name="widget_lyrics_live_open_player">Нажмите, чтобы открыть плеер</string>
+    <string name="widget_lyrics_live_untimed">Только обычный текст</string>
+    <string name="widget_lyrics_live_unavailable">Нет синхронного текста</string>
+    <string name="widget_lyrics_live_add_lrc">Добавьте LRC в плеере</string>
+    <string name="widget_lyrics_live_intro">Вступление…</string>
+    <string name="widget_lyrics_live_instrumental">Инструментал…</string>
+    <string name="widget_lyrics_live_buffering">ТЕКСТ ПЕСНИ · ЗАГРУЗКА</string>
+</resources>

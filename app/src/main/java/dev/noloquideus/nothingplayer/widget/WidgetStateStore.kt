@@ -10,10 +10,11 @@ import java.io.ByteArrayOutputStream
 class WidgetStateStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun update(player: Player) {
+    fun update(player: Player, refreshArtwork: Boolean = false) {
         val item = player.currentMediaItem
-        val title = item?.mediaMetadata?.title?.toString().orEmpty()
-        val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
+        val metadata = if (item != null) player.mediaMetadata else null
+        val title = (metadata?.title ?: item?.mediaMetadata?.title)?.toString().orEmpty()
+        val artist = (metadata?.artist ?: item?.mediaMetadata?.artist)?.toString().orEmpty()
         val mediaId = item?.mediaId.orEmpty()
         val artworkChanged = prefs.getString(KEY_MEDIA_ID, null) != mediaId ||
             prefs.getString(KEY_TITLE, null) != title || prefs.getString(KEY_ARTIST, null) != artist
@@ -24,7 +25,7 @@ class WidgetStateStore(context: Context) {
             .putBoolean(KEY_PLAYING, player.isPlaying)
             .putLong(KEY_POSITION, player.currentPosition.coerceAtLeast(0L))
             .putLong(KEY_DURATION, player.duration.coerceAtLeast(0L))
-        if (artworkChanged) edit.putString(KEY_ARTWORK, item?.mediaMetadata?.artworkData?.let(::smallArtwork))
+        if (artworkChanged || refreshArtwork) edit.putString(KEY_ARTWORK, (metadata?.artworkData ?: item?.mediaMetadata?.artworkData)?.let(::smallArtwork))
         edit.apply()
     }
 

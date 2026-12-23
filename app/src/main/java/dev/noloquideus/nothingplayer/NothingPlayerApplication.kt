@@ -229,6 +229,7 @@ class NothingPlayerApplication : Application() {
             (device?.applyCorrectionTo(base) ?: base).withStudioImpulse(convolution.impulse)
         }.distinctUntilChangedBy { it }
             .collectIn(applicationScope, playbackRuntime::applyEqualizer)
+        dev.noloquideus.nothingplayer.widget.DspQuickWidgetProvider.observe(this, applicationScope)
     }
 
     private data class QueueSnapshot(

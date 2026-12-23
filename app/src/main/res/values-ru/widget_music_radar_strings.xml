@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_music_radar_name">Nothing Player — Music Radar</string>
+    <string name="widget_music_radar_description">Случайный локальный трек или альбом в одно нажатие</string>
+    <string name="widget_music_radar_title">MUSIC RADAR</string>
+    <string name="widget_music_radar_idle">Локальная музыка</string>
+    <string name="widget_music_radar_track">↗ ТРЕК</string>
+    <string name="widget_music_radar_album">◎ АЛЬБОМ</string>
+    <string name="widget_music_radar_track_description">Воспроизвести случайный локальный трек</string>
+    <string name="widget_music_radar_album_description">Воспроизвести случайный локальный альбом</string>
+    <string name="widget_music_radar_scanning">Поиск…</string>
+    <string name="widget_music_radar_empty_tracks">Нет доступных треков</string>
+    <string name="widget_music_radar_empty_albums">Нет доступных альбомов</string>
+    <string name="widget_music_radar_retry">Повторите попытку</string>
+    <string name="widget_music_radar_storage_busy">Хранилище занято</string>
+    <string name="widget_music_radar_queued">Выбрано</string>
+</resources>

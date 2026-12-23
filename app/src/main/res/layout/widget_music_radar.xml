@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="8dp" android:background="@drawable/widget_background">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_music_radar_title" android:textColor="#F4F4F4" android:fontFamily="monospace"
+        android:textStyle="bold" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/music_radar_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_music_radar_idle" android:textColor="#C4C4C4" android:textSize="10sp"
+        android:maxLines="1" android:ellipsize="end" android:layout_marginBottom="4dp" />
+    <TextView android:id="@+id/music_radar_track" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center" android:text="@string/widget_music_radar_track"
+        android:contentDescription="@string/widget_music_radar_track_description" android:background="@drawable/widget_music_radar_button"
+        android:textColor="#F4F4F4" android:fontFamily="monospace" android:textStyle="bold" android:textSize="13sp" />
+    <TextView android:id="@+id/music_radar_album" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:layout_marginTop="4dp" android:gravity="center" android:text="@string/widget_music_radar_album"
+        android:contentDescription="@string/widget_music_radar_album_description" android:background="@drawable/widget_music_radar_button"
+        android:textColor="#FF3933" android:fontFamily="monospace" android:textStyle="bold" android:textSize="13sp" />
+</LinearLayout>

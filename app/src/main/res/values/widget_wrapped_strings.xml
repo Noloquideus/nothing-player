@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_wrapped_name">Nothing Player — Listening Wrapped</string>
+    <string name="widget_wrapped_description">Today’s listening time, top artist and hourly activity</string>
+    <string name="widget_wrapped_title">LISTENING WRAPPED</string>
+    <string name="widget_wrapped_today">TODAY</string>
+    <string name="widget_wrapped_listened">LISTENED</string>
+    <string name="widget_wrapped_top_artist">TOP ARTIST</string>
+    <string name="widget_wrapped_hourly">HOURLY ACTIVITY</string>
+    <string name="widget_wrapped_no_artist">—</string>
+    <string name="widget_wrapped_empty">No listening today</string>
+    <string name="widget_wrapped_no_hour_history">No hourly history</string>
+    <string name="widget_wrapped_unavailable">History unavailable</string>
+    <string name="widget_wrapped_initial_time">0 sec</string>
+    <string name="widget_wrapped_duration_hm">%1$d h %2$d min</string>
+    <string name="widget_wrapped_duration_m">%1$d min</string>
+    <string name="widget_wrapped_duration_s">%1$d sec</string>
+    <string name="widget_wrapped_hour_detail">%1$02d:00, %2$s</string>
+    <string name="widget_wrapped_chart_description">Hourly listening: %1$s</string>
+</resources>

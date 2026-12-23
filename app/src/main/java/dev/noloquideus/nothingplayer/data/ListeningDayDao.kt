@@ -18,6 +18,9 @@ interface ListeningDayDao {
     @Query("SELECT * FROM listening_days")
     suspend fun getAll(): List<ListeningDayEntity>
 
+    @Query("SELECT * FROM listening_days WHERE day = :day")
+    suspend fun getForDay(day: Long): List<ListeningDayEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfMissing(row: ListeningDayEntity)
 

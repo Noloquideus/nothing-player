@@ -11,16 +11,18 @@ object WidgetUpdater {
     private var lastPublish = 0L
     private const val MIN_PUBLISH_INTERVAL_MS = 800L
 
-    fun publish(context: Context, player: Player) {
-        WidgetStateStore(context).update(player)
+    fun publish(context: Context, player: Player, force: Boolean = false, refreshArtwork: Boolean = false) {
+        WidgetStateStore(context).update(player, refreshArtwork)
+        LyricsLiveWidgetProvider.publish(context, player)
         val now = SystemClock.elapsedRealtime()
-        if (now - lastPublish < MIN_PUBLISH_INTERVAL_MS) return
+        if (!force && now - lastPublish < MIN_PUBLISH_INTERVAL_MS) return
         lastPublish = now
         refresh(context)
     }
 
     fun stopped(context: Context) {
         WidgetStateStore(context).setStopped()
+        LyricsLiveWidgetProvider.stopped(context)
         refresh(context)
     }
 

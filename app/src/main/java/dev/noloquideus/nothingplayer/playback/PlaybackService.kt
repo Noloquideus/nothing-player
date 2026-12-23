@@ -248,8 +248,10 @@ class PlaybackService : MediaLibraryService() {
                     val meaningful = events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
                         events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
                         events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
-                        events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
-                    if (meaningful) WidgetUpdater.publish(this@PlaybackService, player)
+                        events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) ||
+                        events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                        events.contains(Player.EVENT_MEDIA_METADATA_CHANGED)
+                    if (meaningful) WidgetUpdater.publish(this@PlaybackService, player, force = true, refreshArtwork = events.contains(Player.EVENT_MEDIA_METADATA_CHANGED))
                 }
             })
         }
@@ -347,9 +349,14 @@ class PlaybackService : MediaLibraryService() {
             if (!PureAudioState.suppressCrossfade) equalizer.apply(it)
         } }
         widgetJob = widgetScope.launch {
+            var fullTick = false
             while (isActive) {
-                delay(2_000L)
-                if (player.isPlaying) WidgetUpdater.publish(this@PlaybackService, player)
+                delay(1_000L)
+                fullTick = !fullTick
+                if (player.isPlaying) {
+                    if (fullTick) WidgetUpdater.publish(this@PlaybackService, player)
+                    else dev.noloquideus.nothingplayer.widget.LyricsLiveWidgetProvider.publish(this@PlaybackService, player)
+                }
             }
         }
     }

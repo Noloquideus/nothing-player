@@ -110,7 +110,7 @@ import dev.noloquideus.nothingplayer.settings.trNow
 
 private enum class PlayerPanel { MAIN, LYRICS, AUDIO, EQUALIZER, GLYPH }
 @Composable
-fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenQueueBuilder: () -> Unit = {}, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false, sharedArtworkModifier: Modifier = Modifier, sharedTitleModifier: Modifier = Modifier) {
+fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel, equalizerViewModel: EqualizerViewModel, onBack: () -> Unit, onOpenGlyph: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenQueueBuilder: () -> Unit = {}, onEditTrack: (Track) -> Unit, progressBarSettings: ProgressBarSettingsRepository, openAudioOnStart: Boolean = false, sharedArtworkModifier: Modifier = Modifier, sharedTitleModifier: Modifier = Modifier, openLyricsRequest: Boolean = false, onLyricsOpened: () -> Unit = {}) {
     val track by viewModel.currentTrack.collectAsStateWithLifecycle()
     val playback by viewModel.playbackState.collectAsStateWithLifecycle()
     val frame by glyphViewModel.frame.collectAsStateWithLifecycle()
@@ -130,6 +130,12 @@ fun NowPlayingScreen(viewModel: PlayerViewModel, glyphViewModel: GlyphViewModel,
     val eqSettings by equalizerViewModel.settings.collectAsStateWithLifecycle()
     val globalProgress by progressBarSettings.settings.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.progress.ProgressBarSettings())
     var panel by remember { mutableStateOf(if (openAudioOnStart) PlayerPanel.AUDIO else PlayerPanel.MAIN) }
+    LaunchedEffect(openLyricsRequest) {
+        if (openLyricsRequest) {
+            panel = PlayerPanel.LYRICS
+            onLyricsOpened()
+        }
+    }
     val effectiveProgress = globalProgress.copy(
         barStyle = track?.progressBarStyle?.let { runCatching { ProgressBarStyle.valueOf(it) }.getOrNull() } ?: globalProgress.barStyle,
         segmentStyle = track?.progressSegmentStyle?.let { runCatching { ProgressSegmentStyle.valueOf(it) }.getOrNull() } ?: globalProgress.segmentStyle,

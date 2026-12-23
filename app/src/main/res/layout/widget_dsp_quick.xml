@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:orientation="vertical" android:padding="8dp">
+    <TextView android:id="@+id/dsp_quick_header" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical"
+        android:fontFamily="monospace" android:textStyle="bold" android:letterSpacing="0.08"
+        android:textColor="#F5F5F5" android:textSize="10sp" android:singleLine="true" android:ellipsize="end"
+        android:text="@string/dsp_quick_header" android:contentDescription="@string/dsp_quick_configure" />
+    <TextView android:id="@+id/dsp_quick_first" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1.5" android:layout_marginTop="3dp"
+        android:background="@drawable/widget_dsp_quick_button_background" android:gravity="center_vertical"
+        android:fontFamily="sans-serif-medium" android:paddingStart="6dp" android:paddingEnd="4dp" android:textColor="#F5F5F5"
+        android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:text="@string/dsp_quick_headphones" />
+    <TextView android:id="@+id/dsp_quick_second" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1.5" android:layout_marginTop="3dp"
+        android:background="@drawable/widget_dsp_quick_button_background" android:gravity="center_vertical"
+        android:fontFamily="sans-serif-medium" android:paddingStart="6dp" android:paddingEnd="4dp" android:textColor="#F5F5F5"
+        android:textSize="11sp" android:singleLine="true" android:ellipsize="end" android:text="@string/dsp_quick_speaker" />
+    <TextView android:id="@+id/dsp_quick_pure" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1.5" android:layout_marginTop="3dp"
+        android:background="@drawable/widget_dsp_quick_button_background" android:gravity="center_vertical"
+        android:fontFamily="monospace" android:paddingStart="6dp" android:paddingEnd="4dp" android:textColor="#F5F5F5"
+        android:textSize="10sp" android:singleLine="true" android:ellipsize="end" android:text="@string/dsp_quick_pure_off" />
+</LinearLayout>

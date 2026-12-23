@@ -204,6 +204,19 @@ fun NothingPlayerApp(
             navController.navigate(Routes.Identify) { launchSingleTop = true }
         }
     }
+    val wrappedRequest by dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.openRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(wrappedRequest, currentRoute) {
+        if (wrappedRequest && currentRoute != null) {
+            dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.openRequest.value = false
+            if (currentRoute != Routes.Wrapped) navController.navigate(Routes.Wrapped) { launchSingleTop = true }
+        }
+    }
+    val lyricsWidgetRequest by dev.noloquideus.nothingplayer.lyricsWidgetOpenRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(lyricsWidgetRequest, currentRoute) {
+        if (lyricsWidgetRequest && currentRoute != null && currentRoute != Routes.Player) {
+            navController.navigate(Routes.Player) { launchSingleTop = true }
+        }
+    }
     val runtime = (LocalContext.current.applicationContext as NothingPlayerApplication).playbackRuntime
     LaunchedEffect(currentRoute) {
         runtime.setSignalMonitoring(currentRoute in setOf(Routes.Studio, Routes.AudioLab, Routes.SignalPath, Routes.SmartGain))
@@ -372,6 +385,8 @@ fun NothingPlayerApp(
                 onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
                 onEditTrack = editTrack,
                 progressBarSettings = progressBarSettings,
+                openLyricsRequest = lyricsWidgetRequest && currentRoute == Routes.Player,
+                onLyricsOpened = { dev.noloquideus.nothingplayer.lyricsWidgetOpenRequest.value = false },
             )
         }
         composable(Routes.PlayerAudio) {
