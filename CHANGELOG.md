@@ -4,7 +4,12 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.46] - 2026-12-23
+
 ### Changed
+
+- Replace imported and long designed FIR overlap-save transforms with causal non-uniform partitioned convolution: a small direct head, precomputed fixed FFT tiers capped at 4096 points, reusable channel/work buffers, and in-place processing without added block latency. Preserve arbitrary callback sizes, stereo and complete drain tails. On a Nothing Phone (4a) Pro, the warmed 32,768-tap stereo / 256-frame synthetic comparison measured 8.47 → 0.47 ms mean per block (18×); see [benchmark details](docs/fir-safety-benchmark.md).
+- Harden Smart Gain against stale settings and DSP transitions with per-chain safety caps, guarded DSP configuration acceptance, prepared FIR peak bounds and ramped ordinary gain changes. Show observed app-PCM clipping/headroom separately from estimated reserves; no guarantee for system effects, unobserved hardware or all signal peaks.
 
 - Match Smart Gain, DSP Battle, Signal Path and Pure Audio to the Studio instrument tiles with theme-aware meters and signal diagrams. Live indicators use measured/reportable state; the A/B illustration is schematic.
 

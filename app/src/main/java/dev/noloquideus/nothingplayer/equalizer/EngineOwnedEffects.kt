@@ -91,11 +91,12 @@ internal class EngineOwnedEffects(
     }
 
 
-    fun processInto(input: FloatArray, output: FloatArray): Int {
-        if (input.isEmpty()) return 0
+    fun processInto(input: FloatArray, output: FloatArray, sampleCount: Int = input.size): Int {
+        require(sampleCount in 0..minOf(input.size, output.size))
+        if (sampleCount == 0) return 0
         ensureFilters()
         val frame = frameScratch
-        val frames = input.size / channels
+        val frames = sampleCount / channels
         for (index in 0 until frames) {
             for (channel in 0 until channels) frame[channel] = input[index * channels + channel]
             processFrame(frame)

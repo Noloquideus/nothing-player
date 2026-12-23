@@ -142,6 +142,8 @@ class PlaybackConnection(
     val smartGainPreferences = SmartGainPreferences(appContext)
     private val _smartGainResult = MutableStateFlow(SmartGainResult())
     val smartGainResult: StateFlow<SmartGainResult> = _smartGainResult.asStateFlow()
+    val smartGainLive = runtime.smartGainLive
+    val smartGainOutputMetrics = runtime.signalMetrics
 
     private data class GainPlanInput(
         val settings: SmartGainSettings,
@@ -149,35 +151,29 @@ class PlaybackConnection(
         val collection: Set<String>?,
         val profiles: List<AudioDnaEntity>,
         val currentSettings: EqualizerSettings,
+        val globalSettings: EqualizerSettings,
     )
 
     init {
+        runtime.setSmartGainPreferences(smartGainPreferences.settings.value)
         scope.launch {
             val db = AppDatabase.get(appContext)
             val albumMembers = combine(_activeAlbumId, db.albumDao().observeAllTracks()) { id, members ->
                 id?.let { active -> members.filter { it.albumId == active }.map { it.trackUri }.toSet() }
             }
-            var previousEq: EqualizerSettings? = null
+            val eqSnapshots = combine(runtime.equalizerSettings, runtime.globalEqualizerSettings) { eq, global -> eq to global }
             combine(smartGainPreferences.settings, smartGainQueue, albumMembers,
-                db.audioDnaDao().observeAll(), runtime.equalizerSettings
+                db.audioDnaDao().observeAll(), eqSnapshots
             ) { settings, queue, members, profiles, eq ->
-                GainPlanInput(settings, queue, members, profiles, eq)
+                GainPlanInput(settings, queue, members, profiles, eq.first, eq.second)
             }.collectLatest { input ->
                 if (input.settings.mode == SmartGainMode.OFF || input.queue.tracks.isEmpty()) {
                     runtime.setSmartGainPlans(emptyMap())
                     updateSmartGainResult(_controller.value?.currentMediaItem?.mediaId)
                     return@collectLatest
                 }
-                // During coefficient recalculation don't retain an old positive
-                // gain after a potentially stronger EQ or output profile.
-                if (previousEq != input.currentSettings && input.settings.autoHeadroom) {
-                    runtime.setSmartGainPlans(runtime.smartGainPlans.value.mapValues { (_, v) ->
-                        if (v.appliedDb > 0f) v.copy(appliedDb = 0f) else v
-                    })
-                }
-                previousEq = input.currentSettings
                 val device = deviceProfileProvider()
-                val base = baseEqualizerProvider()
+                val base = input.globalSettings
                 val plans = withContext(Dispatchers.Default) {
                     SmartGainPlanner.plans(
                         input.settings, input.queue.tracks, input.profiles,
@@ -187,7 +183,9 @@ class PlaybackConnection(
                         (device?.applyCorrectionTo(trackBase) ?: trackBase).withStudioImpulse()
                     }
                 }
-                if (smartGainQueue.value == input.queue && smartGainPreferences.settings.value == input.settings) {
+                if (smartGainQueue.value == input.queue && smartGainPreferences.settings.value == input.settings &&
+                    runtime.equalizerSettings.value == input.currentSettings && runtime.globalEqualizerSettings.value == base &&
+                    deviceProfileProvider() == device) {
                     runtime.setSmartGainPlans(plans)
                     updateSmartGainResult(_controller.value?.currentMediaItem?.mediaId)
                 }
@@ -206,6 +204,7 @@ class PlaybackConnection(
 
     fun setSmartGainSettings(value: SmartGainSettings) {
         smartGainPreferences.set(value)
+        runtime.setSmartGainPreferences(smartGainPreferences.settings.value)
         if (value.mode == SmartGainMode.OFF) runtime.setSmartGainPlans(emptyMap())
         updateSmartGainResult(_controller.value?.currentMediaItem?.mediaId)
     }

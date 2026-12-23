@@ -46,11 +46,14 @@ import java.util.Locale
 
 /** Same instrument-panel layout as EQ, Audio Lab and Acoustic Lab. */
 @Composable
-internal fun StudioSmartGainTile(playback: PlaybackConnection, onClick: () -> Unit, modifier: Modifier) {
+internal fun StudioSmartGainTile(playback: PlaybackConnection, runtime: PlaybackRuntime, playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val settings by playback.smartGainPreferences.settings.collectAsStateWithLifecycle()
     val result by playback.smartGainResult.collectAsStateWithLifecycle()
+    val live by runtime.smartGainLive.collectAsStateWithLifecycle()
     val enabled = settings.mode != SmartGainMode.OFF
     val measured = result.measuredLufs?.takeIf { enabled && it.isFinite() }
+    val active = enabled && playing && live.available
+    val gain = if (active) live.currentGainDb else result.appliedDb
     StudioNamedTile(DesignTile.STUDIO_SMART_GAIN, tr("SMART GAIN"), onClick, modifier) {
         val accent = LocalStudioAccent.current
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -68,7 +71,7 @@ internal fun StudioSmartGainTile(playback: PlaybackConnection, onClick: () -> Un
                 }
                 measured?.let { lufs ->
                     val original = x(lufs)
-                    val adjusted = x(lufs + result.appliedDb)
+                    val adjusted = x(lufs + gain)
                     drawRoundRect(muted.copy(alpha = .78f), Offset(left, h * .34f - railH / 2f), Size((original-left).coerceAtLeast(0f), railH), CornerRadius(railH/2f))
                     drawRoundRect(accent, Offset(left, h * .68f - railH / 2f), Size((adjusted-left).coerceAtLeast(0f), railH), CornerRadius(railH/2f))
                 }
@@ -79,9 +82,15 @@ internal fun StudioSmartGainTile(playback: PlaybackConnection, onClick: () -> Un
                 }
             }
             StudioInstrumentFooter(
-                tr(if (!enabled) "OFF" else if (measured == null || result.source == SmartGainSource.UNMEASURED) "WAITING" else "GAIN"),
-                if (measured == null) "${settings.targetLufs.toInt()} LUFS" else String.format(Locale.US, "%+.1f dB", result.appliedDb),
-                if (enabled && measured != null) accent else muted,
+                tr(when {
+                    !enabled -> "OFF"
+                    active && live.guarding -> "GUARD"
+                    active -> "LIVE"
+                    measured == null || result.source == SmartGainSource.UNMEASURED -> "WAITING"
+                    else -> "PLAN"
+                }),
+                if (measured == null && !active) "${settings.targetLufs.toInt()} LUFS" else String.format(Locale.US, "%+.1f dB", gain),
+                if (enabled && (measured != null || active)) accent else muted,
             )
         }
     }

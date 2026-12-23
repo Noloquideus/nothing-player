@@ -1878,5 +1878,18 @@
   "DUPLICATE CANDIDATE": "КАНДИДАТ НА УДАЛЕНИЕ",
   "PAUSED": "ПАУЗА",
   "ACCEPTED": "ПРИНЯТО",
-  "CONFIGURED": "НАСТРОЕНО"
+  "CONFIGURED": "НАСТРОЕНО",
+  "LIVE PCM / PROTECTION": "PCM / ЗАЩИТА В РЕАЛЬНОМ ВРЕМЕНИ",
+  "LIVE GAIN": "ТЕКУЩЕЕ УСИЛЕНИЕ",
+  "POST-DSP PEAK": "ПИК ПОСЛЕ DSP",
+  "CLIPPING": "КЛИППИНГ",
+  "Protective attenuation while DSP or measurement is unverified": "Защитное ослабление, пока DSP или измерение не подтверждены",
+  "Live estimated headroom reserve": "Текущая оценка запаса по уровню",
+  "Meter window incomplete; clipping may have been missed": "Окно измерения неполное: клиппинг мог быть пропущен",
+  "System AudioFX is outside the PCM meter": "Системные AudioFX не входят в измерение PCM",
+  "No full-track measurement; no normalization boost": "Нет замера всего трека: усиление нормализации не применяется",
+  "Smart Gain uses measured Audio DNA loudness and true peak. Without a trusted measurement, it never boosts; automatic DSP headroom may attenuate the signal. Album loudness is an energy-weighted estimate. Protective attenuation precedes new DSP settings; routine gain changes ramp. Headroom is estimated, not a clipping guarantee. The live meter observes app PCM only, not hardware, system effects, or the crossfade mix. Files are never modified.": "Smart Gain использует измеренные в Audio DNA громкость и истинный пик. Без достоверного замера усиления нет; автоматический запас DSP может ослабить сигнал. Громкость альбома оценивается по энергии треков. Защитное ослабление применяется до новых настроек DSP, обычное усиление меняется плавно. Запас является оценкой, а не гарантией отсутствия клиппинга. Измеряется только PCM приложения, без оборудования, системных эффектов и смеси кроссфейда. Файлы не изменяются.",
+  "GUARD": "ЗАЩИТА",
+  "PLAN": "РАСЧЁТ",
+  "Observed PCM headroom": "Измеренный запас PCM"
 }

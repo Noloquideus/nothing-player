@@ -228,7 +228,7 @@ fun StudioScreen(
                                         studioState.playback.crossfadePreset, onOpenMixer, modifier,
                                     )
                                     DesignTile.STUDIO_SPEED -> StudioSpeedTile(studioState.playback.speed, studioState.pitchSemitones, onOpenAudio, modifier)
-                                    DesignTile.STUDIO_SMART_GAIN -> StudioSmartGainTile(playback, onOpenSmartGain, modifier)
+                                    DesignTile.STUDIO_SMART_GAIN -> StudioSmartGainTile(playback, runtime, studioState.playback.isPlaying, onOpenSmartGain, modifier)
                                     DesignTile.STUDIO_DSP_BATTLE -> StudioBattleTile(onOpenDspBattle, modifier)
                                     DesignTile.STUDIO_SIGNAL_PATH -> StudioSignalPathTile(runtime, onOpenSignalPath, modifier)
                                     DesignTile.STUDIO_PURE_AUDIO -> StudioPureAudioTile(onOpenPureAudio, modifier)

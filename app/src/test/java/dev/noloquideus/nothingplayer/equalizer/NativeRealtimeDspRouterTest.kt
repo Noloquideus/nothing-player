@@ -5,6 +5,30 @@ import org.junit.Test
 
 
 class NativeRealtimeDspRouterTest {
+    @Test fun queuedDspChangeWaitsForUpstreamProtectiveGainToken() {
+        val router = NativeRealtimeDspRouter()
+        try {
+            val initial = EqualizerSettings(enabled = true, limiterEnabled = false)
+            router.setSettings(initial)
+            router.configure(48_000, 2)
+            val pcm = FloatArray(1024) { .1f }
+            repeat(3) { router.process(pcm) }
+            val stronger = initial.copy(preampDb = 6f)
+            var protected: EqualizerSettings? = null
+            router.settingsReadyForAudio = { it == protected }
+            router.setSettings(stronger)
+            repeat(3) { router.process(pcm) }
+            assertTrue("Router installed unprotected settings", router.gainConfiguration().current != stronger)
+            protected = stronger
+            val deadline = System.currentTimeMillis() + 2_000L
+            while (System.currentTimeMillis() < deadline && router.gainConfiguration().current != stronger) {
+                router.process(pcm)
+                Thread.sleep(5)
+            }
+            assertTrue("Protected DSP settings never applied", router.gainConfiguration().current == stronger)
+        } finally { router.close() }
+    }
+
     @Test
     fun seekDoesNotCancelPendingEngineSwitch() {
         val router = NativeRealtimeDspRouter()

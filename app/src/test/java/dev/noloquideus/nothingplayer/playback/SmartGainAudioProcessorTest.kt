@@ -50,4 +50,26 @@ class SmartGainAudioProcessorTest {
         processor.queueInput(AudioProcessor.EMPTY_BUFFER)
         assertFalse(processor.output.hasRemaining())
     }
+    @Test fun normalTargetReductionRampsButProtectiveCeilingIsImmediate() {
+        val processor = SmartGainAudioProcessor()
+        var command = SmartGainCommand(0f, 3f)
+        processor.gainProvider = { command }
+        processor.configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_FLOAT))
+        processor.flush()
+        fun feed(frames: Int): FloatArray {
+            val buffer = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.nativeOrder())
+            repeat(frames) { buffer.putFloat(.8f) }
+            buffer.flip()
+            processor.queueInput(buffer)
+            val output = processor.output.order(ByteOrder.nativeOrder())
+            return FloatArray(frames) { output.float }
+        }
+        assertEquals(.8f, feed(1).first(), 0f)
+        command = SmartGainCommand(-6f, 3f)
+        val glide = feed(4800)
+        assertTrue(glide.first() > .79f)
+        assertTrue(glide.last() in 0.399f..0.41f)
+        command = SmartGainCommand(-12f, -12f, guarding = true)
+        assertEquals(.8f * command.ceilingMultiplier, feed(1).first(), .00001f)
+    }
 }

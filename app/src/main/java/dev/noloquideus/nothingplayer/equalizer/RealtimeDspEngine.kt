@@ -108,6 +108,8 @@ interface RealtimeDspEngine : AutoCloseable {
     /** Flushes delayed samples after the input stream has reached EOS. */
     fun drain(): FloatArray = floatArrayOf()
     fun latencySamples(): Int = 0
+    /** Conservative amplitude reserve of the actual prepared FIR kernel, excluding later DSP effects. */
+    fun preparedFirHeadroomDb(): Float? = null
     fun gainReductionDb(): Float = Float.NaN
     fun activeFilterCount(): Int = 0
     fun fifoOccupancy(): Int = 0
@@ -119,13 +121,11 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     override val name: String = "FIR / Convolution Engine"
     private var channels = 2
     private var taps = floatArrayOf(1f)
-    private var history = emptyArray<FloatArray>()
-    private var historyIndex = 0
+    @Volatile private var preparedFirReserveDb = 0f
     private var fftConvolver: FirFftConvolver? = null
     private var externalStage: ImportedFirStage? = null
     private var configuredImpulse: ConvolutionImpulseResponse? = null
     private var externalError: String? = null
-    private var convolveScratch = FloatArray(0)
     private var processScratch = FloatArray(0)
     private var settings = EqualizerSettings()
     private var sampleRate = 48_000
@@ -137,8 +137,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         this.sampleRate = sampleRate
         this.channels = channels
         taps = FirDesigner.design(settings, this.sampleRate)
-        history = Array(this.channels) { FloatArray(taps.size) }
-        historyIndex = 0
+        updatePreparedHeadroom()
         fftConvolver = if (taps.size > 1) FirFftConvolver(taps, this.channels) else null
         designSignature = impulseSignature(settings, this.sampleRate)
         configureExternal()
@@ -157,8 +156,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
         if (signature == designSignature) return
         designSignature = signature
         taps = FirDesigner.design(settings, sampleRate)
-        history = Array(channels) { FloatArray(taps.size) }
-        historyIndex = 0
+        updatePreparedHeadroom()
         fftConvolver = if (taps.size > 1) FirFftConvolver(taps, channels) else null
         drained = false
     }
@@ -180,9 +178,12 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
             input.copyInto(output)
             return input.size
         }
-        val designed = convolve(input)
-        val convolved = externalStage?.process(designed) ?: designed
-        return ownedEffects.processInto(convolved, output)
+        require(input.size <= output.size && input.size % channels == 0)
+        // Both convolution stages and their owned effects operate in-place in
+        // the caller's PCM workspace. Its unused capacity is not audio.
+        convolveInto(input, output)
+        externalStage?.processInto(output, output, input.size)
+        return ownedEffects.processInto(output, output, input.size)
     }
 
 
@@ -201,19 +202,26 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
 
 
     override fun latencySamples(): Int = if (!settings.enabled) 0 else ((taps.size - 1) / 2) + ownedEffects.latencySamples()
+    override fun preparedFirHeadroomDb(): Float = preparedFirReserveDb
     override fun gainReductionDb(): Float = ownedEffects.gainReductionDb()
     override fun activeFilterCount(): Int = ownedEffects.activeFilters()
 
 
     override fun reset() {
-        history.forEach { it.fill(0f) }
-        historyIndex = 0
         fftConvolver?.reset()
         externalStage?.reset()
         ownedEffects.reset()
         drained = false
     }
 
+
+    private fun updatePreparedHeadroom() {
+        // Bound for the installed, windowed EQ FIR. Imported taps from
+        // ConvolutionWav.forPlayback are normalized after resampling to L1 <= 1,
+        // so their attenuation cannot increase this worst-case amplitude gain.
+        val bound = taps.sumOf { kotlin.math.abs(it.toDouble()) }
+        preparedFirReserveDb = (20.0 * kotlin.math.log10(bound.coerceAtLeast(1.0))).toFloat()
+    }
 
     private fun configureExternal() {
         configuredImpulse = settings.externalImpulse.takeIf { settings.enabled }
@@ -242,27 +250,15 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
 
     private fun convolve(input: FloatArray): FloatArray {
         if (taps.size == 1) return input
-        if (taps.size > 257) return fftConvolver?.process(input) ?: input
-        if (convolveScratch.size != input.size) {
-            convolveScratch = FloatArray(input.size)
-            DspPerformanceMonitor.recordAllocation()
-        }
-        val output = convolveScratch
-        val frames = input.size / channels
-        for (frame in 0 until frames) {
-            for (channel in 0 until channels) {
-                val value = input[frame * channels + channel]
-                val channelHistory = history[channel]
-                channelHistory[historyIndex] = value
-                var sum = 0f
-                for (tap in taps.indices) {
-                    sum += taps[tap] * channelHistory[(historyIndex - tap + channelHistory.size) % channelHistory.size]
-                }
-                output[frame * channels + channel] = sum
-            }
-            historyIndex = (historyIndex + 1) % taps.size
-        }
+        val output = FloatArray(input.size)
+        convolveInto(input, output)
         return output
+    }
+
+    private fun convolveInto(input: FloatArray, output: FloatArray) {
+        val fft = fftConvolver
+        if (fft == null) input.copyInto(output)
+        else fft.processInto(input, output)
     }
 
     override fun close() {
@@ -282,7 +278,7 @@ internal class FirRealtimeDspEngine : RealtimeDspEngine {
     }
 }
 
-private object FirDesigner {
+internal object FirDesigner {
     fun design(settings: EqualizerSettings, sampleRate: Int): FloatArray {
         val length = selectLength(settings)
         val bins = (length * 2).takeHighestOneBit().let { if (it < length * 2) it shl 1 else it }
@@ -618,6 +614,8 @@ internal class ExclusiveEngine(private val delegate: RealtimeDspEngine) : Realti
 
     override fun latencySamples(): Int = delegate.latencySamples()
 
+    override fun preparedFirHeadroomDb(): Float? = delegate.preparedFirHeadroomDb()
+
 
     override fun gainReductionDb(): Float = delegate.gainReductionDb()
 
@@ -645,7 +643,39 @@ internal data class DspPathSnapshot(
     val transitioning: Boolean,
 )
 
+/** Gain safety must observe the actually installed DSP and both sides of an engine transition. */
+internal data class DspGainConfiguration(
+    val current: EqualizerSettings? = null,
+    val previous: EqualizerSettings? = null,
+    val currentFirDb: Float? = null,
+    val previousFirDb: Float? = null,
+    val rate: Int = 0,
+    val settled: Boolean = false,
+)
+
 internal class NativeRealtimeDspRouter : RealtimeDspEngine {
+    /** Optional playback gate; offline renderers leave it unset. A queued DSP setting is not
+     * consumed until the upstream gain processor has accepted the corresponding safety cap. */
+    @Volatile internal var settingsReadyForAudio: ((EqualizerSettings) -> Boolean)? = null
+    private var lastGainConfiguration = DspGainConfiguration()
+    /** Called by the pre-DSP PCM thread. No coefficient rebuild or waiting for the worker. */
+    internal fun gainConfiguration(): DspGainConfiguration {
+        val current = active
+        val fading = transition?.previous
+        val currentSettings = current?.request?.settings
+        val previousSettings = fading?.request?.settings
+        val currentFir = current?.engine?.preparedFirHeadroomDb()
+        val previousFir = fading?.engine?.preparedFirHeadroomDb()
+        val rate = current?.request?.sampleRate ?: 0
+        val settled = formatConfigured && !closed && currentSettings != null && fading == null &&
+            settingsRef.get() == null && currentSettings == settings
+        val cached = lastGainConfiguration
+        if (cached.current === currentSettings && cached.previous === previousSettings && cached.currentFirDb == currentFir &&
+            cached.previousFirDb == previousFir && cached.rate == rate && cached.settled == settled) return cached
+        return DspGainConfiguration(currentSettings, previousSettings, currentFir, previousFir, rate, settled)
+            .also { lastGainConfiguration = it }
+    }
+
     /** Primary player telemetry. Does not report a separately configured overlap router as this engine. */
     internal fun signalPathSnapshot(): DspPathSnapshot? {
         val installed = active ?: return null
@@ -1178,8 +1208,9 @@ internal class NativeRealtimeDspRouter : RealtimeDspEngine {
 
 
     private fun applyQueuedSettings() {
-        val next = settingsRef.getAndSet(null) ?: return
-        applySettingsNow(next)
+        val next = settingsRef.get() ?: return
+        if (settingsReadyForAudio?.invoke(next) == false) return
+        if (settingsRef.compareAndSet(next, null)) applySettingsNow(next)
     }
 
 

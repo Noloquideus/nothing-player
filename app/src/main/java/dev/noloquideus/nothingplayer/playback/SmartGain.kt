@@ -4,12 +4,13 @@ import android.content.Context
 import dev.noloquideus.nothingplayer.dna.AudioDnaEntity
 import dev.noloquideus.nothingplayer.dna.AudioDnaRepository
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
-import dev.noloquideus.nothingplayer.equalizer.FrequencyResponseCalculator
+import dev.noloquideus.nothingplayer.equalizer.AudioEngineType
+import dev.noloquideus.nothingplayer.equalizer.ParametricFilterType
+import dev.noloquideus.nothingplayer.equalizer.acceptedForRuntime
 import dev.noloquideus.nothingplayer.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.log10
-import kotlin.math.abs
 import kotlin.math.pow
 
 enum class SmartGainMode { OFF, TRACK, ALBUM }
@@ -29,6 +30,9 @@ data class SmartGainResult(
     val requestedDb: Float = 0f,
     val appliedDb: Float = 0f,
     val headroomDb: Float = 0f,
+    /** Config and preferences used by this plan; a stale plan must never restore a boost. */
+    val plannedEqualizer: EqualizerSettings? = null,
+    val plannedPreferences: SmartGainSettings? = null,
 ) {
     val multiplier: Float get() = 10f.pow(appliedDb / 20f)
 }
@@ -78,23 +82,48 @@ internal object SmartGainPlanner {
         return LoudnessSample((10.0 * log10(meanEnergy)).toFloat(), samples.maxOf { it.peak }, total.toLong())
     }
 
-    /** Estimated maximum steady-state EQ boost, with additional reserve for dynamic/stereo processing. */
-    fun headroom(settings: EqualizerSettings, sampleRate: Int?): Float {
+    /** Conservative additive per-stage estimate, not a sampled maximum of a combined response.
+     * The installed FIR coefficient L1 bound is supplied by the actual router when available.
+     * Imported FIR is already normalized to <= 1 in ConvolutionWav.forPlayback; don't charge
+     * its original, unnormalized impulse a second time. Native/system effects remain estimates.
+     */
+    fun headroom(settings: EqualizerSettings, sampleRate: Int?, preparedFirDb: Float? = null, preparing: Boolean = false): Float {
         if (!settings.enabled) return 0f
-        val rate = (sampleRate ?: 48_000).coerceIn(8_000, 192_000).toFloat()
-        val maximum = (rate / 2f - 20f).coerceAtMost(20_000f)
-        val curve = settings.copy(parametric = true)
-        val response = maxOf(0f, (0..256).maxOf { i ->
-            FrequencyResponseCalculator.responseDb(curve, (20.0 * (maximum / 20.0).pow(i / 256.0)).toFloat(), rate)
-        })
-        val dynamicReserve = if (settings.dynamicBassEnabled || settings.compressorEnabled) 6f else 0f
-        val stereoReserve = 20f * log10(settings.stereoWidth.coerceAtLeast(1f))
-        // An imported convolution kernel may amplify peaks in addition to
-        // EQ. Its L1 norm is a conservative amplitude bound at the source rate.
-        val firReserve = settings.externalImpulse?.channels?.maxOfOrNull { taps ->
-            20f * log10(taps.sumOf { abs(it.toDouble()) }.toFloat().coerceAtLeast(1f))
-        } ?: 0f
-        return response + dynamicReserve + stereoReserve + firReserve + 1f
+        val rate = (sampleRate ?: 48_000).coerceIn(8_000, 192_000)
+        val accepted = settings.acceptedForRuntime(rate)
+        if (!accepted.enabled) return 0f
+        var bands = 0f
+        accepted.gains.indices.forEach { index ->
+            if (!accepted.bandEnabled[index]) return@forEach
+            val gain = accepted.gains[index] * 12f
+            val q = accepted.q[index]
+            bands += when (accepted.filterTypes[index]) {
+                ParametricFilterType.BELL -> gain.coerceAtLeast(0f)
+                // A shelf with steep slope can overshoot even when its nominal gain is negative.
+                ParametricFilterType.LOW_SHELF, ParametricFilterType.HIGH_SHELF ->
+                    gain.coerceAtLeast(0f) + if (q > 1f && kotlin.math.abs(gain) > .001f) 6f else 0f
+                ParametricFilterType.LOW_PASS, ParametricFilterType.HIGH_PASS ->
+                    if (q <= .7071f) 0f else 20f * log10(2f * q)
+                ParametricFilterType.NOTCH -> 0f
+            }
+        }
+        val fir = accepted.engine == AudioEngineType.FIR_CONVOLUTION_ENGINE
+        if (fir) {
+            // Before the new kernel is ready, use the frequency-response estimate plus an
+            // allowance for time-domain peak amplification. Once prepared, use its actual L1.
+            bands = preparedFirDb?.takeIf { it.isFinite() && it >= 0f }
+                ?: (bands + if (preparing && accepted.gains.indices.any { i -> accepted.bandEnabled[i] &&
+                    (accepted.gains[i] != 0f || accepted.filterTypes[i] != ParametricFilterType.BELL) }) 10f * log10(2049f) else 0f)
+        }
+        val staticFx = accepted.bassBoostDb + (if (accepted.loudnessEnabled) 4.5f else 0f) +
+            (if (accepted.clarityEnabled) 2.5f else 0f)
+        val dynamicReserve = (if (accepted.dynamicBassEnabled) 6f else 0f) +
+            (if (accepted.compressorEnabled) 6f else 0f)
+        val stereoReserve = 20f * log10(accepted.stereoWidth.coerceAtLeast(1f))
+        // Preamp attenuation is not credited against transient overshoot while a different DSP
+        // configuration may still be in the pipeline. Don't subtract limiter gain either.
+        return (bands + accepted.preampDb.coerceAtLeast(0f) + staticFx + dynamicReserve + stereoReserve + 1f)
+            .takeIf { it.isFinite() }?.coerceIn(0f, 120f) ?: 120f
     }
 
     fun plan(settings: SmartGainSettings, sample: LoudnessSample?, reserveDb: Float, source: SmartGainSource): SmartGainResult {
@@ -116,11 +145,12 @@ internal object SmartGainPlanner {
         if (settings.mode == SmartGainMode.OFF || tracks.isEmpty()) return emptyMap()
         val byUri = profiles.associateBy { it.trackUri }
         val measurements = tracks.associate { it.uri to sample(it, byUri[it.uri]) }
+        val configs = tracks.associate { it.uri to eqForTrack(it) }
         val cache = mutableMapOf<Pair<EqualizerSettings, Int?>, Float>()
         val reserves = tracks.associate { track ->
             val rate = byUri[track.uri]?.sampleRateHz
             track.uri to if (settings.autoHeadroom && measurements[track.uri] != null) {
-                val eq = eqForTrack(track)
+                val eq = configs.getValue(track.uri)
                 cache.getOrPut(eq to rate) { headroom(eq, rate) }
             } else 0f
         }
@@ -128,9 +158,10 @@ internal object SmartGainPlanner {
             album(measurements.values.filterNotNull()) else null
         if (album != null) {
             val result = plan(settings, album, reserves.values.maxOrNull() ?: 0f, SmartGainSource.ALBUM)
-            return tracks.associate { it.uri to result }
+            return tracks.associate { it.uri to result.copy(plannedEqualizer = configs[it.uri], plannedPreferences = settings) }
         }
         val source = if (settings.mode == SmartGainMode.ALBUM) SmartGainSource.TRACK_FALLBACK else SmartGainSource.TRACK
-        return tracks.associate { it.uri to plan(settings, measurements[it.uri], reserves[it.uri] ?: 0f, source) }
+        return tracks.associate { it.uri to plan(settings, measurements[it.uri], reserves[it.uri] ?: 0f, source)
+            .copy(plannedEqualizer = configs[it.uri], plannedPreferences = settings) }
     }
 }

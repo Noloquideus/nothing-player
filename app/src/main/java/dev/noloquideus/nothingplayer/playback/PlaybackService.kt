@@ -42,6 +42,10 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizer = EqualizerController()
     private val smartGainProcessor = SmartGainAudioProcessor()
+    private val smartGainSafety = SmartGainSafetyController()
+    @Volatile private var gainMediaId: String? = null
+    @Volatile private var gainProtectedConfiguration: dev.noloquideus.nothingplayer.equalizer.EqualizerSettings? = null
+    private fun localGainTrack(id: String?) = id != null && !id.startsWith("radio:") && !id.startsWith("remote:")
     private lateinit var pureAudio: PureAudioController
     private val parametricEq = ParametricEqAudioProcessor()
     private val nativeRouter = NativeRealtimeDspRouter()
@@ -70,6 +74,19 @@ class PlaybackService : MediaLibraryService() {
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         playbackPreferences = dev.noloquideus.nothingplayer.settings.PlaybackPreferences(this)
         playbackPreferences.register(playbackPreferenceListener)
+        smartGainProcessor.gainProvider = { rate ->
+            val id = gainMediaId
+            if (!localGainTrack(id)) SmartGainCommand.OFF else smartGainSafety.command(
+                runtime.smartGainForMediaId(id), runtime.smartGainSettings, runtime.equalizerSettings.value,
+                nativeRouter.gainConfiguration(), rate, PureAudioState.isBypassed,
+            )
+        }
+        smartGainProcessor.onCommandProcessed = { gainProtectedConfiguration = it.protectedConfiguration }
+        smartGainProcessor.onLiveGain = runtime::publishSmartGainLive
+        nativeRouter.settingsReadyForAudio = { requested ->
+            !localGainTrack(gainMediaId) || runtime.smartGainSettings.mode == SmartGainMode.OFF ||
+                !runtime.smartGainSettings.autoHeadroom || PureAudioState.isBypassed || gainProtectedConfiguration == requested
+        }
         parametricEq.onInputMetrics = runtime::publishInputSignalMetrics
         nativeDsp.onOutputMetrics = runtime::publishSignalMetrics
         nativeDsp.outputGainReductionDb = { nativeDsp.engineGainReductionDb() }
@@ -103,7 +120,9 @@ class PlaybackService : MediaLibraryService() {
             })
             exoPlayer.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-                    smartGainProcessor.setGain(runtime.smartGainForMediaId(mediaItem?.mediaId).multiplier)
+                    gainMediaId = mediaItem?.mediaId
+                    gainProtectedConfiguration = null
+                    runtime.publishSmartGainLive(SmartGainLiveState())
                     errorMediaId = null
                     errorAttempts = 0
                 }
@@ -158,7 +177,7 @@ class PlaybackService : MediaLibraryService() {
             })
         }
         pureAudio.bind(player) { bypass ->
-            smartGainProcessor.setGain(runtime.smartGainForMediaId(player.currentMediaItem?.mediaId).multiplier)
+            gainProtectedConfiguration = null
             if (bypass) equalizer.suspendSystemEffects()
             else equalizer.attach(player.audioSessionId, runtime.equalizerSettings.value)
         }
@@ -211,10 +230,11 @@ class PlaybackService : MediaLibraryService() {
         PcmOwnerCoordinator.setListener {
             widgetScope.launch { if (!PureAudioState.suppressCrossfade) equalizer.apply(runtime.equalizerSettings.value) }
         }
-        widgetScope.launch {
-            runtime.smartGainPlans.collect { smartGainProcessor.setGain(runtime.smartGainForMediaId(player.currentMediaItem?.mediaId).multiplier) }
-        }
-        widgetScope.launch { runtime.equalizerSettings.collect { nativeDsp.setSettings(it); if (!PureAudioState.suppressCrossfade) equalizer.apply(it) } }
+        widgetScope.launch { runtime.equalizerSettings.collect {
+            gainProtectedConfiguration = null
+            nativeDsp.setSettings(it)
+            if (!PureAudioState.suppressCrossfade) equalizer.apply(it)
+        } }
         widgetJob = widgetScope.launch {
             while (isActive) {
                 delay(2_000L)

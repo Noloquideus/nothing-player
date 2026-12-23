@@ -26,10 +26,15 @@ import java.util.Locale
 fun SmartGainScreen(playback: PlaybackConnection, onBack: () -> Unit) {
     val settings by playback.smartGainPreferences.settings.collectAsStateWithLifecycle()
     val result by playback.smartGainResult.collectAsStateWithLifecycle()
+    val live by playback.smartGainLive.collectAsStateWithLifecycle()
+    val output by playback.smartGainOutputMetrics.collectAsStateWithLifecycle()
+    val pure by dev.noloquideus.nothingplayer.playback.PureAudioState.status.collectAsStateWithLifecycle()
     var targetPreview by remember(settings.targetLufs) { mutableFloatStateOf(settings.targetLufs) }
     val state by playback.state.collectAsStateWithLifecycle()
     val tracks by playback.queueTracks.collectAsStateWithLifecycle()
     val current = tracks.firstOrNull { it.uri == state.currentMediaId }
+    val postAvailable = state.isPlaying && !pure.requested && current != null && output.available
+    val gainAvailable = state.isPlaying && !pure.requested && current != null && live.available
     ScreenChrome(title = "Smart Gain", onBack = onBack, headerAtStart = true) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SectionCard(Modifier.fillMaxWidth()) {
@@ -45,6 +50,28 @@ fun SmartGainScreen(playback: PlaybackConnection, onBack: () -> Unit) {
                     }
                     if (result.headroomDb > 0f) {
                         Text(tr("Estimated DSP headroom") + ": " + db(result.headroomDb, "dB"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider()
+                    Text(tr("LIVE PCM / PROTECTION"), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        GainMetric(tr("LIVE GAIN"), if (gainAvailable) db(live.currentGainDb, "dB") else "--")
+                        GainMetric(tr("POST-DSP PEAK"), if (postAvailable && output.truePeakDbtp.isFinite()) db(output.truePeakDbtp, "dBTP") else "--")
+                        GainMetric(tr("CLIPPING"), if (!postAvailable) "--" else tr(if (output.clipping) "Detected" else "Not detected"))
+                    }
+                    if (postAvailable && output.truePeakDbtp.isFinite()) {
+                        Text(tr("Observed PCM headroom") + ": " + db(-output.truePeakDbtp, "dB"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (gainAvailable && live.guarding) {
+                        Text(tr("Protective attenuation while DSP or measurement is unverified"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (gainAvailable && live.reserveDb > 0f) {
+                        Text(tr("Live estimated headroom reserve") + ": " + db(live.reserveDb, "dB"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (postAvailable && output.incomplete) {
+                        Text(tr("Meter window incomplete; clipping may have been missed"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (postAvailable && output.excludesSystemPostEffect) {
+                        Text(tr("System AudioFX is outside the PCM meter"), style = MaterialTheme.typography.bodySmall)
                     }
                     if (result.appliedDb < result.requestedDb - 0.1f)
                         Text(tr("Gain constrained by peak ceiling, DSP headroom or boost limit"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
@@ -91,7 +118,7 @@ fun SmartGainScreen(playback: PlaybackConnection, onBack: () -> Unit) {
                     }
                 }
             }
-            Text(tr("Smart Gain uses measured Audio DNA integrated loudness and true peak. Unmeasured or stale tracks remain unchanged. Album loudness is an energy-weighted estimate from complete track measurements; incomplete collections use track mode. Gain is applied before DSP (maximum +6 dB, estimated peak ceiling -1 dBTP). DSP headroom is an estimate, not a guarantee against transient clipping. Files are never modified."),
+            Text(tr("Smart Gain uses measured Audio DNA loudness and true peak. Without a trusted measurement, it never boosts; automatic DSP headroom may attenuate the signal. Album loudness is an energy-weighted estimate. Protective attenuation precedes new DSP settings; routine gain changes ramp. Headroom is estimated, not a clipping guarantee. The live meter observes app PCM only, not hardware, system effects, or the crossfade mix. Files are never modified."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -129,7 +156,7 @@ private fun GainPreview(result: SmartGainResult, target: Float) {
 
 @Composable private fun smartGainStatus(source: SmartGainSource): String = when (source) {
     SmartGainSource.OFF -> tr("Normalization bypassed")
-    SmartGainSource.UNMEASURED -> tr("No current full-track measurement; original level")
+    SmartGainSource.UNMEASURED -> tr("No full-track measurement; no normalization boost")
     SmartGainSource.TRACK -> tr("Measured track loudness")
     SmartGainSource.ALBUM -> tr("Estimated collection loudness")
     SmartGainSource.TRACK_FALLBACK -> tr("Track mode: collection measurements incomplete or unavailable")
