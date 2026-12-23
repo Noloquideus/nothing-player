@@ -4,6 +4,21 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.47] - 2026-12-23
+
+### Added
+
+- First public Windows x64 release: native Compose Desktop player with local library, playlists, queue, audio variants, Audio DNA, listening statistics, Library Doctor and Windows WASAPI playback.
+- Windows Studio includes shared Nothing DSP, FAUST, FFmpeg, SotF and FIR/convolution, Smart Gain, A/B/X, device correction and opt-in exclusive playback for supported PCM formats.
+- Windows visual customization includes Live Cover, reactive progress bars, virtual Glyph, recognition animations, Motion Lab, Theme Studio and custom colors.
+- Windows online catalogs, radio, authorized metadata imports, lyrics editing and optional local Whisper.cpp transcription; account-dependent services require appropriate credentials.
+- Add Android-compatible backup transfers and shared settings/profile import; this is file-based transfer, not automatic live synchronization.
+- Publish signed Android APK and Windows EXE/MSI/portable ZIP together, with SHA-256 checksums. Windows installers are not yet Authenticode-signed.
+
+### Changed
+
+- Split reusable audio, library, playback, visualization and network logic into independent shared JVM modules.
+
 ### Fixed
 
 - Keep crossfade and track-bound A/B loops running under the playback service rather than the visible activity. Respect pauses, seeks, audio-focus suppression, route changes and secondary buffering; isolate overlap DSP ownership and use ordinary transitions for the session-bound Android AudioFX engine.
