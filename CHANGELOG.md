@@ -4,6 +4,12 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.49] - 2026-12-24
+
+### Added
+
+- Add a README gallery showing all Android home-screen widget types and supported size variants.
+
 ### Changed
 
 - Play the selected recognition style as a smooth, launcher-side animation loop without a visible timer or per-second artwork updates; stop the animation when recognition ends.

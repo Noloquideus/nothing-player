@@ -10,7 +10,7 @@ Requires Windows 10/11 x64, JDK 17, stable Rust with target x86_64-pc-windows-ms
 .\scripts\build-desktop.ps1
 ```
 
-The build verifies pinned native archives, compiles the original DSP JNI and Rust bridges, runs the shared and desktop unit tests, tests the packaged launcher and produces an EXE installer, MSI installer and portable ZIP under `desktop/build/compose/binaries/main`. Use `-NoAudioDevice` for headless CI, `-SkipNative` to reuse a prepared runtime, and `-Version 0.10.48` for a specific valid Windows installer version. Build or run desktop only with `gradlew.bat -PdesktopOnly=true :desktop:run` after native preparation. Optional real-window QA is available via `:desktop:desktopUiSmoke` (it uses an isolated fixture library and visits all desktop sections).
+The build verifies pinned native archives, compiles the original DSP JNI and Rust bridges, runs the shared and desktop unit tests, tests the packaged launcher and produces an EXE installer, MSI installer and portable ZIP under `desktop/build/compose/binaries/main`. Use `-NoAudioDevice` for headless CI, `-SkipNative` to reuse a prepared runtime, and `-Version 0.10.49` for a specific valid Windows installer version. Build or run desktop only with `gradlew.bat -PdesktopOnly=true :desktop:run` after native preparation. Optional real-window QA is available via `:desktop:desktopUiSmoke` (it uses an isolated fixture library and visits all desktop sections).
 
 Portable: extract the whole folder, then open Nothing Player.exe. The launcher needs the adjacent app and runtime directories. No external Java, FFmpeg or Whisper CLI installation is required. Installers share a stable Windows upgrade UUID; they are not Authenticode-signed yet.
 

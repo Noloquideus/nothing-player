@@ -1,7 +1,7 @@
 param(
     [switch]$SkipNative,
     [switch]$NoAudioDevice,
-    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.10.48'})
+    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.10.49'})
 )
 $ErrorActionPreference='Stop'
 # jpackage's Windows installers require a numeric, three-part MSI product version.

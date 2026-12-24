@@ -30,7 +30,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Nothing Player"
-            packageVersion = providers.environmentVariable("DESKTOP_VERSION").orElse("0.10.48").get()
+            packageVersion = providers.environmentVariable("DESKTOP_VERSION").orElse("0.10.49").get()
             description = "Nothing Player for Windows"
             vendor = "Noloquideus"
             appResourcesRootDir.set(layout.buildDirectory.dir("runtime"))

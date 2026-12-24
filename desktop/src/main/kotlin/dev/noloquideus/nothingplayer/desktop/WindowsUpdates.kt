@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 data class WindowsRelease(val version:String,val url:String,val installer:String?,val installerHash:String?)
 object WindowsUpdates {
-    val currentVersion:String get()=System.getProperty("jpackage.app-version")?:"0.10.48"
+    val currentVersion:String get()=System.getProperty("jpackage.app-version")?:"0.10.49"
     suspend fun lookup():WindowsRelease=withContext(Dispatchers.IO){
         val url="https://api.github.com/repos/Noloquideus/nothing-player/releases/latest"
         SharedHttpClient.metadata.newCall(Request.Builder().url(url).header("Accept","application/vnd.github+json").build()).execute().use{response->
