@@ -19,7 +19,6 @@ import kotlinx.coroutines.*
 internal enum class WidgetRecognitionPhase { IDLE, LISTENING, MATCHING, MESSAGE, FOUND }
 internal data class WidgetRecognitionState(
     val phase: WidgetRecognitionPhase = WidgetRecognitionPhase.IDLE,
-    val seconds: Int = 0,
     val level: Float = 0f,
     val messageId: Int = 0,
     val title: String = "",
@@ -84,12 +83,12 @@ class RecognitionWidgetService : Service() {
         var result = WidgetRecognitionState()
         try {
             withTimeout(45_000L) {
-                var lastSecond = -1
-                sample = repo.recordMicrophone { progress, level ->
-                    val second = (progress * 12).toInt().coerceIn(0, 12)
-                    if (second != lastSecond) {
-                        lastSecond = second
-                        RecognitionWidgetProvider.publish(this@RecognitionWidgetService, WidgetRecognitionState(WidgetRecognitionPhase.LISTENING, second, level))
+                // One measured level seeds the decorative loop. No per-second bitmap pushes.
+                var seeded = false
+                sample = repo.recordMicrophone { _, level ->
+                    if (!seeded) {
+                        seeded = true
+                        RecognitionWidgetProvider.publish(this@RecognitionWidgetService, WidgetRecognitionState(WidgetRecognitionPhase.LISTENING, level = level))
                     }
                 }
                 val recorded = requireNotNull(sample)

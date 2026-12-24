@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Play the selected recognition style as a smooth, launcher-side animation loop without a visible timer or per-second artwork updates; stop the animation when recognition ends.
+
 ### Fixed
 
 - Start Recognize from its home-screen widget without opening the player; show listening, matching, cancellation and song result directly on the widget.

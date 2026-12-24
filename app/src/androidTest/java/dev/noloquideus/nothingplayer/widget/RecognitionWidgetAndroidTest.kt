@@ -66,4 +66,58 @@ class RecognitionWidgetAndroidTest {
             assertEquals(android.view.View.VISIBLE, view.findViewById<android.view.View>(dev.noloquideus.nothingplayer.R.id.recognition_widget_panel).visibility)
         }
     }
+    @Test fun launcherAnimationCyclesWithoutAppUpdatesAndStopsOnResult() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(android.content.Intent().setClassName(context.packageName,
+            "dev.noloquideus.nothingplayer.widget.VinylWidgetTestHostActivity").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        val plan = requireNotNull(RecognitionAnimationPlan.create(3000, 1260L * 2800))
+        assertEquals(72, plan.frames)
+        assertTrue(plan.bytes <= 7L * 1024 * 1024)
+        val state = WidgetRecognitionState(WidgetRecognitionPhase.LISTENING, level = .65f)
+        val original = animatedRecognitionViews(context, RecognitionButtonStyle.MATRIX, DesignTheme(), state, plan)
+        val parcel = android.os.Parcel.obtain()
+        val transmitted = try {
+            original.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            android.widget.RemoteViews.CREATOR.createFromParcel(parcel)
+        } finally { parcel.recycle() }
+        try {
+            lateinit var flipper: android.widget.ViewFlipper
+            instrumentation.runOnMainSync {
+                val box = android.widget.FrameLayout(activity)
+                val root = transmitted.apply(activity, box)
+                val side = (140 * context.resources.displayMetrics.density).toInt()
+                box.addView(root, android.widget.FrameLayout.LayoutParams(side, side, android.view.Gravity.CENTER))
+                activity.setContentView(box)
+                flipper = root.findViewById(dev.noloquideus.nothingplayer.R.id.recognition_widget_flipper)
+                assertEquals(plan.frames, flipper.childCount)
+                assertEquals(plan.intervalMs, flipper.flipInterval)
+                assertNull(root.findViewById<android.view.View>(dev.noloquideus.nothingplayer.R.id.recognition_widget_status))
+            }
+            instrumentation.waitForIdleSync()
+            var first = 0
+            instrumentation.runOnMainSync { assertTrue(flipper.isFlipping); first = flipper.displayedChild }
+            android.os.SystemClock.sleep(350)
+            instrumentation.runOnMainSync {
+                val advance = (flipper.displayedChild - first + plan.frames) % plan.frames
+                assertTrue("Expected several frames in 350 ms, without any update", advance >= 2)
+                val result = android.widget.RemoteViews(context.packageName, dev.noloquideus.nothingplayer.R.layout.widget_recognition)
+                bindRecognitionWidget(context, result, WidgetRecognitionState.found("Example", "Artist"))
+                activity.setContentView(result.apply(activity, android.widget.FrameLayout(activity)))
+                assertFalse(flipper.isAttachedToWindow)
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun allSelectedStylesAnimateDifferentFrames() {
+        val state = WidgetRecognitionState(WidgetRecognitionPhase.LISTENING, level = .6f)
+        for (style in RecognitionButtonStyle.entries) {
+            val a = renderRecognitionWidget(style, DesignTheme(), state, 144, 0f)
+            val b = renderRecognitionWidget(style, DesignTheme(), state, 144, 1.7f)
+            try {
+                assertFalse("$style must move", a.sameAs(b))
+            } finally { a.recycle(); b.recycle() }
+        }
+    }
 }
