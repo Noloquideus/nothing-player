@@ -15,7 +15,7 @@ Eight widget types, with ten layout variants. Add them from the Android launcher
 | Music Control (2×2) | Vinyl (2×2) | Recognize (2×2) |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/widgets/music-control-compact.png" width="180" alt="Music Control artwork widget"> | <img src="docs/screenshots/widgets/vinyl.png" width="180" alt="Vinyl record widget"> | <img src="docs/screenshots/widgets/recognize.png" width="180" alt="Recognize widget"> |
-| Tap artwork to play or pause. | Record rotates during playback. | Open recognition with your selected style. |
+| Tap artwork to play or pause. | Record rotates during playback. | Recognize directly from the home screen with your selected style; tap again to stop. |
 | **DSP Quick Switch (2×2)** | **Music Radar (2×2)** | **Audio DNA (compact)** |
 | <img src="docs/screenshots/widgets/dsp-quick-switch.png" width="180" alt="DSP Quick Switch widget"> | <img src="docs/screenshots/widgets/music-radar.png" width="180" alt="Music Radar widget"> | <img src="docs/screenshots/widgets/audio-dna-compact.png" width="210" alt="Compact Audio DNA widget"> |
 | Switch configured sound presets. | Discover a random local track or album. | View current track analysis. |

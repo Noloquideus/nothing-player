@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
 
@@ -58,8 +59,9 @@
         </service>
 
         <activity android:name=".widget.RecognitionWidgetActivity" android:exported="false"
-            android:theme="@android:style/Theme.NoDisplay" android:noHistory="true" android:taskAffinity=""
+            android:theme="@style/Theme.NothingPlayer.WidgetPermission" android:taskAffinity=""
             android:excludeFromRecents="true" />
+        <service android:name=".widget.RecognitionWidgetService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".widget.RecognitionWidgetProvider" android:label="@string/widget_recognition_name" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_recognition_info" />

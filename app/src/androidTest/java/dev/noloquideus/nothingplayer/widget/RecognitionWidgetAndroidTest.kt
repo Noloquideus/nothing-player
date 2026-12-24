@@ -42,4 +42,28 @@ class RecognitionWidgetAndroidTest {
         val info = context.packageManager.getActivityInfo(ComponentName(context, RecognitionWidgetActivity::class.java), 0)
         assertFalse(info.exported)
     }
+    @Test fun widgetServiceIsPrivateAndUsesMicrophoneForegroundType() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val info = context.packageManager.getServiceInfo(ComponentName(context, RecognitionWidgetService::class.java), 0)
+        assertFalse(info.exported)
+        assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, info.foregroundServiceType)
+        val tap = recognitionWidgetTap(context, WidgetRecognitionState())
+        val permission = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        assertEquals(permission, tap.isForegroundService)
+        assertEquals(!permission, tap.isActivity)
+        assertTrue(recognitionWidgetTap(context, WidgetRecognitionState(WidgetRecognitionPhase.LISTENING)).isService)
+    }
+
+    @Test fun resultAndActiveStateRenderInWidgetItself() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val views = android.widget.RemoteViews(context.packageName, dev.noloquideus.nothingplayer.R.layout.widget_recognition)
+            bindRecognitionWidget(context, views, WidgetRecognitionState.found("Demo track", "Demo artist"))
+            val view = views.apply(context, android.widget.FrameLayout(context))
+            assertEquals("Demo track", view.findViewById<android.widget.TextView>(dev.noloquideus.nothingplayer.R.id.recognition_widget_status).text.toString())
+            assertEquals("Demo artist", view.findViewById<android.widget.TextView>(dev.noloquideus.nothingplayer.R.id.recognition_widget_detail).text.toString())
+            assertEquals(android.view.View.VISIBLE, view.findViewById<android.view.View>(dev.noloquideus.nothingplayer.R.id.recognition_widget_panel).visibility)
+        }
+    }
 }

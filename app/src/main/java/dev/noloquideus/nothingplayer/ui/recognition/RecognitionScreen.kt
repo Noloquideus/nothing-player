@@ -101,8 +101,6 @@ fun RecognitionScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onSaveMatch: (String, String) -> Unit,
-    autoStartRequest: Int? = null,
-    onAutoStartConsumed: (Int) -> Boolean = { false },
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as NothingPlayerApplication
@@ -127,17 +125,6 @@ fun RecognitionScreen(
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         app.glyphCoordinator.setAudioPermissionGranted(granted)
         if (granted) vm.start(null) else vm.showMessage(trNow("Microphone permission is required"))
-    }
-    LaunchedEffect(autoStartRequest) {
-        if (autoStartRequest != null) {
-            // Wait until the activity is genuinely foreground before requesting or using the mic.
-            lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-            if (!onAutoStartConsumed(autoStartRequest)) return@LaunchedEffect
-            if (!vm.state.value.busy) {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start(null)
-                else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.start(uri)

@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_recognition_listening">Listening</string>
+    <string name="widget_recognition_matching">Searching…</string>
+    <string name="widget_recognition_stop">Tap to stop</string>
+    <string name="widget_recognition_retry">Tap to recognize again</string>
+    <string name="widget_recognition_permission">Microphone access required</string>
+    <string name="widget_recognition_failed">Could not recognize</string>
+    <string name="widget_recognition_quiet">Audio too quiet</string>
+    <string name="widget_recognition_unavailable">Sources unavailable</string>
+    <string name="widget_recognition_no_match">No match found</string>
+    <string name="widget_recognition_timeout">Recognition timed out</string>
+    <string name="widget_recognition_found">MATCH FOUND</string>
+    <string name="widget_recognition_progress">%1$d / 12 s</string>
+</resources>

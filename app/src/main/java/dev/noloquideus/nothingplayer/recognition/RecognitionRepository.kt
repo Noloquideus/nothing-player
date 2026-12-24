@@ -46,6 +46,7 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 import android.os.SystemClock
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 
 enum class RecognitionSource(val label: String) {
     LOCAL("Local library · exact file"),
@@ -67,6 +68,8 @@ data class RecognitionMatch(
 )
 
 /** Microphone and file recognition. Each provider is queried directly with the user's own credentials. */
+private val microphoneSession = Mutex()
+
 class RecognitionRepository(private val context: Context) {
     private val keys = ApiKeyStore(context)
     private val preferences = context.getSharedPreferences("recognition_settings", Context.MODE_PRIVATE)
@@ -104,42 +107,53 @@ class RecognitionRepository(private val context: Context) {
         preferences.edit().putStringSet("selected_sources", sources.map { it.name }.toSet()).apply()
     }
 
-    suspend fun recordMicrophone(onLevel: suspend (progress: Float, level: Float) -> Unit = { _, _ -> }): AudioSample = withContext(Dispatchers.IO) {
-        val rate = 16_000
-        val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        require(minimum > 0) { "Microphone is unavailable" }
-        val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, minimum.coerceAtLeast(4096))
-        val sample = ShortArray(rate * 12)
+    suspend fun recordMicrophone(onLevel: suspend (progress: Float, level: Float) -> Unit = { _, _ -> }): AudioSample {
+        check(microphoneSession.tryLock()) { "Microphone recognition already in progress" }
+        var temporary: File? = null
         try {
-            require(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not start" }
-            recorder.startRecording()
-            require(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start" }
-            var offset = 0
-            val deadline = SystemClock.elapsedRealtime() + 16_000L
-            while (offset < sample.size) {
-                currentCoroutineContext().ensureActive()
-                check(SystemClock.elapsedRealtime() < deadline) { "Microphone timed out" }
-                val count = recorder.read(sample, offset, minOf(2048, sample.size - offset))
-                if (count < 0) error("Microphone recording failed ($count)")
-                if (count == 0) continue
-                var energy = 0.0
-                for (index in offset until offset + count) {
-                    val normalized = sample[index].toDouble() / Short.MAX_VALUE
-                    energy += normalized * normalized
+            return withContext(Dispatchers.IO) {
+                val rate = 16_000
+                val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                require(minimum > 0) { "Microphone is unavailable" }
+                val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, minimum.coerceAtLeast(4096))
+                val sample = ShortArray(rate * 12)
+                try {
+                    require(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not start" }
+                    recorder.startRecording()
+                    require(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start" }
+                    var offset = 0
+                    val deadline = SystemClock.elapsedRealtime() + 16_000L
+                    while (offset < sample.size) {
+                        currentCoroutineContext().ensureActive()
+                        check(SystemClock.elapsedRealtime() < deadline) { "Microphone timed out" }
+                        val count = recorder.read(sample, offset, minOf(2048, sample.size - offset))
+                        if (count < 0) error("Microphone recording failed ($count)")
+                        if (count == 0) continue
+                        var energy = 0.0
+                        for (index in offset until offset + count) {
+                            val normalized = sample[index].toDouble() / Short.MAX_VALUE
+                            energy += normalized * normalized
+                        }
+                        offset += count
+                        val level = (sqrt(energy / count) * 7.0).toFloat().coerceIn(0f, 1f)
+                        onLevel(offset.toFloat() / sample.size, level)
+                    }
+                } finally {
+                    if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) runCatching { recorder.stop() }
+                    recorder.release()
                 }
-                offset += count
-                val level = (sqrt(energy / count) * 7.0).toFloat().coerceIn(0f, 1f)
-                onLevel(offset.toFloat() / sample.size, level)
+                val file = File.createTempFile("recognition-", ".wav", context.cacheDir).also { temporary = it }
+                try { writeWav(file, sample, rate) }
+                catch (error: Exception) { file.delete(); throw error }
+                AudioSample(file, sample, sample.size / rate)
             }
+        } catch (error: Throwable) {
+            temporary?.delete()
+            throw error
         } finally {
-            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) runCatching { recorder.stop() }
-            recorder.release()
+            microphoneSession.unlock()
         }
-        val file = File.createTempFile("recognition-", ".wav", context.cacheDir)
-        try { writeWav(file, sample, rate) }
-        catch (error: Exception) { file.delete(); throw error }
-        AudioSample(file, sample, sample.size / rate)
     }
 
     suspend fun fromFile(uri: Uri): AudioSample = withContext(Dispatchers.IO) {

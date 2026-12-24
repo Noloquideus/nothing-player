@@ -6,6 +6,7 @@ All notable changes to Nothing Player are documented here.
 
 ### Fixed
 
+- Start Recognize from its home-screen widget without opening the player; show listening, matching, cancellation and song result directly on the widget.
 - Prevent clipped Audio DNA widget metrics with compact rows and size-aware expanded layout selection.
 
 ## [0.10.48] - 2026-12-24

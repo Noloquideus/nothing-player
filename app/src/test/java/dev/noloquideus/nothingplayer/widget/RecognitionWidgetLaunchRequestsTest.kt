@@ -4,25 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecognitionWidgetLaunchRequestsTest {
-    @Test fun widgetRequestIsOneShot() {
-        val requests = RecognitionWidgetLaunchRequests()
-        assertNull(requests.request.value)
-        requests.enqueue()
-        val id = requireNotNull(requests.request.value)
-        assertTrue(requests.consume(id))
-        assertNull(requests.request.value)
-        assertFalse(requests.consume(id))
+    @Test fun onlyActivePhasesAreCancellable() {
+        assertFalse(WidgetRecognitionState().busy)
+        assertTrue(WidgetRecognitionState(WidgetRecognitionPhase.LISTENING).busy)
+        assertTrue(WidgetRecognitionState(WidgetRecognitionPhase.MATCHING).busy)
+        assertFalse(WidgetRecognitionState.message(1).busy)
+        assertFalse(WidgetRecognitionState.found("Title", "Artist").busy)
     }
-
-    @Test fun previousRequestCannotLaunchOrConsumeNewTap() {
-        val requests = RecognitionWidgetLaunchRequests()
-        requests.enqueue()
-        val previous = requireNotNull(requests.request.value)
-        requests.enqueue()
-        val current = requireNotNull(requests.request.value)
-        assertNotEquals(previous, current)
-        assertFalse(requests.consume(previous))
-        assertEquals(current, requests.request.value)
-        assertTrue(requests.consume(current))
+    @Test fun matchedResultKeepsSongMetadata() {
+        val result = WidgetRecognitionState.found("Title", "Artist")
+        assertEquals(WidgetRecognitionPhase.FOUND, result.phase)
+        assertEquals("Title", result.title)
+        assertEquals("Artist", result.artist)
     }
 }

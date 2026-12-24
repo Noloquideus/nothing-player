@@ -3,7 +3,7 @@
     android:id="@+id/recognition_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:contentDescription="@string/widget_recognition_action">
+    android:contentDescription="@string/widget_recognition_action" android:background="@drawable/widget_background">
     <ImageView
         android:id="@+id/recognition_widget_art"
         android:layout_width="match_parent"
@@ -11,4 +11,9 @@
         android:scaleType="fitCenter"
         android:src="@drawable/widget_recognition_preview"
         android:importantForAccessibility="no" />
+    <LinearLayout android:id="@+id/recognition_widget_panel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:background="#ED111111" android:padding="8dp" android:gravity="center" android:visibility="gone">
+        <TextView android:id="@+id/recognition_widget_found" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:text="@string/widget_recognition_found" android:textColor="#FF3933" android:fontFamily="monospace" android:textSize="10sp" android:includeFontPadding="false" android:visibility="gone" />
+        <TextView android:id="@+id/recognition_widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textColor="#F4F4F4" android:textStyle="bold" android:textSize="12sp" android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" />
+        <TextView android:id="@+id/recognition_widget_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textColor="#AAAAAA" android:textSize="10sp" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
 </FrameLayout>
