@@ -6,6 +6,32 @@ Nothing Player is a local MP3 player built specifically for the **Nothing Phone 
 
 The same repository also contains a native Windows desktop app. See [Windows build and feature guide](desktop/README.md) for EXE/MSI and portable builds.
 
+## Android home-screen widgets
+
+Eight widget types, with ten layout variants. Add them from the Android launcher's widget picker. The renders below were captured on a Nothing Phone using the actual Android RemoteViews layouts and synthetic demo data; widget dimensions can vary by launcher.
+
+### Compact widgets
+
+| Music Control (2×2) | Vinyl (2×2) | Recognize (2×2) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/widgets/music-control-compact.png" width="180" alt="Music Control artwork widget"> | <img src="docs/screenshots/widgets/vinyl.png" width="180" alt="Vinyl record widget"> | <img src="docs/screenshots/widgets/recognize.png" width="180" alt="Recognize widget"> |
+| Tap artwork to play or pause. | Record rotates during playback. | Open recognition with your selected style. |
+| **DSP Quick Switch (2×2)** | **Music Radar (2×2)** | **Audio DNA (compact)** |
+| <img src="docs/screenshots/widgets/dsp-quick-switch.png" width="180" alt="DSP Quick Switch widget"> | <img src="docs/screenshots/widgets/music-radar.png" width="180" alt="Music Radar widget"> | <img src="docs/screenshots/widgets/audio-dna-compact.png" width="210" alt="Compact Audio DNA widget"> |
+| Switch configured sound presets. | Discover a random local track or album. | View current track analysis. |
+
+### Expanded widgets
+
+| Music Control (expanded) | Audio DNA (expanded) |
+| :---: | :---: |
+| <img src="docs/screenshots/widgets/music-control-expanded.png" width="340" alt="Expanded Music Control widget"> | <img src="docs/screenshots/widgets/audio-dna-expanded.png" width="340" alt="Expanded Audio DNA widget"> |
+| Playback controls, artwork and progress. | BPM, key, loudness, energy, bass and Glyph mode. |
+| **Lyrics Live (4×2)** | **Listening Wrapped (4×2)** |
+| <img src="docs/screenshots/widgets/lyrics-live.png" width="340" alt="Lyrics Live widget"> | <img src="docs/screenshots/widgets/listening-wrapped.png" width="340" alt="Listening Wrapped widget"> |
+| Current and next synced lyric lines. | Today's listening time, top artist and hourly activity. |
+
+Developers can regenerate the previews with `scripts/export-widget-gallery.ps1 -Serial <device-serial>` and a connected Android test device (PowerShell 7). If a newer debug app is already installed, set `APP_VERSION_CODE` to its version code or higher before building; the script never uninstalls or downgrades the app.
+
 ## MVP features
 
 - Import multiple MP3 files through Android's system document picker.

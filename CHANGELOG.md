@@ -4,6 +4,10 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Prevent clipped Audio DNA widget metrics with compact rows and size-aware expanded layout selection.
+
 ## [0.10.48] - 2026-12-24
 
 ### Added
