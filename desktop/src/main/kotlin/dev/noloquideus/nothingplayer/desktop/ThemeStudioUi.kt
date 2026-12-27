@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
     val padding:Float=17f,val spacing:Float=10f,val headingScale:Float=1f,val bodyScale:Float=1f,val font:String="SANS",
     val headers:Map<String,String> = emptyMap(),val tiles:Map<String,DesktopTileDesign> = emptyMap(),
 )
-val desktopPages=listOf("Library","Add music","Now playing","Queue","Queue builder","Smart search","Music network","Studio","Audio Lab","DSP Performance","Mixer","Pure Audio","Glyph Studio","Motion Lab","Online","Recognize","Lyrics Studio","Library Doctor","Audio DNA","Acoustic Lab","Listening Wrapped","Theme Studio","Settings")
+val desktopPages=listOf("Library","Add music","Now playing","Queue","Queue builder","Smart search","Music network","Connect","Studio","Audio Lab","DSP Performance","Mixer","Pure Audio","Glyph Studio","Motion Lab","Online","Recognize","Lyrics Studio","Library Doctor","Audio DNA","Acoustic Lab","Listening Wrapped","Theme Studio","Settings")
 val LocalDesign=staticCompositionLocalOf{DesktopDesign()}
 val LocalPage=staticCompositionLocalOf{""}
 fun DesktopDesign.fontFamily()=when(font){"MONO"->FontFamily.Monospace;"SERIF"->FontFamily.Serif;else->FontFamily.SansSerif}

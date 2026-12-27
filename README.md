@@ -47,6 +47,10 @@ These screenshots use the production React components with a fictional, isolated
 3. Chrome: open `chrome://extensions`, enable Developer mode, select **Load unpacked** and choose the extracted directory. Firefox: open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, choose `manifest.json`. Firefox temporary installs disappear on restart; these ZIPs are unsigned developer packages, not listings in the browser stores.
 4. Open the extension. It connects only while the desktop bridge is enabled and Nothing Player is running.
 
+## Connect · listen together and send files
+
+Create a private room on Android or Windows, pair devices by QR/invitation, and listen together on a local Wi-Fi network. Guests follow the host timeline with independent volume and delay correction; explicitly allowed library transfers preserve local audio, artwork, available lyrics and Audio DNA with duplicate detection. Android supports a local-only hotspot; Windows uses its system mobile hotspot settings. See [Connect setup, security and limitations](docs/connect.md).
+
 ## Android home-screen widgets
 
 Eight widget types, with ten layout variants. Add them from the Android launcher's widget picker. The renders below were captured on a Nothing Phone using the actual Android RemoteViews layouts and synthetic demo data; widget dimensions can vary by launcher.

@@ -133,6 +133,7 @@ private object Routes {
     const val Wrapped = "wrapped"
     const val AudioDna = "audio_dna/{uri}"
     const val Network = "network"
+    const val Connect = "connect"
     const val Albums = "albums"
     const val Settings = "settings"
     const val DeviceProfiles = "device_profiles"
@@ -195,6 +196,10 @@ fun NothingPlayerApp(
     val design = LocalDesignState.current.active
     val offsetPx = with(LocalDensity.current) { 20.dp.roundToPx() }
     val navController = rememberNavController()
+    val connectContext = LocalContext.current
+    val connectScope = androidx.compose.runtime.rememberCoroutineScope()
+    val connect = remember(trackRepository,playback) { dev.noloquideus.nothingplayer.connect.AndroidConnect(connectContext,connectScope,trackRepository,playback,audioDnaRepository) }
+    androidx.compose.runtime.DisposableEffect(connect) { onDispose { connect.close() } }
     val backStackEntry = navController.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
     val wrappedRequest by dev.noloquideus.nothingplayer.widget.ListeningWrappedWidgetProvider.openRequest.collectAsStateWithLifecycle()
@@ -462,6 +467,7 @@ fun NothingPlayerApp(
                 onOpenRemote = { navController.navigate(Routes.Remote) },
                 onOpenRadio = { navController.navigate(Routes.Radio) },
                 onOpenNetwork = { navController.navigate(Routes.Network) },
+                onOpenConnect = { navController.navigate(Routes.Connect) },
                 onOpenSmartSearch = { navController.navigate(Routes.SmartSearch) },
                 onDiscoverMix = { playerViewModel.startDiscoveryQueue(); navController.navigate(Routes.Player) },
             )
@@ -540,6 +546,7 @@ fun NothingPlayerApp(
                 onOpenTrack = openAudioDna,
             )
         }
+        composable(Routes.Connect) { dev.noloquideus.nothingplayer.connect.ConnectScreen(connect,navController::popBackStack) }
         composable(Routes.Network) {
             NetworkScreen(trackRepository = trackRepository, albumRepository = albumViewModel.repositoryForNetwork, playback = playback, onBack = navController::popBackStack)
         }

@@ -70,7 +70,7 @@ Corresponding source offer: the complete corresponding source for the Android wr
 
 ## Components not included
 
-AndroidX, Kotlin, OkHttp, Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.
+AndroidX, Kotlin, OkHttp (including okhttp-tls 4.12.0), ZXing Core 3.5.3 (QR invitations), Media3, Room, WorkManager, and Kotlin Serialization retain their respective upstream Apache 2.0 notices and licenses; their dependency metadata is available from the Gradle dependency report.
 
 The repository does not bundle the separate YTDLnis application; the normal download path is fully in-process.
 

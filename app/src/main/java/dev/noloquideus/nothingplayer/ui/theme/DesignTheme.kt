@@ -42,7 +42,7 @@ enum class DesignTile(val title: String, val group: String) {
     STUDIO_DISCOVERY("Discovery mix", "Discover"),
     STUDIO_SMART_GAIN("Smart Gain", "Studio"), STUDIO_DSP_BATTLE("DSP Battle", "Studio"),
     STUDIO_SIGNAL_PATH("Signal Path", "Studio"), STUDIO_PURE_AUDIO("Pure Audio", "Studio"),
-    LIB_DOCTOR("Library doctor", "Library");
+    LIB_DOCTOR("Library doctor", "Library"), HUB_CONNECT("Connect", "Discover");
     val canHide: Boolean get() = this != SET_APPEARANCE && this != SET_DIAGNOSTICS
     val isRetired: Boolean get() = this in setOf(SET_PRIVACY, HUB_QUEUE, HUB_BACKUP, HUB_DOCTOR)
     companion object { val activeEntries get() = entries.filterNot { it.isRetired } }

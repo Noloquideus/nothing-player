@@ -5,7 +5,7 @@ internal data class DesktopSection(val title: String, val pages: List<String>)
 /** All routes remain reachable. Grouping and visibility only change navigation, never playback. */
 internal val desktopSections = listOf(
     DesktopSection("Listen", listOf("Library", "Now playing", "Queue", "Add music", "Queue builder")),
-    DesktopSection("Discover", listOf("Online", "Recognize", "Smart search", "Music network", "Listening Wrapped")),
+    DesktopSection("Discover", listOf("Online", "Recognize", "Smart search", "Music network", "Connect", "Listening Wrapped")),
     DesktopSection("Sound", listOf("Studio", "Mixer", "Audio Lab", "DSP Performance", "Pure Audio", "Audio DNA", "Acoustic Lab")),
     DesktopSection("Visual", listOf("Glyph Studio", "Lyrics Studio", "Motion Lab", "Theme Studio")),
     DesktopSection("Manage", listOf("Library Doctor", "Settings")),

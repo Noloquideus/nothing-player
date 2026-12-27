@@ -100,6 +100,8 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
     initialPage: String = "Library", previewPlayback: DesktopPlaybackState? = null, browserNavigation: kotlinx.coroutines.flow.Flow<String>? = null) {
     val library by store.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val connect = remember(store,playback) { DesktopConnect(store,playback,scope) }
+    DisposableEffect(connect) { onDispose { connect.close() } }
     val browse = remember(store) { DesktopBrowseSession(library.prefs, store::prefs) }
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var history by remember { mutableStateOf(DesktopNavigationHistory().open(initialPage)) }
@@ -219,7 +221,7 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
                                         CompositionLocalProvider(LocalPage provides page) {
                                             Column(Modifier.fillMaxSize()) {
                                                 DesktopPageContent(page, library, store, playback, remote, browse, ::task,
-                                                    ::importFiles, onlineQuery, previewPlayback) { onlineQuery = it; navigate("Online") }
+                                                    ::importFiles, onlineQuery, previewPlayback, connect) { onlineQuery = it; navigate("Online") }
                                             }
                                         }
                                     }
@@ -245,7 +247,7 @@ private val playbackPages = setOf("Now playing", "Queue", "Queue builder", "Stud
 @Composable
 private fun DesktopPageContent(page: String, library: DesktopLibrary, store: LibraryStore, playback: DesktopPlayback,
     remote: RemoteMusicClient, browse: DesktopBrowseSession, work: Work, importFiles: (List<File>) -> Unit,
-    onlineQuery: String, previewPlayback: DesktopPlaybackState?, searchOnline: (String) -> Unit) {
+    onlineQuery: String, previewPlayback: DesktopPlaybackState?, connect: DesktopConnect, searchOnline: (String) -> Unit) {
     // The full audio-analysis stream is observed only by screens that render it.
     // Library rows and navigation do not recompose at the visualization FPS.
     val playing = previewPlayback ?: if (page in playbackPages) playback.state.collectAsState().value else playback.state.value
@@ -257,6 +259,7 @@ private fun DesktopPageContent(page: String, library: DesktopLibrary, store: Lib
         "Queue builder" -> QueueBuilderPage(library, playing, playback, store)
         "Smart search" -> SmartSearchPage(library, playback, store)
         "Music network" -> NetworkPage(library, playback, store)
+        "Connect" -> ConnectPage(connect)
         "Studio" -> StudioPage(library, playing, store, playback, work)
         "Audio Lab" -> AudioLabPage(playing)
         "DSP Performance" -> DspPerformancePage(playing)

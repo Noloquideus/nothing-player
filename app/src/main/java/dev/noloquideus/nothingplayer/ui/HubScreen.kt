@@ -68,6 +68,7 @@ fun DiscoverScreen(
     onOpenRemote: () -> Unit,
     onOpenRadio: () -> Unit,
     onOpenNetwork: () -> Unit,
+    onOpenConnect: () -> Unit,
     onOpenSmartSearch: () -> Unit,
     onDiscoverMix: () -> Unit,
 ) {
@@ -82,7 +83,7 @@ fun DiscoverScreen(
             Text(theme.headerTitle(DesignHeader.HUB, tr("DISCOVER")), color = theme.text, style = MaterialTheme.typography.headlineLarge)
             Text(tr("Find something new to listen to"), color = theme.muted, style = MaterialTheme.typography.bodyMedium)
         }
-        theme.orderedTiles(listOf(DesignTile.HUB_ONLINE, DesignTile.LIB_RADIO, DesignTile.HUB_SEARCH, DesignTile.LIB_NETWORK, DesignTile.STUDIO_DISCOVERY)).chunked(columns).forEach { row ->
+        theme.orderedTiles(listOf(DesignTile.HUB_ONLINE, DesignTile.LIB_RADIO, DesignTile.HUB_SEARCH, DesignTile.LIB_NETWORK, DesignTile.HUB_CONNECT, DesignTile.STUDIO_DISCOVERY)).chunked(columns).forEach { row ->
             item(key = "discover-tiles:" + row.joinToString(":") { it.name }) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.dp)) {
                     row.forEach { id ->
@@ -90,6 +91,7 @@ fun DiscoverScreen(
                             DesignTile.HUB_ONLINE -> Triple(tr("Search streaming services"), Icons.Default.Language, onOpenRemote)
                             DesignTile.LIB_RADIO -> Triple(tr("Listen to live stations"), Icons.Default.Radio, onOpenRadio)
                             DesignTile.HUB_SEARCH -> Triple(tr("Search the whole library"), Icons.Default.Search, onOpenSmartSearch)
+                            DesignTile.HUB_CONNECT -> Triple(tr("Listen together / share files"), Icons.Default.Hub, onOpenConnect)
                             DesignTile.LIB_NETWORK -> Triple(tr("Explore connections between tracks"), Icons.Default.Hub, onOpenNetwork)
                             DesignTile.STUDIO_DISCOVERY -> Triple(tr("Rediscover your least-played tracks"), Icons.Default.Explore, onDiscoverMix)
                             else -> error("Not a Discover tile: " + id.name)

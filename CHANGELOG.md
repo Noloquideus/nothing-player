@@ -4,6 +4,15 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.53] - 2026-12-27
+
+### Added
+
+- Connect for Android and Windows: discover local rooms, join through a QR code or invitation, and listen together using the host playback timeline, next-track prefetch, per-device volume and delay correction.
+- Secure, opt-in library transfer of local audio, artwork, available lyrics/LRC and Audio DNA, with SHA-256 integrity verification and duplicate protection. No existing library files are overwritten.
+- Android local-only Wi-Fi hotspot and foreground session notification; Windows uses its system mobile hotspot settings. Room transport is private-network TLS with an ephemeral pinned certificate and a random invitation. No cloud service or VPN is required.
+- Add Connect setup, security and limitations documentation, loopback tests with multiple clients, Android instrumentation coverage and Windows silent WASAPI and transfer smoke tests. Physical cross-device timing still needs validation; the first release uses best-effort synchronization, not sample-accurate playback.
+
 ## [0.10.52] - 2026-12-27
 
 ### Added

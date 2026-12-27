@@ -33,6 +33,7 @@ import java.time.ZoneId
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import dev.noloquideus.nothingplayer.dna.AUDIO_DNA_ALGORITHM_VERSION
+import dev.noloquideus.nothingplayer.dna.toEntity
 
 class TrackRepository(
     private val context: Context,
@@ -825,6 +826,50 @@ class TrackRepository(
 
     suspend fun isTrackAudioAvailable(track: Track): Boolean = withContext(Dispatchers.IO) {
         fileManager.isAvailable(track.uri, track.localFilePath)
+    }
+
+
+    /** Connect receives only a validated local bundle; no web lookup, no overwrite or restore of deleted tracks. */
+    suspend fun importConnect(download: dev.noloquideus.nothingplayer.connect.ConnectDownload): Boolean = withContext(Dispatchers.IO) {
+        storageLock.withLock {
+            val file = download.file
+            val incoming = download.metadata
+            require(file.extension.lowercase() in setOf("mp3","m4a","aac","wav","flac","ogg","opus")) { "Unsupported Connect audio format" }
+            val hash = requireNotNull(hashFile(file))
+            require(hash == download.sha256) { "Invalid Connect checksum" }
+            if (dao.findByAudioHashIncludingDeleted(hash) != null) return@withLock false
+            val metadata = readMetadata(Uri.fromFile(file))
+            require(metadata.durationMs > 0) { "Invalid audio" }
+            val art = incoming.artworkBase64?.let { raw ->
+                runCatching { java.util.Base64.getDecoder().decode(raw) }.getOrNull()?.let { artworkRepository.normalize(it) }
+            } ?: metadata.artwork
+            val title = incoming.track.title.trim().ifBlank { metadata.title }
+            val artist = incoming.track.artist.trim().ifBlank { metadata.artist }
+            val plain = incoming.lyrics.ifBlank { metadata.embeddedLyrics }
+            val lrc = incoming.lrc.ifBlank { metadata.embeddedLyricsLrc }
+            val managed = bundles.create(Uri.fromFile(file),file.extension,art,plain,lrc)
+            var committed = false
+            try {
+                committed = database.withTransaction {
+                    if (dao.findByAudioHashIncludingDeleted(hash) != null) return@withTransaction false
+                    val now=System.currentTimeMillis()
+                    val row=TrackEntity(uri=managed,title=title,artist=artist,durationMs=metadata.durationMs,artwork=art,
+                        isAvailable=true,importedAt=now,lyrics=plain,lyricsLrc=lrc,lyricsSource="CONNECT",lyricsUpdatedAt=now,
+                        localFilePath=managed,audioHash=hash,sortOrder=now,artistId=ensureArtistIds(artist).firstOrNull())
+                    dao.upsert(row); linkArtists(managed,artist)
+                    incoming.dnaJson?.let { raw ->
+                        runCatching {
+                            val dna=kotlinx.serialization.json.Json { ignoreUnknownKeys=true }.decodeFromString(dev.noloquideus.nothingplayer.dna.AudioDnaFeatures.serializer(),raw)
+                            if(dna.sourceHash==hash && dna.analysisVersion==AUDIO_DNA_ALGORITHM_VERSION &&
+                                dna.bpm in 0..400 && listOf(dna.energy,dna.bass,dna.brightness,dna.warmth,dna.dynamic,dna.rhythmic,dna.atmospheric).all { it in 0..100 })
+                                database.audioDnaDao().upsert(dna.copy(trackUri=managed,sourceHash=dev.noloquideus.nothingplayer.dna.AudioDnaRepository.sourceHash(row.asExternalModel())).toEntity())
+                        }
+                    }
+                    true
+                }
+                committed
+            } finally { if (!committed) bundles.delete(managed) }
+        }
     }
 
     override suspend fun importDownloaded(
