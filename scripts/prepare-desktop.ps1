@@ -65,5 +65,11 @@ $env:CARGO_TARGET_DIR=Join-Path $build 'rust-target'
 cargo build --manifest-path $rust --target x86_64-pc-windows-msvc --release --locked
 if($LASTEXITCODE -ne 0){throw 'SotF Rust build failed'}
 Copy-Item "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\nothing_sotf_bridge.dll" $runtime -Force
+$browserHost=Join-Path $root 'desktop\src\main\rust\browserhost\Cargo.toml'
+cargo test --manifest-path $browserHost --target x86_64-pc-windows-msvc --locked
+if($LASTEXITCODE -ne 0){throw 'Browser native host tests failed'}
+cargo build --manifest-path $browserHost --target x86_64-pc-windows-msvc --release --locked
+if($LASTEXITCODE -ne 0){throw 'Browser native host build failed'}
+Copy-Item "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\nothing_browser_host.exe" $runtime -Force
 Copy-Item "$root\LICENSE","$root\THIRD_PARTY_NOTICES.md" $runtime -Force
 Write-Output "Windows runtime prepared at $runtime"

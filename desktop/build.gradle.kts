@@ -30,7 +30,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Nothing Player"
-            packageVersion = providers.environmentVariable("DESKTOP_VERSION").orElse("0.10.51").get()
+            packageVersion = providers.environmentVariable("DESKTOP_VERSION").orElse("0.10.52").get()
             description = "Nothing Player for Windows"
             vendor = "Noloquideus"
             appResourcesRootDir.set(layout.buildDirectory.dir("runtime"))
@@ -67,5 +67,15 @@ val desktopUiSmoke by tasks.registering(JavaExec::class) {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("dev.noloquideus.nothingplayer.desktop.MainKt")
     args("--ui-smoke")
+    systemProperty("nothing.desktop.devResources", layout.buildDirectory.dir("runtime/windows-x64").get().asFile.absolutePath)
+}
+
+// Off-screen, deterministic documentation screenshots; never opens or changes the real library.
+val desktopReadmeScreenshots by tasks.registering(JavaExec::class) {
+    group = "documentation"
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.noloquideus.nothingplayer.desktop.DesktopReadmeScreenshots")
+    args(rootProject.layout.projectDirectory.dir("docs/screenshots").asFile.absolutePath)
     systemProperty("nothing.desktop.devResources", layout.buildDirectory.dir("runtime/windows-x64").get().asFile.absolutePath)
 }

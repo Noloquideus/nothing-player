@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.*
 import dev.noloquideus.nothingplayer.remote.RemoteMusicClient
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.receiveAsFlow
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
@@ -44,7 +45,18 @@ fun main(args:Array<String>) {
         val config=rememberWindowState(width=1360.dp,height=880.dp)
         val prefs by store.state.collectAsState()
         var visible by remember{mutableStateOf(true)}
-        fun quit(){playback.close();store.close();exitApplication()}
+        val appScope=rememberCoroutineScope()
+        val browserNavigation=remember{ kotlinx.coroutines.channels.Channel<String>(1,onBufferOverflow=kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST) }
+        var bridge by remember{mutableStateOf<BrowserBridgeServer?>(null)}
+        fun quit(){bridge?.close();playback.close();store.close();exitApplication()}
+        DisposableEffect(prefs.prefs.browserBridgeEnabled,qaMode){
+            val instance=if(prefs.prefs.browserBridgeEnabled&&!qaMode)runCatching{
+                val commands=BrowserBridgeCommands(store,playback){page->appScope.launch{config.isMinimized=false;visible=true;browserNavigation.trySend(page)}}
+                BrowserBridgeServer(store.root,commands::dispatch)
+            }.onFailure{System.err.println("Browser connection not started: "+it.javaClass.simpleName)}.getOrNull()else null
+            bridge=instance
+            onDispose{instance?.close()}
+        }
         LaunchedEffect(Unit){
             playback.resumePrevious()
         }
@@ -78,24 +90,27 @@ fun main(args:Array<String>) {
             }
         }){
             LaunchedEffect(window){ window.minimumSize=java.awt.Dimension(900,620) }
-            DesktopApp(store,playback,remote,if(qaMode)({quit()})else null)
+            DesktopApp(store,playback,remote,if(qaMode)({quit()})else null,browserNavigation=browserNavigation.receiveAsFlow())
         }
     }
 }
 
 @Composable
-fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMusicClient, qaDone: (() -> Unit)? = null) {
+fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMusicClient, qaDone: (() -> Unit)? = null,
+    initialPage: String = "Library", previewPlayback: DesktopPlaybackState? = null, browserNavigation: kotlinx.coroutines.flow.Flow<String>? = null) {
     val library by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val browse = remember(store) { DesktopBrowseSession(library.prefs, store::prefs) }
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    var history by remember { mutableStateOf(DesktopNavigationHistory()) }
+    var history by remember { mutableStateOf(DesktopNavigationHistory().open(initialPage)) }
     var onlineQuery by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("Local music. Your sound.") }
     var pendingJobs by remember { mutableIntStateOf(0) }
     val workMutex = remember { kotlinx.coroutines.sync.Mutex() }
     val busy = pendingJobs > 0
     fun navigate(page: String) { history = history.open(page) }
+
+    LaunchedEffect(browserNavigation){ browserNavigation?.collect{navigate(it)} }
 
     LaunchedEffect(qaDone != null) {
         if (qaDone != null) {
@@ -204,7 +219,7 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
                                         CompositionLocalProvider(LocalPage provides page) {
                                             Column(Modifier.fillMaxSize()) {
                                                 DesktopPageContent(page, library, store, playback, remote, browse, ::task,
-                                                    ::importFiles, onlineQuery) { onlineQuery = it; navigate("Online") }
+                                                    ::importFiles, onlineQuery, previewPlayback) { onlineQuery = it; navigate("Online") }
                                             }
                                         }
                                     }
@@ -216,7 +231,7 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
                             Text(notice, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                                 color = Color(library.prefs.design.muted), fontSize = 11.sp, maxLines = 1)
                         }
-                        LiveDesktopTransport(library.prefs, playback, store) { navigate("Now playing") }
+                        LiveDesktopTransport(library.prefs, playback, store, previewPlayback) { navigate("Now playing") }
                     }
                 }
             }
@@ -230,10 +245,10 @@ private val playbackPages = setOf("Now playing", "Queue", "Queue builder", "Stud
 @Composable
 private fun DesktopPageContent(page: String, library: DesktopLibrary, store: LibraryStore, playback: DesktopPlayback,
     remote: RemoteMusicClient, browse: DesktopBrowseSession, work: Work, importFiles: (List<File>) -> Unit,
-    onlineQuery: String, searchOnline: (String) -> Unit) {
+    onlineQuery: String, previewPlayback: DesktopPlaybackState?, searchOnline: (String) -> Unit) {
     // The full audio-analysis stream is observed only by screens that render it.
     // Library rows and navigation do not recompose at the visualization FPS.
-    val playing = if (page in playbackPages) playback.state.collectAsState().value else playback.state.value
+    val playing = previewPlayback ?: if (page in playbackPages) playback.state.collectAsState().value else playback.state.value
     when (page) {
         "Add music" -> AddMusicPage(library, store, remote, playback, work, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } })
         "Library" -> LibraryPage(library, store, playback, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } }, work, browse)
@@ -262,8 +277,8 @@ private fun DesktopPageContent(page: String, library: DesktopLibrary, store: Lib
 }
 
 @Composable
-private fun LiveDesktopTransport(prefs: DesktopPrefs, player: DesktopPlayback, store: LibraryStore, open: () -> Unit) {
-    val playing by player.state.collectAsState()
+private fun LiveDesktopTransport(prefs: DesktopPrefs, player: DesktopPlayback, store: LibraryStore, previewPlayback: DesktopPlaybackState?, open: () -> Unit) {
+    val playing = previewPlayback ?: player.state.collectAsState().value
     TransportBar(playing, prefs, player, store, open)
 }
 

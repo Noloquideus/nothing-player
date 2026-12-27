@@ -1,7 +1,7 @@
 param(
     [switch]$SkipNative,
     [switch]$NoAudioDevice,
-    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.10.51'})
+    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.10.52'})
 )
 $ErrorActionPreference='Stop'
 # jpackage's Windows installers require a numeric, three-part MSI product version.
@@ -39,7 +39,7 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Portable ZIP failed'}
     $archiveEntries=@(& tar.exe -tf $portable)
     if($LASTEXITCODE -ne 0){throw 'Portable ZIP cannot be read'}
-    foreach($entry in @('Nothing Player/Nothing Player.exe','Nothing Player/runtime/bin/java.dll','Nothing Player/app/resources/ffmpeg.exe','Nothing Player/app/resources/nothing_windows_audio.dll')){
+    foreach($entry in @('Nothing Player/Nothing Player.exe','Nothing Player/runtime/bin/java.dll','Nothing Player/app/resources/ffmpeg.exe','Nothing Player/app/resources/nothing_windows_audio.dll','Nothing Player/app/resources/nothing_browser_host.exe')){
         if($entry -notin $archiveEntries){throw "Portable ZIP missing required file: $entry"}
     }
     Get-Item -LiteralPath @($exe,$msi,$portable) | Select-Object Name,Length,FullName

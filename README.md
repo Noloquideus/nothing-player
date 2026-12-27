@@ -18,6 +18,35 @@ Every non-default profile includes three built-in presets and a native matrix or
 
 The same repository also contains a native Windows desktop app. See [Windows build and feature guide](desktop/README.md) for EXE/MSI and portable builds.
 
+### Desktop gallery
+
+Real Compose Desktop screens rendered offscreen against a fictional local library and simulated playback. No personal media or account data is included.
+
+| Library | Now Playing |
+| :---: | :---: |
+| <img src="docs/screenshots/desktop-library.png" width="440" alt="Windows library"> | <img src="docs/screenshots/desktop-now-playing.png" width="440" alt="Windows now playing"> |
+| **Queue** | **DSP Studio** |
+| <img src="docs/screenshots/desktop-queue.png" width="440" alt="Windows queue"> | <img src="docs/screenshots/desktop-studio.png" width="440" alt="Windows DSP Studio"> |
+| **Glyph Studio** | **Listening Wrapped** |
+| <img src="docs/screenshots/desktop-glyph-studio.png" width="440" alt="Windows Glyph Studio"> | <img src="docs/screenshots/desktop-listening-wrapped.png" width="440" alt="Windows listening statistics"> |
+
+## Chrome and Firefox browser companion
+
+One extension codebase, two Manifest V3 packages. Control the running Windows player from the browser toolbar: artwork, transport, progress, synchronized lyrics, library search, queue, volume, saved DSP presets, and shortcuts to the desktop Studio and song recognition. Playback, recognition permissions and DSP stay in the Windows app; there is no duplicate music library, web audio interception or cloud relay.
+
+| Chromium / Player | Firefox / Player | Library |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/browser-player.png" width="240" alt="Chromium mini player"> | <img src="docs/screenshots/browser-firefox-player.png" width="240" alt="Firefox mini player"> | <img src="docs/screenshots/browser-library.png" width="240" alt="Browser library search"> |
+| **Queue** | **DSP Sound** | **Offline setup** |
+| <img src="docs/screenshots/browser-queue.png" width="240" alt="Browser queue"> | <img src="docs/screenshots/browser-sound.png" width="240" alt="Browser sound presets"> | <img src="docs/screenshots/browser-offline.png" width="240" alt="Browser connection setup"> |
+
+These screenshots use the production React components with a fictional, isolated fixture (rendered in Chromium and Firefox). [Extension installation, architecture and build guide](browser-extension/README.md).
+
+1. Install Nothing Player for Windows v0.10.52 or later and open it. In Settings, choose **Enable browser connection**.
+2. Download the matching Chrome or Firefox ZIP from [GitHub Releases](https://github.com/Noloquideus/nothing-player/releases/latest) and extract it.
+3. Chrome: open `chrome://extensions`, enable Developer mode, select **Load unpacked** and choose the extracted directory. Firefox: open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, choose `manifest.json`. Firefox temporary installs disappear on restart; these ZIPs are unsigned developer packages, not listings in the browser stores.
+4. Open the extension. It connects only while the desktop bridge is enabled and Nothing Player is running.
+
 ## Android home-screen widgets
 
 Eight widget types, with ten layout variants. Add them from the Android launcher's widget picker. The renders below were captured on a Nothing Phone using the actual Android RemoteViews layouts and synthetic demo data; widget dimensions can vary by launcher.

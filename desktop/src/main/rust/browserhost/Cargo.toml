@@ -1,0 +1,9 @@
+[package]
+name = "nothing_browser_host"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+strip = true
+lto = true
+panic = "abort"

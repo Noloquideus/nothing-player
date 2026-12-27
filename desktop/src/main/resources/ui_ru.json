@@ -1987,5 +1987,12 @@
   "FREE SCROLL": "СВОБОДНАЯ ПРОКРУТКА",
   "Music visualization": "Визуализация музыки",
   "Live cover reveal": "Появление живой обложки",
-  "No lyrics yet.": "Текста песни пока нет."
+  "No lyrics yet.": "Текста песни пока нет.",
+  "BROWSER CONNECTION": "СВЯЗЬ С БРАУЗЕРОМ",
+  "Control the open Windows player from Chrome or Firefox. Connection is local and opt-in.": "Управление открытым Windows-плеером из Chrome или Firefox. Подключение локальное и добровольное.",
+  "Browser connection enabled": "Подключение браузера включено",
+  "Browser connection disabled": "Подключение браузера выключено",
+  "REPAIR BROWSER REGISTRATION": "ВОССТАНОВИТЬ РЕГИСТРАЦИЮ",
+  "ENABLE BROWSER CONNECTION": "ПОДКЛЮЧИТЬ БРАУЗЕРЫ",
+  "DISABLE BROWSER CONNECTION": "ОТКЛЮЧИТЬ БРАУЗЕРЫ"
 }

@@ -122,6 +122,12 @@ import kotlinx.coroutines.launch
                 Action("OPEN DATA FOLDER"){java.awt.Desktop.getDesktop().open(store.root)}
             }
             CardPanel(Modifier.weight(1f)){
+                Label("BROWSER CONNECTION")
+                Text(t("Control the open Windows player from Chrome or Firefox. Connection is local and opt-in."),color=Muted,fontSize=12.sp)
+                Text(t(if(p.browserBridgeEnabled)"Browser connection enabled" else "Browser connection disabled"))
+                Action(if(p.browserBridgeEnabled)"REPAIR BROWSER REGISTRATION" else "ENABLE BROWSER CONNECTION",filled=!p.browserBridgeEnabled){work("Registering browser companion..."){BrowserBridgeRegistration.install(store.root);store.prefs{it.copy(browserBridgeEnabled=true)};"Browser connection enabled"}}
+                if(p.browserBridgeEnabled)Action("DISABLE BROWSER CONNECTION"){store.prefs{it.copy(browserBridgeEnabled=false)}}
+                Spacer(Modifier.height(8.dp))
                 Label("DIAGNOSTICS")
                 Text("Nothing Player Desktop "+WindowsUpdates.currentVersion+" / Windows x64")
                 Text("Native runtime: "+DesktopRuntime.directory.name,color=Muted)

@@ -4,6 +4,14 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.52] - 2026-12-27
+
+### Added
+
+- Add a Chrome and Firefox desktop companion with a Nothing-style mini-player, local library search, queue, synchronized lyric preview, volume, saved DSP presets and shortcuts to Now Playing, Studio and recognition.
+- Register the bundled native messaging host only when enabled in Windows Settings. The local bridge is authenticated, uses bounded messages and a limited command set, and is disconnected when the application is closed or the feature is disabled.
+- Publish unsigned Chrome and Firefox ZIPs and SHA-256 checksums alongside the Android and Windows release assets. Add reproducible desktop and browser UI screenshot galleries to the README.
+
 ## [0.10.51] - 2026-12-27
 
 ### Changed

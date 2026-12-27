@@ -1,4 +1,4 @@
-name: Release Android and Windows
+name: Release Android, Windows and Browser Extensions
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 
-# A tag gets one release, and only after both platform builds succeed.
+# A tag gets one release, and only after all platform builds succeed.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -205,9 +205,40 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  browser-extensions:
+    name: Build verified Chrome and Firefox extensions
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      EXTENSION_VERSION: ${{ needs.version.outputs.windows }}
+      ASSET_VERSION: ${{ needs.version.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: browser-extension/package-lock.json
+      - name: Install locked dependencies and test
+        working-directory: browser-extension
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Package browser release assets
+        shell: bash
+        run: python3 scripts/package-browser-extensions.py --version "$ASSET_VERSION" --output release
+      - name: Upload browser release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nothing-player-browser-extensions-release
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
-    name: Publish Android and Windows release
-    needs: [version, android, windows]
+    name: Publish Android, Windows and browser extensions release
+    needs: [version, android, windows, browser-extensions]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -232,6 +263,8 @@ jobs:
             "nothing-player-$ASSET_VERSION-windows-x64.exe"
             "nothing-player-$ASSET_VERSION-windows-x64.msi"
             "nothing-player-$ASSET_VERSION-windows-x64-portable.zip"
+            "nothing-player-$ASSET_VERSION-chrome.zip"
+            "nothing-player-$ASSET_VERSION-firefox.zip"
           )
           for asset in "${assets[@]}"; do
             test -s "$asset"

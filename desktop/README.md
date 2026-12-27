@@ -10,7 +10,7 @@ Requires Windows 10/11 x64, JDK 17, stable Rust with target x86_64-pc-windows-ms
 .\scripts\build-desktop.ps1
 ```
 
-The build verifies pinned native archives, compiles the original DSP JNI and Rust bridges, runs the shared and desktop unit tests, tests the packaged launcher and produces an EXE installer, MSI installer and portable ZIP under `desktop/build/compose/binaries/main`. Use `-NoAudioDevice` for headless CI, `-SkipNative` to reuse a prepared runtime, and `-Version 0.10.51` for a specific valid Windows installer version. Build or run desktop only with `gradlew.bat -PdesktopOnly=true :desktop:run` after native preparation. Optional real-window QA is available via `:desktop:desktopUiSmoke` (it uses an isolated fixture library and visits all desktop sections).
+The build verifies pinned native archives, compiles the original DSP JNI and Rust bridges, runs the shared and desktop unit tests, tests the packaged launcher and produces an EXE installer, MSI installer and portable ZIP under `desktop/build/compose/binaries/main`. Use `-NoAudioDevice` for headless CI, `-SkipNative` to reuse a prepared runtime, and `-Version 0.10.52` for a specific valid Windows installer version. Build or run desktop only with `gradlew.bat -PdesktopOnly=true :desktop:run` after native preparation. Optional real-window QA is available via `:desktop:desktopUiSmoke` (it uses an isolated fixture library and visits all desktop sections).
 
 Portable: extract the whole folder, then open Nothing Player.exe. The launcher needs the adjacent app and runtime directories. No external Java, FFmpeg or Whisper CLI installation is required. Installers share a stable Windows upgrade UUID; they are not Authenticode-signed yet.
 
@@ -42,3 +42,9 @@ The bundled whisper.cpp 1.8.2 CPU runtime is MIT-licensed. Model weights are not
 - Responsive transport controls, precise seek, pause-preserving scrubbing, queue selection, and audio endpoint switching.
 - Now Playing follows synchronized lyrics optionally; free scroll keeps the reader's place. Motion Lab controls visual amplitude smoothing and live cover fades independently from the playback clock.
 - `gradlew.bat -PdesktopOnly=true :desktop:test :desktop:desktopSmoke :desktop:desktopUiSmoke` exercises desktop logic, a separate silent playback fixture, and all desktop pages.
+
+## Browser companion (Chrome and Firefox)
+
+Use Settings → Enable browser connection to register the bundled native messaging host for the current Windows user. No administrator access or browser session interception is necessary. It is disabled by default; disable it at any time to disconnect the bridge. The app must remain open (notification-area mode is supported). The extension uses a bounded authenticated loopback protocol and never receives local audio paths or account credentials. See [browser setup](../browser-extension/README.md).
+
+Regenerate the documentation gallery with `gradlew.bat -PdesktopOnly=true :desktop:desktopReadmeScreenshots`; it renders actual Compose screens with fictional fixture data, without opening the real library.

@@ -1,0 +1,40 @@
+name: Browser Extension CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test and package Chrome and Firefox extensions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: browser-extension/package-lock.json
+      - name: Install locked dependencies and test
+        working-directory: browser-extension
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Verify installable ZIP structure and checksums
+        shell: bash
+        run: |
+          version="$(node -p 'require("./browser-extension/package.json").version')"
+          python3 scripts/package-browser-extensions.py --version "$version" --output browser-extension/build/ci
+      - name: Upload browser packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: NothingPlayer-Browser-Extensions
+          path: browser-extension/build/ci/*
+          if-no-files-found: error
+          compression-level: 0
