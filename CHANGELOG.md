@@ -4,6 +4,19 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.51] - 2026-12-27
+
+### Changed
+
+- Rework Windows navigation into grouped, collapsible sections with a compact breadcrumb, Back/Forward shortcuts and theme-aware transitions.
+- Redesign the adaptive Windows transport, library and Now Playing screens; smooth reactive progress and live cover lighting with independent Motion Lab controls, and add optional synchronized lyrics following.
+
+### Fixed
+
+- Preserve Windows library scroll anchors across navigation and restarts, including per-sort positions; isolate live playback updates from library rendering.
+- Keep paused and stopped playback paused during seeking, preserve the current queue and playlist overrides when choosing queued tracks, and switch WASAPI endpoints without adding extra playback starts.
+- Reject unavailable tracks and stale playback callbacks; preserve listening counters when editing metadata. Verify all 23 desktop pages, native audio playback, crossfade and the packaged Windows launcher.
+
 ## [0.10.50] - 2026-12-27
 
 ### Added
