@@ -49,7 +49,8 @@ data class DesktopTrack(
     val reactionMode:String="PLAYED",val reactionIntensity:Float=1f,val accent:Int=0xffff101b.toInt(),
     val liveCover:Boolean=true,val coverLighting:Boolean=true,val motion:Boolean=true,val language:String="EN",
     val background:Int=0xff080808.toInt(),val panel:Int=0xff181818.toInt(),val themes:List<DesktopTheme> = emptyList(),val speed:Float=1f,val pitch:Float=0f,val correctionEnabled:Boolean=false,val activeDeviceProfile:String?=null,val deviceProfiles:List<DesktopDeviceProfile> = emptyList(),
-    val resumeAfterRestart:Boolean=false,val trayOnClose:Boolean=false,val lastWasPlaying:Boolean=false,val autoBackupFolder:String?=null,val autoBackupEnabled:Boolean=false,val lastAutoBackupDay:String?=null,val design:DesktopDesign=DesktopDesign(),val savedColors:List<Int> = emptyList(),val crossfadeCurve:String="EQUAL_POWER",val progressSegment:String="DOT",val progressColor:Int=0xffff101b.toInt(),val liveCoverStyle:String="PULSE",val liveCoverSensitivity:Float=1f,val liveCoverColor:Int=0xffff263d.toInt(),val syncCover:Boolean=true,val glyphMode:String="BEAT",val glyphIntensity:Float=.75f,val glyphPresetId:String?=null,val glyphPresets:List<dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset> = emptyList(),val motionSettings:MotionSettings=MotionSettings(),val recognitionStyle:String="MATRIX",val firPath:String?=null,val presets:List<EqPreset> = emptyList(),val lastTrack:String?=null,val lastPosition:Long=0
+    val resumeAfterRestart:Boolean=false,val trayOnClose:Boolean=false,val lastWasPlaying:Boolean=false,val autoBackupFolder:String?=null,val autoBackupEnabled:Boolean=false,val lastAutoBackupDay:String?=null,val design:DesktopDesign=DesktopDesign(),val savedColors:List<Int> = emptyList(),val crossfadeCurve:String="EQUAL_POWER",val progressSegment:String="DOT",val progressColor:Int=0xffff101b.toInt(),val liveCoverStyle:String="PULSE",val liveCoverSensitivity:Float=1f,val liveCoverColor:Int=0xffff263d.toInt(),val syncCover:Boolean=true,val glyphMode:String="BEAT",val glyphIntensity:Float=.75f,val glyphPresetId:String?=null,val glyphPresets:List<dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset> = emptyList(),val motionSettings:MotionSettings=MotionSettings(),val recognitionStyle:String="MATRIX",val firPath:String?=null,val presets:List<EqPreset> = emptyList(),val lastTrack:String?=null,val lastPosition:Long=0,
+    val librarySort:String="Title",val libraryScrollPositions:Map<String,DesktopScrollBookmark> = emptyMap()
 )
 @Serializable data class DesktopLibrary(val schema:Int=1,val tracks:List<DesktopTrack> = emptyList(),
     val playlists:List<DesktopPlaylist> = emptyList(),val artistCovers:Map<String,String> = emptyMap(),val prefs:DesktopPrefs=DesktopPrefs(),
@@ -94,7 +95,11 @@ class LibraryStore(val root:File = File(System.getenv("LOCALAPPDATA") ?: System.
         pending?.cancel(false);pending=null
         try{persist(_state.value)}finally{saver.shutdown()}
     }
-    fun edit(track:DesktopTrack)=update { lib -> lib.copy(tracks=lib.tracks.map { if(it.id==track.id)track else it }) }
+    fun edit(track:DesktopTrack)=update { lib -> lib.copy(tracks=lib.tracks.map {
+        // A metadata editor can remain open while the player records listening
+        // time. Never overwrite newer counters with an earlier editor snapshot.
+        if(it.id==track.id)track.copy(totalPlayedMs=it.totalPlayedMs,playCount=it.playCount,addedAt=it.addedAt) else it
+    }) }
     fun add(tracks:List<DesktopTrack>)=update { lib -> lib.copy(tracks=(lib.tracks+tracks).distinctBy{if(it.remote)it.address else it.address.lowercase(Locale.ROOT)}) }
     fun remove(id:String)=update { lib -> lib.copy(tracks=lib.tracks.filterNot{it.id==id},playlists=lib.playlists.map { it.copy(tracks=it.tracks.filterNot{t->t==id},overrides=it.overrides-id) }) }
     fun record(id:String,ms:Long,started:Boolean) {

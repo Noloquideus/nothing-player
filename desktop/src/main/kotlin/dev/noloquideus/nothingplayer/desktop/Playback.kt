@@ -76,22 +76,29 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
         nextQueue=list.filter(::available).map{it.id}.distinct().let{if(track.id in it)it else listOf(track.id)+it}
         start(overrides[track.id]?.applyTo(track)?:track,pos,TrackLoop())
     }
-    @Synchronized private fun start(track:DesktopTrack,pos:Long,loop:TrackLoop) {
+    @Synchronized private fun start(track:DesktopTrack,pos:Long,loop:TrackLoop, initiallyPaused:Boolean=false, countStart:Boolean=true) {
         if(closed)return
         val token=generation.incrementAndGet()
         runningDecoder?.close();runningSecondary?.close()
-        paused=false
+        paused=initiallyPaused
         val position=pos.coerceIn(0L,track.durationMs.takeIf{it>0}?:Long.MAX_VALUE)
-        _state.value=DesktopPlaybackState(track,true,position,nextQueue,loop=loop)
-        records.execute{runCatching{library.prefs{it.copy(lastTrack=track.id,lastPosition=position)}}}
-        worker.submit{run(token,track,position)}
+        _state.value=DesktopPlaybackState(track,!initiallyPaused,position,nextQueue,loop=loop)
+        savePosition(token,track.id,position,!initiallyPaused)
+        worker.submit{run(token,track,position,countStart)}
+    }
+    private fun savePosition(token:Long,id:String,position:Long,playing:Boolean){
+        if(!records.isShutdown)runCatching{records.execute{if(token==generation.get())runCatching{library.prefs{it.copy(lastTrack=id,lastPosition=position,lastWasPlaying=playing)}}}}
+    }
+    @Synchronized private fun publish(token:Long,transform:(DesktopPlaybackState)->DesktopPlaybackState){
+        if(token==generation.get()&&!closed)_state.value=transform(_state.value)
     }
     @Synchronized fun toggle() {
         val s=_state.value
-        if(s.track==null){ val last=resolve(library.state.value.prefs.lastTrack)?:library.state.value.tracks.firstOrNull()?:return;play(last,pos=library.state.value.prefs.lastPosition.takeIf{last.id==library.state.value.prefs.lastTrack}?:0);return }
+        if(s.track==null){ val last=resolve(library.state.value.prefs.lastTrack)?.takeIf(::available)?:library.state.value.tracks.firstOrNull(::available)?:return;play(last,pos=library.state.value.prefs.lastPosition.takeIf{last.id==library.state.value.prefs.lastTrack}?:0);return }
         if(!s.playing && !paused){start(s.track,if(s.track.durationMs>0&&s.positionMs>=s.track.durationMs-100)0 else s.positionMs,s.loop);return}
         paused=!paused
         _state.value=s.copy(playing=!paused)
+        savePosition(generation.get(),s.track.id,s.positionMs,!paused)
     }
     fun setSpeedPitch(speed:Float,pitch:Float){
         library.prefs{it.copy(speed=speed.coerceIn(.5f,2f),pitch=pitch.coerceIn(-12f,12f))}
@@ -99,22 +106,44 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
         if(current.track?.radio==false)seek(current.positionMs)
     }
     fun resumePrevious(){val p=library.state.value.prefs;if(p.resumeAfterRestart&&p.lastWasPlaying){resolve(p.lastTrack)?.takeIf(::available)?.let{play(it,pos=p.lastPosition)}}}
-    @Synchronized fun seek(position:Long){val s=_state.value;val t=s.track?:return;if(t.radio)return;val wasPaused=paused;start(t,position,s.loop);if(wasPaused){paused=true;_state.value=_state.value.copy(playing=false)}}
+    @Synchronized fun selectEndpoint(id:String){
+        if(library.state.value.prefs.endpoint==id)return
+        library.prefs{it.copy(endpoint=id)}
+        val current=_state.value
+        if(current.playing||paused)current.track?.let{start(it,if(it.radio)0 else current.positionMs,current.loop,initiallyPaused=paused,countStart=false)}
+    }
+    @Synchronized fun seek(position:Long){
+        val s=_state.value;val t=s.track?:return;if(t.radio||t.durationMs<=0)return
+        val target=position.coerceIn(0,t.durationMs)
+        if(s.playing||paused)start(t,target,s.loop,initiallyPaused=paused,countStart=false)
+        else { _state.value=s.copy(positionMs=target);savePosition(generation.get(),t.id,target,false) }
+    }
     @Synchronized fun next(){ val s=_state.value;val next=chooseNext(s.track?.id,false)?:return;start(next,0,TrackLoop()) }
-    @Synchronized fun previous(){val s=_state.value;if(s.positionMs>3000&&!((s.track?.radio)?:false)){seek(0);return};val i=nextQueue.indexOf(s.track?.id);resolve(nextQueue.getOrNull(i-1))?.let{start(it,0,TrackLoop())}}
+    @Synchronized fun previous(){val s=_state.value;if(s.positionMs>3000&&!((s.track?.radio)?:false)){seek(0);return};val i=nextQueue.indexOf(s.track?.id);for(at in i-1 downTo 0){resolve(nextQueue[at])?.takeIf(::available)?.let{start(it,0,TrackLoop());return}};if(library.state.value.prefs.repeat=="All")nextQueue.asReversed().mapNotNull(::resolve).firstOrNull(::available)?.let{start(it,0,TrackLoop())}}
+    fun queueTrack(id:String):DesktopTrack?=resolve(id)
+    @Synchronized fun playQueueItem(id:String){
+        if(id !in nextQueue)return
+        resolve(id)?.takeIf(::available)?.let{start(it,0,TrackLoop())}
+    }
     @Synchronized fun enqueue(id:String,next:Boolean=false){
-        val s=_state.value; if(id==s.track?.id)return
+        val s=_state.value; if(id==s.track?.id||resolve(id)?.let(::available)!=true)return
         val order=nextQueue.filterNot{it==id}.toMutableList()
         val at=if(next)(order.indexOf(s.track?.id)+1).coerceIn(0,order.size) else order.size
         order.add(at,id);nextQueue=order;_state.value=s.copy(queue=order)
     }
-    @Synchronized fun refreshTrack(updated:DesktopTrack){val current=_state.value;if(current.track?.id==updated.id){val wasPlaying=current.playing;val wasPaused=paused;if(current.track.address!=updated.address){if(wasPlaying||wasPaused){start(updated,0,TrackLoop());if(wasPaused){paused=true;_state.value=_state.value.copy(playing=false)}}else _state.value=current.copy(track=updated,positionMs=0)}else _state.value=current.copy(track=updated)}}
+    @Synchronized fun refreshTrack(updated:DesktopTrack){val current=_state.value;if(current.track?.id==updated.id){val effective=playlistOverrides[updated.id]?.applyTo(updated)?:updated;if(current.track.address!=effective.address){if(current.playing||paused)start(effective,0,TrackLoop(),initiallyPaused=paused,countStart=false)else _state.value=current.copy(track=effective,positionMs=0)}else _state.value=current.copy(track=effective)}}
     @Synchronized fun moveQueue(id:String,direction:Int){val index=nextQueue.indexOf(id);val to=(index+direction).coerceIn(0,(nextQueue.size-1).coerceAtLeast(0));if(index>=0&&index!=to){nextQueue=nextQueue.toMutableList().apply{add(to,removeAt(index))};_state.value=_state.value.copy(queue=nextQueue)}}
     @Synchronized fun removeFromQueue(id:String){if(id==_state.value.track?.id)return;nextQueue=nextQueue.filterNot{it==id};_state.value=_state.value.copy(queue=nextQueue)}
+    @Synchronized fun removeLibraryTrack(id:String){
+        val selected=_state.value.track?.id==id
+        if(selected)stop()
+        nextQueue=nextQueue.filterNot{it==id}
+        _state.value=if(selected)DesktopPlaybackState(queue=nextQueue)else _state.value.copy(queue=nextQueue)
+    }
     @Synchronized fun setLoopStart(){val s=_state.value;if(s.track?.radio==false)_state.value=s.copy(loop=s.loop.setStart(s.track.id,s.positionMs))}
     @Synchronized fun setLoopEnd(){val s=_state.value;if(s.track?.radio==false)_state.value=s.copy(loop=s.loop.setEnd(s.track.id,s.positionMs))}
     @Synchronized fun clearLoop(){_state.value=_state.value.copy(loop=TrackLoop())}
-    @Synchronized fun stop(){generation.incrementAndGet();runningDecoder?.close();runningSecondary?.close();paused=false;_state.value=_state.value.copy(playing=false,positionMs=0,signal=AudioAnalysisFrame(),error=null)}
+    @Synchronized fun stop(){val token=generation.incrementAndGet();runningDecoder?.close();runningSecondary?.close();paused=false;_state.value=_state.value.copy(playing=false,positionMs=0,signal=AudioAnalysisFrame(),peak=0f,rms=0f,gainDb=0f,crossfade=null,error=null);_state.value.track?.let{savePosition(token,it.id,0,false)}}
     private fun chooseNext(id:String?,automatic:Boolean):DesktopTrack? {
         val prefs=library.state.value.prefs
         if(automatic&&prefs.repeat=="Track")return resolve(id)
@@ -177,16 +206,17 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
         c.consumed+=input.size/2
         val before=System.nanoTime();val result=c.dsp.process(input);DspPerformanceMonitor.recordProcess(48000,input.size/2,System.nanoTime()-before,c.dsp.activeFilterCount(),c.dsp.fifoOccupancy(),c.dsp.latencySamples());return result
     }
-    private fun run(token:Long,first:DesktopTrack,offset:Long) {
-        if(_pureRequested.value){if(runPure(token,first,offset)||token!=generation.get()||closed)return;_pureRequested.value=false;_state.value=_state.value.copy(playing=!paused,outputDescription="WASAPI shared / 48 kHz float")}
+    private fun run(token:Long,first:DesktopTrack,offset:Long,countStart:Boolean) {
+        if(token!=generation.get()||closed)return
+        if(_pureRequested.value){if(runPure(token,first,offset,countStart)||token!=generation.get()||closed)return;_pureRequested.value=false;publish(token){it.copy(playing=!paused,outputDescription="WASAPI shared / 48 kHz float")}}
         var c:Chain?=null;var secondary:Chain?=null
         var positionBase=offset;var written=0L;var recordedFrames=0L
-        var previousReport=0L;var previousUpdate=0L;var started=false
+        var previousReport=0L;var previousUpdate=0L;var started=!countStart
         fun valid()=token==generation.get()&&!closed
         fun report(force:Boolean=false){
             val current=c?:return
             val elapsed=(written-recordedFrames).coerceAtLeast(0)
-            if(force||elapsed>=240000){
+            if(elapsed>0&&(force||elapsed>=240000)){
                 recordedFrames=written
                 val id=current.track.id;val ms=elapsed*1000/48000;val start=!started
                 started=true;records.execute{runCatching{library.record(id,ms,start)}}
@@ -207,7 +237,7 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
                     val loop=_state.value.loop
                     val loopTarget=loop.seekTarget(current.track.id,pos)
                     if(loopTarget!=null){
-                        synchronized(this){if(valid())start(current.track,loopTarget,loop)}
+                        synchronized(this){if(valid())start(current.track,loopTarget,loop,countStart=false)}
                         break
                     }
                     val prefs=library.state.value.prefs
@@ -229,13 +259,13 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
                         if(incoming!=null){
                             current.close();c=incoming;secondary=null;runningDecoder=incoming.decoder;runningSecondary=null
                             positionBase=(incoming.consumed*1000.0/48000*incoming.speed).toLong();written=0;recordedFrames=0;started=false
-                            _state.value=DesktopPlaybackState(incoming.track,true,positionBase,nextQueue)
+                            publish(token){DesktopPlaybackState(incoming.track,!paused,positionBase,nextQueue)}
                             continue
                         }
                         val next=chooseNext(current.track.id,true)
                         if(next!=null&&valid()){
                             current.close();c=chain(next,0);runningDecoder=c!!.decoder;positionBase=0;written=0;recordedFrames=0;started=false
-                            _state.value=DesktopPlaybackState(next,true,queue=nextQueue);continue
+                            publish(token){DesktopPlaybackState(next,!paused,queue=nextQueue)};continue
                         }
                         while(valid()&&sink.padding()>0)Thread.sleep(8)
                         break
@@ -266,26 +296,27 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
                             previousUpdate=now
                             val played=(positionBase+((written-sink.padding()).coerceAtLeast(0)*1000.0/48000*current.speed).toLong())
                             val frame=analyze(output,played)
-                            if(valid())_state.value=_state.value.copy(positionMs=played.coerceAtMost(current.track.durationMs.takeIf{it>0}?:Long.MAX_VALUE),
-                                signal=frame,peak=peak,rms=rms,gainDb=20*log10(current.gain.coerceAtLeast(.000001f)),crossfade=overlap,inputMetrics=current.inputMeter.metrics,outputMetrics=current.outputMeter.metrics,smartGainState=current.smart)
+                            publish(token){it.copy(positionMs=played.coerceAtMost(current.track.durationMs.takeIf{it>0}?:Long.MAX_VALUE),
+                                signal=frame,peak=peak,rms=rms,gainDb=20*log10(current.gain.coerceAtLeast(.000001f)),crossfade=overlap,inputMetrics=current.inputMeter.metrics,outputMetrics=current.outputMeter.metrics,smartGainState=current.smart)}
                         }
                         report()
-                        if(now-previousReport>=5_000_000_000L){previousReport=now;val id=current.track.id;val save=_state.value.positionMs;records.execute{runCatching{library.prefs{it.copy(lastTrack=id,lastPosition=save)}}}}
+                        if(now-previousReport>=5_000_000_000L){previousReport=now;savePosition(token,current.track.id,_state.value.positionMs,!paused)}
                     }
                 }
             }
-        } catch(e:Exception){if(valid())_state.value=_state.value.copy(playing=false,error=e.message?:"Audio playback failed")}
-        finally { report(true);runCatching{c?.close()};runCatching{secondary?.close()};if(valid()){runningDecoder=null;runningSecondary=null;_state.value=_state.value.copy(playing=false,signal=AudioAnalysisFrame(),crossfade=null)}}
+        } catch(e:Exception){publish(token){it.copy(playing=false,error=e.message?:"Audio playback failed")}}
+        finally { report(true);runCatching{c?.close()};runCatching{secondary?.close()};synchronized(this){if(valid()){runningDecoder=null;runningSecondary=null;paused=false;publish(token){it.copy(playing=false,signal=AudioAnalysisFrame(),crossfade=null)};_state.value.track?.let{savePosition(token,it.id,_state.value.positionMs,false)}}}}
     }
     // Exclusive mode is session-only and bypasses every software gain, EQ and crossfade.
     // Fallback happens only before any samples have been submitted, never replays a partially audible track.
-    private fun runPure(token:Long,track:DesktopTrack,offset:Long):Boolean{
+    private fun runPure(token:Long,track:DesktopTrack,offset:Long,countStart:Boolean):Boolean{
         fun valid()=token==generation.get()&&!closed
         var written=0L
         var rate=48000
         var recorded=0L
-        var started=false
+        var started=!countStart
         var accepted=false
+        var completed=false
         fun report(){val ms=(written-recorded)*1000/rate;if(ms>0){recorded=written;val start=!started;started=true;records.execute{runCatching{library.record(track.id,ms,start)}}}}
         try{
             val format=pureFormat(track)
@@ -294,38 +325,39 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
                 PcmDecoder(track.address,offset,rate,channels=format.channels,pcm16=true).use{decoder->
                     runningDecoder=decoder;accepted=true
                     _pureStatus.value="Exclusive PCM accepted / "+rate+" Hz / "+format.channels+" ch / 16-bit"
-                    if(valid())_state.value=_state.value.copy(outputDescription=_pureStatus.value)
+                    publish(token){it.copy(outputDescription=_pureStatus.value)}
                     var last=0L
                     while(valid()){
                         if(paused){sink.pause(true);while(valid()&&paused)Thread.sleep(20);if(!valid())break;sink.pause(false)}
                         val pos=offset+((written-sink.padding()).coerceAtLeast(0)*1000/rate)
                         val loop=_state.value.loop
                         val seek=loop.seekTarget(track.id,pos)
-                        if(seek!=null){synchronized(this){if(valid())start(track,seek,loop)};break}
+                        if(seek!=null){synchronized(this){if(valid())start(track,seek,loop,countStart=false)};break}
                         val pcm=decoder.read()?:break
                         if(!valid())break
                         written+=sink.write(pcm)
                         val now=System.nanoTime()
                         if(now-last>50_000_000L){last=now;val played=offset+((written-sink.padding()).coerceAtLeast(0)*1000/rate)
                             val stereo=if(format.channels==2)pcm else FloatArray(pcm.size*2){pcm[it/2]}
-                            if(valid())_state.value=_state.value.copy(positionMs=played.coerceAtMost(track.durationMs.takeIf{it>0}?:Long.MAX_VALUE),signal=analyze(stereo,played),peak=pcm.maxOf{abs(it)},rms=sqrt(pcm.sumOf{(it*it).toDouble()}/pcm.size).toFloat())
+                            publish(token){it.copy(positionMs=played.coerceAtMost(track.durationMs.takeIf{it>0}?:Long.MAX_VALUE),signal=analyze(stereo,played),peak=pcm.maxOf{abs(it)},rms=sqrt(pcm.sumOf{(it*it).toDouble()}/pcm.size).toFloat())}
                         }
                         if(written-recorded>=rate*5)report()
                     }
                     if(valid()){while(valid()&&sink.padding()>0)Thread.sleep(8);val next=chooseNext(track.id,true);if(next!=null&&valid())synchronized(this){if(valid())start(next,0,TrackLoop())}}
                 }
             }
+            completed=true
             return true
         }catch(e:Exception){
             if(valid()){
                 _pureStatus.value="Exclusive unavailable: "+(e.message?:"format or endpoint rejected")+". Normal playback restored."
                 _pureRequested.value=false
-                if(accepted&&written>0)_state.value=_state.value.copy(error=_pureStatus.value,playing=false)
+                if(accepted&&written>0)publish(token){it.copy(error=_pureStatus.value,playing=false)}
             }
             return accepted&&written>0
         }finally{
             report()
-            if(valid()){runningDecoder=null;if(accepted)_state.value=_state.value.copy(playing=false,signal=AudioAnalysisFrame())}
+            synchronized(this){if(valid()){runningDecoder=null;if(accepted&&(completed||written>0)){paused=false;publish(token){it.copy(playing=false,signal=AudioAnalysisFrame())};savePosition(token,track.id,_state.value.positionMs,false)}}}
         }
     }
     private fun scale(output:FloatArray,volume:Float){val gain=volume.coerceIn(0f,1f);for(i in output.indices)output[i]=(output[i]*gain).takeIf(Float::isFinite)?.coerceIn(-1f,1f)?:0f}

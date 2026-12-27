@@ -77,9 +77,12 @@ object DesktopSmoke {
                 player.play(first,listOf(first,second))
                 await("WASAPI playback position"){player.state.value.positionMs>=300}
                 player.toggle();check(!player.state.value.playing)
-                player.seek(1200);player.toggle()
+                player.seek(1200);check(!player.state.value.playing);Thread.sleep(150);check(player.state.value.positionMs==1200L);player.toggle()
                 await("WASAPI automatic transition"){player.state.value.track?.id==second.id}
                 check(player.state.value.error==null)
+                player.stop();player.seek(750);check(!player.state.value.playing&&player.state.value.positionMs==750L)
+                player.playQueueItem(first.id);check(player.state.value.queue==listOf(first.id,second.id))
+                await("Queue selection resumes playback"){player.state.value.track?.id==first.id&&player.state.value.positionMs>=250}
             }
         }
         println("Desktop smoke: FFmpeg, FAUST, SotF, AutoEQ, DPAPI, metadata, decode, Audio DNA, ZIP, Android folder, Whisper CLI"+(if(device)", WASAPI playback/seek/crossfade" else "")+" verified")

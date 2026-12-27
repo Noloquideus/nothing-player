@@ -20,7 +20,7 @@ import kotlin.math.*
 import java.util.UUID
 import java.time.LocalTime
 
-private val desktopMotionEffects = setOf(MotionEffect.NAV_TABS,MotionEffect.NAV_INDICATOR,MotionEffect.NAV_ICON,MotionEffect.PAGE,MotionEffect.PLAYER_EXPAND,MotionEffect.ARTWORK,MotionEffect.TRACK_METADATA,MotionEffect.TILE_PRESS,MotionEffect.TILE_COLOR,MotionEffect.SWITCH,MotionEffect.SETTINGS_PAGE,MotionEffect.LIST_INSERT,MotionEffect.LIST_REMOVE,MotionEffect.LIST_MOVE,MotionEffect.LYRICS_SCROLL,MotionEffect.LYRICS_HIGHLIGHT,MotionEffect.RECOGNITION_BUTTON,MotionEffect.RECOGNITION_WAVE,MotionEffect.RECOGNITION_PROGRESS,MotionEffect.STUDIO_EQ,MotionEffect.STUDIO_METER,MotionEffect.STUDIO_CROSSFADE,MotionEffect.STUDIO_ACOUSTIC,MotionEffect.STUDIO_DNA)
+private val desktopMotionEffects = setOf(MotionEffect.NAV_TABS,MotionEffect.NAV_INDICATOR,MotionEffect.NAV_ICON,MotionEffect.PAGE,MotionEffect.PLAYER_EXPAND,MotionEffect.ARTWORK,MotionEffect.TRACK_METADATA,MotionEffect.TILE_PRESS,MotionEffect.TILE_COLOR,MotionEffect.SWITCH,MotionEffect.SETTINGS_PAGE,MotionEffect.LIST_INSERT,MotionEffect.LIST_REMOVE,MotionEffect.LIST_MOVE,MotionEffect.LYRICS_SCROLL,MotionEffect.LYRICS_HIGHLIGHT,MotionEffect.RECOGNITION_BUTTON,MotionEffect.RECOGNITION_WAVE,MotionEffect.RECOGNITION_PROGRESS,MotionEffect.STUDIO_EQ,MotionEffect.STUDIO_METER,MotionEffect.STUDIO_CROSSFADE,MotionEffect.STUDIO_ACOUSTIC,MotionEffect.STUDIO_DNA,MotionEffect.PLAYER_PROGRESS,MotionEffect.LIVE_COVER,MotionEffect.PLAYING_ARTWORK,MotionEffect.QUEUE_DRAG,MotionEffect.ARTIST_ENTER)
 
 @Composable fun MotionLabPage(store:LibraryStore,prefs:DesktopPrefs){
     val choice=prefs.motionSettings
@@ -64,9 +64,11 @@ private val desktopMotionEffects = setOf(MotionEffect.NAV_TABS,MotionEffect.NAV_
     val amount=x.value
     val accent=LocalAccent.current
     Box(Modifier.fillMaxWidth().height(100.dp).background(Color(0xff080808),RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
-        when(effect.group){
-            "Identify"->CompositionLocalProvider(LocalMotionSettings provides motion){RecognitionButton(RecognitionButtonStyle.MATRIX,RecognitionStage.LISTENING,Modifier.size(92.dp),demo=true,previewPhase={amount*2f*PI.toFloat()})}
-            "Studio"->Canvas(Modifier.fillMaxSize().padding(10.dp)){for(i in 0..15){val h=(.15f+.8f*abs(sin(i*.5f+amount*3)))*size.height;drawLine(accent,androidx.compose.ui.geometry.Offset(size.width*i/16f,size.height),androidx.compose.ui.geometry.Offset(size.width*i/16f,size.height-h),4.dp.toPx())}}
+        when {
+            effect==MotionEffect.LIVE_COVER->Canvas(Modifier.size(92.dp)){drawCircle(accent.copy(alpha=amount*.35f),size.minDimension*.42f,style=androidx.compose.ui.graphics.drawscope.Stroke(8.dp.toPx()));drawCircle(Color.White.copy(alpha=amount*.18f),size.minDimension*.3f,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))}
+            effect==MotionEffect.PLAYER_PROGRESS||effect==MotionEffect.PLAYING_ARTWORK->Canvas(Modifier.fillMaxSize().padding(10.dp)){for(i in 0..15){val h=(.12f+.78f*abs(sin(i*.5f+amount*3)))*size.height;drawLine(accent,androidx.compose.ui.geometry.Offset(size.width*i/16f,size.height),androidx.compose.ui.geometry.Offset(size.width*i/16f,size.height-h),4.dp.toPx())}}
+            effect.group=="Identify"->CompositionLocalProvider(LocalMotionSettings provides motion){RecognitionButton(RecognitionButtonStyle.MATRIX,RecognitionStage.LISTENING,Modifier.size(92.dp),demo=true,previewPhase={amount*2f*PI.toFloat()})}
+            effect.group=="Studio"->Canvas(Modifier.fillMaxSize().padding(10.dp)){for(i in 0..15){val h=(.15f+.8f*abs(sin(i*.5f+amount*3)))*size.height;drawLine(accent,androidx.compose.ui.geometry.Offset(size.width*i/16f,size.height),androidx.compose.ui.geometry.Offset(size.width*i/16f,size.height-h),4.dp.toPx())}}
             else->Box(Modifier.offset(x=if(effect.group=="Navigation")((amount-0.5f)*45).dp else 0.dp).size(145.dp,56.dp).graphicsLayer{alpha=.2f+amount*.8f;scaleX=.85f+amount*.15f;scaleY=scaleX}.background(accent.copy(alpha=.6f),RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){Text(effect.title,fontSize=12.sp)}
         }
     }

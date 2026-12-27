@@ -17,6 +17,9 @@ import dev.noloquideus.nothingplayer.progress.ProgressBarStyle
 import dev.noloquideus.nothingplayer.progress.ProgressReactionMode
 import java.io.File
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 @Composable fun SettingsPage(library:DesktopLibrary,store:LibraryStore,player:DesktopPlayback,work:Work){
     val p=library.prefs
@@ -27,7 +30,9 @@ import kotlin.math.sin
     var themeName by remember{mutableStateOf("")}
     var restorePrefs by remember{mutableStateOf(false)}
     var release by remember{mutableStateOf<WindowsRelease?>(null)}
-    LaunchedEffect(Unit){devices=runCatching{WindowsAudio.devices()}.getOrDefault(devices)}
+    val scope=rememberCoroutineScope()
+    suspend fun refreshDevices(){val updated=withContext(Dispatchers.IO){runCatching{WindowsAudio.devices()}.getOrNull()};if(!updated.isNullOrEmpty())devices=updated}
+    LaunchedEffect(Unit){refreshDevices()}
     Header("SETTINGS","Windows configuration / previews / backup")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp)){
@@ -37,9 +42,9 @@ import kotlin.math.sin
                 Toggle("Resume if previously playing",p.resumeAfterRestart){v->store.prefs{it.copy(resumeAfterRestart=v)}}
                 Toggle("Keep playing in notification area when closed",p.trayOnClose){v->store.prefs{it.copy(trayOnClose=v)}}
                 Choice("Output",devices.firstOrNull{it.id==p.endpoint}?:devices.first(),devices,{it.name}){device->
-                    store.prefs{it.copy(endpoint=device.id)};player.state.value.track?.takeIf{!it.radio}?.let{player.seek(player.state.value.positionMs)}
+                    player.selectEndpoint(device.id)
                 }
-                Action("REFRESH DEVICES"){devices=runCatching{WindowsAudio.devices()}.getOrDefault(devices)}
+                Action("REFRESH DEVICES"){scope.launch{refreshDevices()}}
                 ValueSlider("Crossfade seconds",p.crossfadeMs/1000f,0f..12f){v->store.prefs{it.copy(crossfadeMs=(v*1000).toLong())}}
                 Choice("Repeat",p.repeat,listOf("Off","All","Track")){v->store.prefs{it.copy(repeat=v)}}
                 Toggle("Shuffle",p.shuffle){v->store.prefs{it.copy(shuffle=v)}}

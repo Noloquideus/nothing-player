@@ -77,103 +77,194 @@ fun main(args:Array<String>) {
                 else->false
             }
         }){
+            LaunchedEffect(window){ window.minimumSize=java.awt.Dimension(900,620) }
             DesktopApp(store,playback,remote,if(qaMode)({quit()})else null)
         }
     }
 }
 
 @Composable
-fun DesktopApp(store:LibraryStore,playback:DesktopPlayback,remote:RemoteMusicClient,qaDone:(()->Unit)?=null) {
+fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMusicClient, qaDone: (() -> Unit)? = null) {
     val library by store.state.collectAsState()
-    val playing by playback.state.collectAsState()
-    val scope=rememberCoroutineScope()
-    var page by remember{mutableStateOf("Library")}
-    LaunchedEffect(qaDone!=null){
-        if(qaDone!=null){for(name in desktopPages){page=name;delay(800);println("UI mounted: "+name)};qaDone()}
-    }
-    var onlineQuery by remember{mutableStateOf("")}
-    var notice by remember{mutableStateOf("Local music. Your sound.")}
-    var busy by remember{mutableStateOf(false)}
-    val accent=Color(library.prefs.accent)
-    fun task(label:String, action:suspend ()->String){
-        scope.launch{
-            busy=true;notice=label
-            try{notice=withContext(Dispatchers.IO){action()}}catch(e:Exception){notice=e.message?:"Operation failed"}finally{busy=false}
+    val scope = rememberCoroutineScope()
+    val browse = remember(store) { DesktopBrowseSession(library.prefs, store::prefs) }
+    val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var history by remember { mutableStateOf(DesktopNavigationHistory()) }
+    var onlineQuery by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("Local music. Your sound.") }
+    var pendingJobs by remember { mutableIntStateOf(0) }
+    val workMutex = remember { kotlinx.coroutines.sync.Mutex() }
+    val busy = pendingJobs > 0
+    fun navigate(page: String) { history = history.open(page) }
+
+    LaunchedEffect(qaDone != null) {
+        if (qaDone != null) {
+            for (name in desktopPages) {
+                navigate(name)
+                delay(800)
+                println("UI mounted: " + name)
+            }
+            history = history.previous()
+            delay(300)
+            check(history.page == desktopPages[desktopPages.lastIndex - 1])
+            history = history.next()
+            delay(300)
+            check(history.page == desktopPages.last())
+            qaDone()
         }
     }
-    fun importFiles(files:List<File>){task("Importing audio..."){
-        val candidates=TrackImport.files(files);val old=store.state.value.tracks.map{it.address.lowercase()}.toSet()
-        var imported=0;var failed=0;val batch=mutableListOf<DesktopTrack>()
-        for(file in candidates){if(file.canonicalPath.lowercase() in old)continue;runCatching{TrackImport.probe(file,store)}.onSuccess{batch+=it;imported++;if(batch.size>=50){store.add(batch.toList());batch.clear()}}.onFailure{failed++}}
-        if(batch.isNotEmpty())store.add(batch)
-        "Imported "+imported+" tracks; "+failed+" unreadable or unsupported."
-    }}
-    CompositionLocalProvider(LocalAccent provides accent,LocalBg provides Color(library.prefs.background),LocalPanel provides Color(library.prefs.panel),LocalDesign provides library.prefs.design,LocalDesktopLanguage provides library.prefs.language){
-        MaterialTheme(colorScheme=darkColorScheme(primary=accent,onPrimary=readable(accent),background=LocalBg.current,surface=LocalPanel.current,onSurface=Color(library.prefs.design.text),onBackground=Color(library.prefs.design.text),secondary=Color(library.prefs.design.muted),outline=Color(library.prefs.design.border))){
-            CompositionLocalProvider(LocalContentColor provides Color(library.prefs.design.text),LocalMotionSettings provides library.prefs.motionSettings.copy(systemAllowsMotion=library.prefs.motion),LocalUpdateMotionSettings provides {settings->store.prefs{it.copy(motionSettings=settings)}}){
-            Column(Modifier.fillMaxSize().background(LocalBg.current)){
-                Row(Modifier.weight(1f).fillMaxWidth()){
-                    Column(Modifier.width(220.dp).fillMaxHeight().background(Color(library.prefs.design.navColor)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
-                        Text("NOTHING",fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=25.sp,letterSpacing=3.sp)
-                        Text("PLAYER / DESKTOP",fontFamily=FontFamily.Monospace,color=Muted,fontSize=11.sp,letterSpacing=1.5.sp)
-                        Spacer(Modifier.height(18.dp))
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                        desktopPages.filter{library.prefs.design.tiles[it]?.visible!=false||it in setOf("Library","Settings","Theme Studio")}.sortedBy{library.prefs.design.tiles[it]?.order?:desktopPages.indexOf(it)}.forEach{item->
-                            val tile=library.prefs.design.tiles[item]?:DesktopTileDesign()
-                            val selected=page==item
-                            val localMotion=LocalMotionSettings.current
-                            val indicator by animateDpAsState(if(selected)4.dp else 2.dp,localMotion.tween(MotionEffect.NAV_INDICATOR))
-                            val navText by animateColorAsState(if(selected)Color(library.prefs.design.text)else Color(library.prefs.design.muted),localMotion.tween(MotionEffect.NAV_ICON))
-                            Row(Modifier.fillMaxWidth().background(Color(tile.color?:if(selected)library.prefs.panel else library.prefs.design.navColor).copy(alpha=tile.alpha.coerceIn(.15f,1f)),androidx.compose.foundation.shape.RoundedCornerShape(tile.radius.coerceIn(0f,48f).dp)).clickable{page=item}.padding(horizontal=10.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically){
-                                Box(Modifier.width(indicator).height(18.dp).background(if(selected)Color(tile.accent?:library.prefs.accent) else Color(library.prefs.design.border)))
-                                Spacer(Modifier.width(10.dp));Text(t(tile.title.ifBlank{item}),fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,color=navText,fontSize=(14*library.prefs.design.bodyScale).sp)
+
+    // Work launched from different pages is serialized, so imports and metadata
+    // writes cannot race and one operation cannot hide the progress of another.
+    fun task(label: String, action: suspend () -> String) {
+        scope.launch {
+            pendingJobs++
+            try {
+                workMutex.lock()
+                try {
+                    notice = label
+                    notice = withContext(Dispatchers.IO) { action() }
+                } finally {
+                    workMutex.unlock()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notice = error.message ?: "Operation failed"
+            } finally {
+                pendingJobs--
+            }
+        }
+    }
+    fun importFiles(files: List<File>) = task("Importing audio...") {
+        val candidates = TrackImport.files(files)
+        val old = store.state.value.tracks.map { it.address.lowercase(java.util.Locale.ROOT) }.toMutableSet()
+        var imported = 0
+        var failed = 0
+        val batch = mutableListOf<DesktopTrack>()
+        for (file in candidates) {
+            if (!old.add(file.canonicalPath.lowercase(java.util.Locale.ROOT))) continue
+            runCatching { TrackImport.probe(file, store) }.onSuccess {
+                batch += it
+                imported++
+                if (batch.size >= 50) { store.add(batch.toList()); batch.clear() }
+            }.onFailure { failed++ }
+        }
+        if (batch.isNotEmpty()) store.add(batch)
+        "Imported " + imported + " tracks; " + failed + " unreadable or unsupported."
+    }
+
+    val accent = Color(library.prefs.accent)
+    CompositionLocalProvider(
+        LocalAccent provides accent, LocalBg provides Color(library.prefs.background),
+        LocalPanel provides Color(library.prefs.panel), LocalDesign provides library.prefs.design,
+        LocalDesktopLanguage provides library.prefs.language,
+    ) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = readable(accent), background = LocalBg.current,
+            surface = LocalPanel.current, onSurface = Color(library.prefs.design.text),
+            onBackground = Color(library.prefs.design.text), secondary = Color(library.prefs.design.muted),
+            outline = Color(library.prefs.design.border))) {
+            CompositionLocalProvider(LocalContentColor provides Color(library.prefs.design.text),
+                LocalMotionSettings provides library.prefs.motionSettings.copy(systemAllowsMotion = library.prefs.motion),
+                LocalUpdateMotionSettings provides { settings -> store.prefs { it.copy(motionSettings = settings) } }) {
+                BoxWithConstraints(Modifier.fillMaxSize().background(LocalBg.current).onPreviewKeyEvent { key ->
+                    if (key.type != KeyEventType.KeyDown || !key.isAltPressed) false else when (key.key) {
+                        Key.DirectionLeft -> { history = history.previous(); true }
+                        Key.DirectionRight -> { history = history.next(); true }
+                        else -> false
+                    }
+                }) {
+                    val compact = maxWidth < 1120.dp
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            DesktopSidebar(history.page, library, compact, busy, ::navigate)
+                            Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (compact) 14.dp else 24.dp, vertical = 13.dp)) {
+                                DesktopPageTrail(history, busy, notice, { history = history.previous() }, { history = history.next() })
+                                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = accent)
+                                val motion = LocalMotionSettings.current
+                                AnimatedContent(
+                                    targetState = history.page,
+                                    transitionSpec = {
+                                        val effect = when (targetState) {
+                                            "Now playing" -> MotionEffect.PLAYER_EXPAND
+                                            "Settings", "Theme Studio", "Motion Lab" -> MotionEffect.SETTINGS_PAGE
+                                            else -> if (sectionFor(initialState) != sectionFor(targetState)) MotionEffect.NAV_TABS else MotionEffect.PAGE
+                                        }
+                                        if (!motion.enabled(effect)) EnterTransition.None togetherWith ExitTransition.None
+                                        else {
+                                            val direction = if (desktopPages.indexOf(targetState) >= desktopPages.indexOf(initialState)) 1 else -1
+                                            (fadeIn(motion.tween(effect)) + slideInHorizontally(motion.tween(effect)) { direction * (it / 18).coerceAtMost(36) }) togetherWith
+                                                (fadeOut(motion.tween(effect, 150)) + slideOutHorizontally(motion.tween(effect, 150)) { -direction * (it / 24).coerceAtMost(24) })
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    label = "navigation",
+                                ) { page ->
+                                    pageStates.SaveableStateProvider(page) {
+                                        CompositionLocalProvider(LocalPage provides page) {
+                                            Column(Modifier.fillMaxSize()) {
+                                                DesktopPageContent(page, library, store, playback, remote, browse, ::task,
+                                                    ::importFiles, onlineQuery) { onlineQuery = it; navigate("Online") }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
+                        HorizontalDivider(color = Color(library.prefs.design.border))
+                        if (!busy && notice != "Local music. Your sound.") {
+                            Text(notice, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                color = Color(library.prefs.design.muted), fontSize = 11.sp, maxLines = 1)
                         }
-                        Action("ADD MUSIC",enabled=!busy){page="Add music"}
-                        Text(library.tracks.size.toString()+" TRACKS",fontFamily=FontFamily.Monospace,color=Muted,fontSize=12.sp)
-                    }
-                    Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)){
-                        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp),color=accent)
-                        val motion=LocalMotionSettings.current
-                        AnimatedContent(page,transitionSpec={val effect=when(targetState){"Now playing"->MotionEffect.PLAYER_EXPAND;"Settings","Theme Studio","Motion Lab"->MotionEffect.SETTINGS_PAGE;else->if(initialState in listOf("Library","Online","Studio")&&targetState in listOf("Library","Online","Studio"))MotionEffect.NAV_TABS else MotionEffect.PAGE};fadeIn(motion.tween(effect)) togetherWith fadeOut(motion.tween(effect))},modifier=Modifier.fillMaxSize(),label="navigation"){visiblePage->
-                        CompositionLocalProvider(LocalPage provides visiblePage){
-                        when(visiblePage){
-                            "Add music"->AddMusicPage(library,store,remote,playback,::task,{chooseFiles(true,false){importFiles(it)}},{chooseFiles(false,true){importFiles(it)}})
-                            "Library"->LibraryPage(library,store,playback,{chooseFiles(true,false){importFiles(it)}},{chooseFiles(false,true){importFiles(it)}},::task)
-                            "Now playing"->NowPlayingPage(playing,library,store,playback,::task)
-                            "Queue"->QueuePage(playing,library,playback)
-                            "Queue builder"->QueueBuilderPage(library,playing,playback,store)
-                            "Smart search"->SmartSearchPage(library,playback,store)
-                            "Music network"->NetworkPage(library,playback,store)
-                            "Studio"->StudioPage(library,playing,store,playback,::task)
-                            "Audio Lab"->AudioLabPage(playing)
-                            "DSP Performance"->DspPerformancePage(playing)
-                            "Mixer"->MixerPage(library,playing,store)
-                            "Pure Audio"->PureAudioPage(playback,playing,library)
-                            "Glyph Studio"->GlyphPage(library.prefs,playing,store)
-                            "Motion Lab"->MotionLabPage(store,library.prefs)
-                            "Online"->OnlinePage(library,store,remote,playback,::task,onlineQuery)
-                            "Recognize"->RecognitionPage(library,store,::task){onlineQuery=it;page="Online"}
-                            "Lyrics Studio"->LyricsStudioPage(library,playing,store,playback,::task)
-                            "Library Doctor"->DoctorPage(library,store,::task)
-                            "Listening Wrapped"->WrappedPage(library)
-                            "Audio DNA"->AudioDnaPage(library,store,::task)
-                            "Acoustic Lab"->AcousticLabPage(library,store,::task)
-                            "Theme Studio"->ThemeStudioPage(library.prefs,store)
-                            "Settings"->SettingsPage(library,store,playback,::task)
-                        }
-                        }
-                        }
+                        LiveDesktopTransport(library.prefs, playback, store) { navigate("Now playing") }
                     }
                 }
-                HorizontalDivider(color=Border)
-                Text(notice,Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=5.dp),color=Muted,fontSize=11.sp,maxLines=2)
-                TransportBar(playing,library.prefs,playback,store,{page="Now playing"})
-            }
             }
         }
     }
+}
+
+private val playbackPages = setOf("Now playing", "Queue", "Queue builder", "Studio", "Audio Lab", "DSP Performance",
+    "Mixer", "Pure Audio", "Glyph Studio", "Lyrics Studio")
+
+@Composable
+private fun DesktopPageContent(page: String, library: DesktopLibrary, store: LibraryStore, playback: DesktopPlayback,
+    remote: RemoteMusicClient, browse: DesktopBrowseSession, work: Work, importFiles: (List<File>) -> Unit,
+    onlineQuery: String, searchOnline: (String) -> Unit) {
+    // The full audio-analysis stream is observed only by screens that render it.
+    // Library rows and navigation do not recompose at the visualization FPS.
+    val playing = if (page in playbackPages) playback.state.collectAsState().value else playback.state.value
+    when (page) {
+        "Add music" -> AddMusicPage(library, store, remote, playback, work, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } })
+        "Library" -> LibraryPage(library, store, playback, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } }, work, browse)
+        "Now playing" -> NowPlayingPage(playing, library, store, playback, work)
+        "Queue" -> QueuePage(playing, library, playback)
+        "Queue builder" -> QueueBuilderPage(library, playing, playback, store)
+        "Smart search" -> SmartSearchPage(library, playback, store)
+        "Music network" -> NetworkPage(library, playback, store)
+        "Studio" -> StudioPage(library, playing, store, playback, work)
+        "Audio Lab" -> AudioLabPage(playing)
+        "DSP Performance" -> DspPerformancePage(playing)
+        "Mixer" -> MixerPage(library, playing, store)
+        "Pure Audio" -> PureAudioPage(playback, playing, library)
+        "Glyph Studio" -> GlyphPage(library.prefs, playing, store)
+        "Motion Lab" -> MotionLabPage(store, library.prefs)
+        "Online" -> OnlinePage(library, store, remote, playback, work, onlineQuery)
+        "Recognize" -> RecognitionPage(library, store, work, searchOnline)
+        "Lyrics Studio" -> LyricsStudioPage(library, playing, store, playback, work)
+        "Library Doctor" -> DoctorPage(library, store, work)
+        "Listening Wrapped" -> WrappedPage(library)
+        "Audio DNA" -> AudioDnaPage(library, store, work)
+        "Acoustic Lab" -> AcousticLabPage(library, store, work)
+        "Theme Studio" -> ThemeStudioPage(library.prefs, store)
+        "Settings" -> SettingsPage(library, store, playback, work)
+    }
+}
+
+@Composable
+private fun LiveDesktopTransport(prefs: DesktopPrefs, player: DesktopPlayback, store: LibraryStore, open: () -> Unit) {
+    val playing by player.state.collectAsState()
+    TransportBar(playing, prefs, player, store, open)
 }
 
 private fun seedUiSmoke(store:LibraryStore){

@@ -34,3 +34,11 @@ Portable: extract the whole folder, then open Nothing Player.exe. The launcher n
 Android-specific system AudioFX, physical Nothing Phone Glyph LEDs, Android widgets, Android Bluetooth/USB permission services and OS-specific transitions/haptics cannot be copied to Windows. The desktop uses its own native audio and virtual equivalents where appropriate. Live private-provider access requires the user's authorized credentials and is not certified for every account. No browser session interception, DRM bypass or undeclared credential extraction is used. Network/device sync is explicit via exported backup folders; continuous network sync and simultaneous multiple Windows outputs are separate future projects. Translation uses the existing Android language dictionary with desktop labels; new or unmatched strings may remain in English.
 
 The bundled whisper.cpp 1.8.2 CPU runtime is MIT-licensed. Model weights are not included in EXE/MSI/ZIP; a user can download Tiny, Base or Small explicitly, with a pinned upstream revision and SHA-256 verification. Local Whisper processes audio offline. Cloud transcription sends the explicitly selected audio to Groq with the user's consent and key.
+
+## Desktop navigation and playback
+
+- Grouped, collapsible navigation with Back/Forward (`Alt+Left` / `Alt+Right`) and theme-aware selection.
+- Library restores the visible track and pixel offset per sort after navigation and restart, with independent search and filter positions during a session.
+- Responsive transport controls, precise seek, pause-preserving scrubbing, queue selection, and audio endpoint switching.
+- Now Playing follows synchronized lyrics optionally; free scroll keeps the reader's place. Motion Lab controls visual amplitude smoothing and live cover fades independently from the playback clock.
+- `gradlew.bat -PdesktopOnly=true :desktop:test :desktop:desktopSmoke :desktop:desktopUiSmoke` exercises desktop logic, a separate silent playback fixture, and all desktop pages.

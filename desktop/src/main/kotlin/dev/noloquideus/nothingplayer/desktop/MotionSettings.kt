@@ -28,6 +28,8 @@ enum class MotionEffect(val title: String, val description: String, val group: S
     PLAYER_DRAG("Swipe return", "Full player settles when a swipe is cancelled", "Player", 180, 1000),
     ARTWORK("Artwork crossfade", "Placeholder and album artwork blend", "Player", 180, 1000),
     TRACK_METADATA("Track information", "Title and artist transition when track changes", "Player", 180, 1000),
+    PLAYER_PROGRESS("Music visualization", "Smooth audio-reactive progress amplitudes without delaying seek", "Player", 65, 600),
+    LIVE_COVER("Live cover reveal", "Audio-reactive cover lighting fades in and out", "Player", 180, 1000),
     TILE_PRESS("Tile and button press", "Scale down on press, return on release", "Interaction", 180, 900),
     TILE_COLOR("Tile surface and border", "Pressed tile highlights its surface and outline", "Interaction", 180, 900),
     SWITCH("Switch thumb", "Thumb and fill change when toggled", "Interaction", 180, 900),
