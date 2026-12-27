@@ -386,6 +386,10 @@ private fun AlbumEditorDialog(album: AlbumEntity?, fallbackArtwork: ByteArray?, 
 @Composable
 private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, globalEq: EqualizerSettings, presets: List<CustomGlyphPreset>, onDismiss: () -> Unit, onSave: (TrackPersonalSettings) -> Unit) {
     var settings by remember(member.albumId, member.trackUri) { mutableStateOf(member.applyTo(track).personalSettings()) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val glyphFlow = remember(context) { dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository(context).settings }
+    val glyphConfig by glyphFlow.collectAsStateWithLifecycle(initialValue = dev.noloquideus.nothingplayer.glyph.GlyphSettings())
+    val compatiblePresets = dev.noloquideus.nothingplayer.glyph.GlyphBuiltInPresets.forProfile(glyphConfig.phoneProfile) + presets.filter { it.supports(glyphConfig.phoneProfile) }
     val eq = settings.equalizer
     FullScreenOverlay(tr("PLAYLIST EFFECTS"), track.title, onDismiss) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -398,9 +402,9 @@ private fun AlbumTrackEffectsEditor(track: Track, member: AlbumTrackEntity, glob
                     settings = settings.copy(glyphMode = mode.name, glyphCustomPresetId = null, glyphIntensity = settings.glyphIntensity ?: 0.75f)
                 }, label = { Text(mode.name) }) }
             }
-            if (presets.isNotEmpty()) {
+            if (compatiblePresets.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { preset -> FilterChip(selected = settings.glyphCustomPresetId == preset.id, onClick = {
+                    compatiblePresets.forEach { preset -> FilterChip(selected = settings.glyphCustomPresetId == preset.id, onClick = {
                         settings = settings.copy(glyphMode = null, glyphCustomPresetId = preset.id, glyphIntensity = settings.glyphIntensity ?: 0.75f)
                     }, label = { Text(preset.name) }) }
                 }

@@ -1,6 +1,18 @@
 # Nothing Player
 
-Nothing Player is a local MP3 player built specifically for the **Nothing Phone (4a) Pro**. It analyzes the audio played by the app and renders Beat, Bass, Wave, or Spectrum animations on the phone's real 13×13 Glyph Matrix through Nothing's official Glyph Matrix SDK.
+Nothing Player is a local MP3 player with audio-reactive Glyph effects through Nothing's official SDK. **Nothing Phone (4a) Pro** is the default 13×13 model; choose another model in Settings → Appearance or Glyph Studio without changing audio or playback configuration.
+
+| Device | Glyph hardware |
+| --- | --- |
+| Phone (4a) Pro | 13×13 Matrix |
+| Phone (3) | 25×25 Matrix |
+| Phone (1) / Phone (2) | 15 / 33 addressable zones |
+| Phone (2a) / (2a) Plus | 26 zones |
+| Phone (3a) / (3a) Pro | 36 zones |
+| Phone (4a) / (4b) | 6 / 4 Glyph Bar zones |
+| Phone (3a) Lite | Single-light preview only (no supported public SDK) |
+
+Every non-default profile includes three built-in presets and a native matrix or zone editor. Older 13×13 custom presets remain portable. Physical output requires a matching phone, supported Nothing OS and foreground app access; older Android 14/15 firmware may require vendor SDK authorization. The preview is available regardless of hardware.
 
 ## Windows desktop (x64)
 
@@ -164,7 +176,7 @@ Nothing Player has no account, analytics, or cloud backend. Network access is op
 
 ## Vendor SDK
 
-The Glyph Matrix SDK is owned and distributed by Nothing. Review the upstream terms and documentation before redistribution: [Nothing GlyphMatrix Developer Kit](https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit).
+The unified Glyph SDK is owned and distributed by Nothing. Review the upstream terms and documentation before redistribution: [Glyph Developer Kit](https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit) and [GlyphMatrix Developer Kit](https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit).
 
 ## License
 

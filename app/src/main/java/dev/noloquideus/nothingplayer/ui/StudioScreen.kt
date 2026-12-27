@@ -31,6 +31,7 @@ import dev.noloquideus.nothingplayer.settings.LiveCoverSettings
 import dev.noloquideus.nothingplayer.settings.linkedTo
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.LiveCoverPreview
+import dev.noloquideus.nothingplayer.ui.components.drawGlyphProfile
 import dev.noloquideus.nothingplayer.ui.components.StyledProgressBar
 import dev.noloquideus.nothingplayer.ui.components.NothingSegmentedControl
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionButton
@@ -169,7 +170,7 @@ fun StudioScreen(
         initialValue = EffectiveStudioState(),
     )
     val staticFrame = remember(studioState.glyphSettings.mode, studioState.selectedPreset) {
-        studioState.selectedPreset?.let { GlyphFrame(CustomGlyphPreset.MATRIX_SIZE, CustomGlyphPreset.MATRIX_SIZE, it.mask) }
+        studioState.selectedPreset?.let { it.previewFrame() }
             ?: staticGlyphFrame(studioState.glyphSettings.mode)
     }
 
@@ -204,6 +205,7 @@ fun StudioScreen(
                                 when (id) {
                                     DesignTile.STUDIO_GLYPH -> StudioGlyphTile(
                                         if (studioState.glyphIsLive) studioState.glyphFrame else staticFrame,
+                                        studioState.glyphSettings.phoneProfile,
                                         onOpenGlyph, modifier,
                                     )
                                     DesignTile.STUDIO_COVER -> StudioNamedTile(id, "Live Cover", onOpenLiveCover, modifier) {
@@ -298,9 +300,14 @@ private fun acousticSamples(settings: EqualizerSettings?): List<Float> = List(48
 }
 
 @Composable
-private fun StudioGlyphTile(frame: GlyphFrame, onClick: () -> Unit, modifier: Modifier) {
+private fun StudioGlyphTile(frame: GlyphFrame, profile: dev.noloquideus.nothingplayer.glyph.GlyphPhoneProfile, onClick: () -> Unit, modifier: Modifier) {
     StudioNamedTile(DesignTile.STUDIO_GLYPH, "GLYPH", onClick, modifier) {
-        MiniGlyphMatrix(frame, Modifier.fillMaxSize())
+        if (profile == dev.noloquideus.nothingplayer.glyph.GlyphPhoneProfile.DEFAULT && frame.nativeProfile == null) {
+            MiniGlyphMatrix(frame, Modifier.fillMaxSize())
+        } else {
+            val tint = LocalStudioAccent.current
+            Canvas(Modifier.fillMaxSize()) { drawGlyphProfile(frame, profile, tint = tint) }
+        }
     }
 }
 

@@ -4,6 +4,7 @@ data class GlyphFrame(
     val width: Int,
     val height: Int,
     val brightness: List<Float>,
+    val nativeProfile: GlyphPhoneProfile? = null,
 ) {
     init {
         require(width > 0 && height > 0)

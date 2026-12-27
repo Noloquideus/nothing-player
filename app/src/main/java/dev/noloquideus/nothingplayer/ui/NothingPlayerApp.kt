@@ -550,6 +550,7 @@ fun NothingPlayerApp(
             val remoteState by remoteMusicViewModel.state.collectAsStateWithLifecycle()
             SettingsScreen(
                 libraryViewModel = libraryViewModel,
+                glyphViewModel = glyphViewModel,
                 onBack = navController::popBackStack,
                 onOpenWrapped = { navController.navigate(Routes.Wrapped) },
                 onOpenBackup = { navController.navigate(Routes.BackupRecovery) },

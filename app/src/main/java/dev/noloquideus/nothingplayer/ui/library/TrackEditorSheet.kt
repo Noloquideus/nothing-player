@@ -54,6 +54,7 @@ import dev.noloquideus.nothingplayer.equalizer.EqualizerPreset
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettings
 import dev.noloquideus.nothingplayer.equalizer.withPreset
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
+import dev.noloquideus.nothingplayer.glyph.GlyphBuiltInPresets
 import dev.noloquideus.nothingplayer.data.TrackAudioVariant
 import dev.noloquideus.nothingplayer.download.MusicSource
 import dev.noloquideus.nothingplayer.ui.artwork.ArtworkCropDialog
@@ -220,10 +221,11 @@ fun TrackEditorSheet(
                     FilterChip(selected = glyphMode == mode, onClick = { glyphMode = mode; glyphCustomPresetId = null; if (glyphIntensity == null) glyphIntensity = 0.75f }, label = { Text(mode.name) })
                 }
             }
-            if (glyphPresets.isNotEmpty()) {
+            val availableGlyphPresets = GlyphBuiltInPresets.forProfile(globalGlyph.phoneProfile) + glyphPresets.filter { it.supports(globalGlyph.phoneProfile) }
+            if (availableGlyphPresets.isNotEmpty()) {
                 Text(tr("MY GLYPH PRESETS"), style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    glyphPresets.forEach { preset ->
+                    availableGlyphPresets.forEach { preset ->
                         FilterChip(selected = glyphCustomPresetId == preset.id, onClick = {
                             glyphCustomPresetId = preset.id; glyphMode = null; if (glyphIntensity == null) glyphIntensity = 0.75f
                         }, label = { Text(preset.name) })
@@ -237,12 +239,13 @@ fun TrackEditorSheet(
             // Resolve the inherited configuration exactly as GlyphCoordinator does.
             val demoGlyphMode = glyphMode ?: globalGlyph.mode
             val demoGlyphPresetId = glyphCustomPresetId ?: if (glyphMode != null) null else globalGlyph.customPresetId
-            val demoGlyphPreset = glyphPresets.firstOrNull { it.id == demoGlyphPresetId }
+            val demoGlyphPreset = availableGlyphPresets.firstOrNull { it.id == demoGlyphPresetId }
             Text(tr("PATTERN PREVIEW"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             MatrixPreview(
                 rememberGlyphDemoFrame(demoGlyphMode, demoGlyphPreset),
                 Modifier.fillMaxWidth().height(126.dp),
                 glyphIntensity ?: globalGlyph.intensity,
+                globalGlyph.phoneProfile,
             )
             Text(tr("TRACK EQUALIZER"), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

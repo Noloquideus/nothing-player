@@ -20,6 +20,7 @@ class GlyphSettingsRepository(private val context: Context) {
             batterySaver = preferences[BATTERY_SAVER] ?: true,
             nightMode = preferences[NIGHT_MODE] ?: true,
             nightIntensity = (preferences[NIGHT_INTENSITY] ?: 0.35f).coerceIn(0.05f, 1f),
+            phoneProfile = GlyphPhoneProfile.fromStored(preferences[PHONE_PROFILE]),
         )
     }
 
@@ -31,6 +32,12 @@ class GlyphSettingsRepository(private val context: Context) {
     suspend fun setBatterySaver(value: Boolean) = context.glyphDataStore.edit { it[BATTERY_SAVER] = value }
     suspend fun setNightMode(value: Boolean) = context.glyphDataStore.edit { it[NIGHT_MODE] = value }
     suspend fun setNightIntensity(value: Float) = context.glyphDataStore.edit { it[NIGHT_INTENSITY] = value.coerceIn(0.05f, 1f) }
+    suspend fun setPhoneProfile(profile: GlyphPhoneProfile) = context.glyphDataStore.edit {
+        if (GlyphPhoneProfile.fromStored(it[PHONE_PROFILE]) != profile) {
+            it[PHONE_PROFILE] = profile.name
+            it.remove(CUSTOM_PRESET_ID)
+        }
+    }
 
     private companion object {
         val MODE = stringPreferencesKey("mode")
@@ -39,5 +46,6 @@ class GlyphSettingsRepository(private val context: Context) {
         val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
         val NIGHT_MODE = booleanPreferencesKey("night_mode")
         val NIGHT_INTENSITY = floatPreferencesKey("night_intensity")
+        val PHONE_PROFILE = stringPreferencesKey("phone_profile")
     }
 }

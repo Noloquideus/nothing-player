@@ -48,6 +48,11 @@ Use only a public test video whose audio you own or are authorized to download.
 
 ## Glyph Matrix
 
+- [ ] Verify that the default selected model is Phone (4a) Pro and that changing the profile affects Glyph only.
+- [ ] Select the matching device, verify 13×13 or 25×25 Matrix output, or all documented zones for Phone (1), (2), (2a), (2a) Plus, (3a), (3a) Pro, (4a) and (4b).
+- [ ] Verify each of the three built-in presets, copy one and create a custom native pattern. Select a single zone/pixel and confirm that no unrelated zone/pixel lights up.
+- [ ] Select a mismatched device and confirm preview remains available while physical output stops; select the matching device again and confirm it reconnects. Phone (3a) Lite is preview-only.
+
 - [ ] Deny `RECORD_AUDIO` once and confirm playback continues while Glyph Studio explains the missing permission.
 - [ ] Grant `RECORD_AUDIO`, play a track, and confirm the Matrix begins responding.
 - [ ] Verify Beat produces transient center pulses.

@@ -740,7 +740,7 @@ private fun gainToDb(value: Float): Int = (value * 12f).toInt()
     val mode = track?.glyphMode?.let { runCatching { GlyphMode.valueOf(it) }.getOrNull() } ?: settings.mode
     val intensity = track?.glyphIntensity ?: settings.intensity
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 320.dp), intensity)
+        MatrixPreview(frame, Modifier.fillMaxWidth().heightIn(max = 320.dp), intensity, settings.phoneProfile)
         Text("${track?.glyphCustomPresetId?.let { "CUSTOM" } ?: mode.name} / ${glyphStatusText(status)}", color = NothingRed)
         if (overridden) {
             Text(tr("This song uses its own Glyph preset."), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -850,4 +850,4 @@ private fun FeatureButton(icon: androidx.compose.ui.graphics.vector.ImageVector,
         onSeekFinished = onSeekFinished,
     )
 }
-private fun glyphStatusText(status: GlyphStatus): String = when (status) { GlyphStatus.Disabled -> trNow("STANDBY"); GlyphStatus.Connecting -> trNow("CONNECTING"); GlyphStatus.Ready -> trNow("READY"); GlyphStatus.Active -> trNow("ACTIVE"); GlyphStatus.Background -> trNow("FOREGROUND ONLY"); GlyphStatus.SystemDisabled -> trNow("SYSTEM GLYPHS OFF"); GlyphStatus.UnsupportedDevice -> trNow("UNSUPPORTED DEVICE"); GlyphStatus.UpdateRequired -> trNow("UPDATE REQUIRED"); is GlyphStatus.Error -> status.message.uppercase() }
+private fun glyphStatusText(status: GlyphStatus): String = when (status) { GlyphStatus.Disabled -> trNow("STANDBY"); GlyphStatus.Connecting -> trNow("CONNECTING"); GlyphStatus.Ready -> trNow("READY"); GlyphStatus.Active -> trNow("ACTIVE"); GlyphStatus.Background -> trNow("FOREGROUND ONLY"); GlyphStatus.SystemDisabled -> trNow("SYSTEM GLYPHS OFF"); GlyphStatus.UnsupportedDevice -> trNow("UNSUPPORTED DEVICE"); GlyphStatus.DeviceMismatch -> trNow("SELECT THIS PHONE"); GlyphStatus.UpdateRequired -> trNow("UPDATE REQUIRED"); is GlyphStatus.Error -> status.message.uppercase() }

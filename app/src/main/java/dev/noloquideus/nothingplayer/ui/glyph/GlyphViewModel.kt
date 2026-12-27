@@ -6,8 +6,11 @@ import dev.noloquideus.nothingplayer.glyph.GlyphSettings
 import dev.noloquideus.nothingplayer.glyph.GlyphSettingsRepository
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphPresetRepository
+import dev.noloquideus.nothingplayer.glyph.GlyphPhoneProfile
+import dev.noloquideus.nothingplayer.glyph.GlyphBuiltInPresets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -25,7 +28,10 @@ class GlyphViewModel(
     val analysis = coordinator.engine.analysis
     val analysisStatus = coordinator.engine.status
     val glyphStatus = coordinator.controller.status
-    val presets = presetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val detectedProfile = coordinator.controller.detectedProfile
+    val presets = combine(presetRepository.presets, settings) { stored, config ->
+        GlyphBuiltInPresets.forProfile(config.phoneProfile) + stored.filter { it.supports(config.phoneProfile) }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     fun setMode(mode: GlyphMode) {
         scope.launch {
@@ -35,7 +41,9 @@ class GlyphViewModel(
     }
     fun selectCustomPreset(id: String) { scope.launch { settingsRepository.setCustomPresetId(id) } }
     fun clearCustomPresetSelection() { scope.launch { settingsRepository.setCustomPresetId(null) } }
-    fun newPreset(): CustomGlyphPreset = CustomGlyphPreset.blank(presetRepository.createId())
+    fun setPhoneProfile(profile: GlyphPhoneProfile) { scope.launch { settingsRepository.setPhoneProfile(profile) } }
+    fun newPreset(): CustomGlyphPreset = CustomGlyphPreset.blank(presetRepository.createId(), phoneProfile = settings.value.phoneProfile)
+    fun copyPreset(preset: CustomGlyphPreset): CustomGlyphPreset = preset.copy(id = presetRepository.createId(), name = preset.name + " copy")
     fun savePreset(preset: CustomGlyphPreset) {
         scope.launch {
             presetRepository.upsert(preset)
@@ -44,6 +52,7 @@ class GlyphViewModel(
     }
     fun saveCustomPreset(preset: CustomGlyphPreset) = savePreset(preset)
     fun deletePreset(id: String) {
+        if (GlyphBuiltInPresets.isBuiltIn(id)) return
         scope.launch {
             presetRepository.delete(id)
             if (settings.value.customPresetId == id) settingsRepository.setCustomPresetId(null)

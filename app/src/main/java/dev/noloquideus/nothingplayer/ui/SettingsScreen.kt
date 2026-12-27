@@ -186,6 +186,7 @@ private val tileShape = RoundedCornerShape(18.dp)
 @Composable
 fun SettingsScreen(
     libraryViewModel: LibraryViewModel,
+    glyphViewModel: dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel,
     onBack: () -> Unit,
     onOpenWrapped: () -> Unit,
     onOpenBackup: () -> Unit,
@@ -307,6 +308,7 @@ fun SettingsScreen(
                             when (shownPage) {
                                 SettingsPage.LANGUAGE -> LanguagePage()
                                 SettingsPage.APPEARANCE -> AppearancePage(
+                                    glyphViewModel = glyphViewModel,
                                     onOpenVisualStudio = onOpenVisualStudio,
                                     onOpenMotion = { openPage(SettingsPage.MOTION) },
                                     onOpenThemeStudio = { openPage(SettingsPage.THEME_STUDIO) },
@@ -887,6 +889,7 @@ private fun LanguageChoice(code: String, label: String, preview: String, selecte
 
 @Composable
 private fun AppearancePage(
+    glyphViewModel: dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel,
     onOpenVisualStudio: () -> Unit,
     onOpenMotion: () -> Unit,
     onOpenThemeStudio: () -> Unit,
@@ -918,6 +921,7 @@ private fun AppearancePage(
     SettingsSectionLabel(tr("MOTION"))
     SettingsAction(motionLabel("Motion", "Анимации"), tr("Transitions, artwork and haptics"), icon = Icons.Default.Tune, onClick = onOpenMotion)
     SettingsSectionLabel(tr("PLAYER"))
+    SettingsPanel { dev.noloquideus.nothingplayer.ui.glyph.GlyphProfileSelector(glyphViewModel) }
     SettingsAction(tr("Visual studio"), tr("Live Cover, progress, Glyph and recognition visuals"), icon = Icons.Default.Palette, onClick = onOpenVisualStudio)
 }
 

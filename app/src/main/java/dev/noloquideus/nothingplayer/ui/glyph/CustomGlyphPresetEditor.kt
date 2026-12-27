@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphReaction
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
+import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
 import dev.noloquideus.nothingplayer.ui.components.SectionCard
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.theme.NothingSurface
@@ -59,14 +61,17 @@ fun CustomGlyphPresetEditor(
     var smoothing by remember(initial.id) { mutableFloatStateOf(initial.smoothing) }
     var gridWidth by remember(initial.id) { mutableFloatStateOf(1f) }
     val scrollState = rememberScrollState()
+    val profile = initial.editorProfile
 
-    fun paint(position: Offset) {
-        val cell = (gridWidth / CustomGlyphPreset.MATRIX_SIZE).coerceAtLeast(1f)
-        val x = (position.x / cell).toInt().coerceIn(0, CustomGlyphPreset.MATRIX_SIZE - 1)
-        val y = (position.y / cell).toInt().coerceIn(0, CustomGlyphPreset.MATRIX_SIZE - 1)
-        val index = y * CustomGlyphPreset.MATRIX_SIZE + x
-        mask = mask.toMutableList().also { it[index] = if (it[index] > 0.5f) 0f else 1f }
+    fun cellIndex(position: Offset): Int {
+        val side = profile.matrixSide
+        val cell = (gridWidth / side).coerceAtLeast(1f)
+        val x = (position.x / cell).toInt().coerceIn(0, side - 1)
+        val y = (position.y / cell).toInt().coerceIn(0, side - 1)
+        return y * side + x
     }
+    fun setCell(index: Int, value: Float) { if (mask[index] != value) mask = mask.toMutableList().also { it[index] = value } }
+    fun toggle(index: Int) = setCell(index, if (mask[index] > .5f) 0f else 1f)
 
     Surface(color = NothingBlack) {
         ScreenChrome(tr("CUSTOM GLYPH."), tr("GLYPH STUDIO / EDITOR"), onBack) {
@@ -74,23 +79,30 @@ fun CustomGlyphPresetEditor(
                 Modifier.fillMaxWidth().verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(tr("DRAW YOUR PATTERN"), color = NothingWhite)
+                Text(profile.title, color = NothingWhite)
+                if (profile.isMatrix) {
+                Text(tr("DRAW YOUR PATTERN") + " ${profile.matrixSide}×${profile.matrixSide}", color = NothingWhite)
                 Canvas(
                     Modifier.fillMaxWidth()
                         .aspectRatio(1f)
                         .onSizeChanged { gridWidth = it.width.toFloat() }
                         .pointerInput(initial.id) {
-                            detectTapGestures { paint(it) }
+                            detectTapGestures { toggle(cellIndex(it)) }
                         }
                         .pointerInput(initial.id) {
-                            detectDragGestures { change, _ ->
-                                paint(change.position)
+                            var brush = 1f
+                            detectDragGestures(onDragStart = { position ->
+                                val index = cellIndex(position)
+                                brush = if (mask[index] > .5f) 0f else 1f
+                                setCell(index, brush)
+                            }) { change, _ ->
+                                setCell(cellIndex(change.position), brush)
                             }
                         },
                 ) {
-                    val cell = size.width / CustomGlyphPreset.MATRIX_SIZE
-                    for (y in 0 until CustomGlyphPreset.MATRIX_SIZE) for (x in 0 until CustomGlyphPreset.MATRIX_SIZE) {
-                        val lit = mask[y * CustomGlyphPreset.MATRIX_SIZE + x] > 0.5f
+                    val cell = size.width / profile.matrixSide
+                    for (y in 0 until profile.matrixSide) for (x in 0 until profile.matrixSide) {
+                        val lit = mask[y * profile.matrixSide + x] > 0.5f
                         drawCircle(
                             color = if (lit) NothingRed else Color(0xFF3A3A3A),
                             radius = cell * 0.27f,
@@ -98,8 +110,21 @@ fun CustomGlyphPresetEditor(
                         )
                     }
                 }
+                } else {
+                    Text(tr("SELECT GLYPH ZONES"), color = NothingWhite)
+                    MatrixPreview(initial.copy(mask = mask).previewFrame(), Modifier.fillMaxWidth(), profile = profile)
+                    (0 until profile.zoneCount).chunked(4).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { index ->
+                                FilterChip(selected = mask[index] > .5f, onClick = { toggle(index) },
+                                    label = { Text("${index + 1}") }, modifier = Modifier.weight(1f))
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
                 Button(
-                    onClick = { mask = List(CustomGlyphPreset.MATRIX_CELLS) { 0f } },
+                    onClick = { mask = List(profile.cellCount) { 0f } },
                     colors = ButtonDefaults.buttonColors(containerColor = NothingSurface),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(tr("CLEAR PATTERN")) }

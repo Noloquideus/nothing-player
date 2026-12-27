@@ -97,7 +97,8 @@ internal fun glyphFrame(signal:AudioAnalysisFrame,mode:GlyphMode,custom:CustomGl
     var sensitivity by remember{mutableStateOf(.75f)}
     var smoothing by remember{mutableStateOf(.35f)}
     val mode=runCatching{GlyphMode.valueOf(prefs.glyphMode)}.getOrDefault(GlyphMode.BEAT)
-    val picked=prefs.glyphPresets.firstOrNull{it.id==prefs.glyphPresetId}
+    val compatible=prefs.glyphPresets.filter{it.supports(GlyphPhoneProfile.DEFAULT)&&it.mask.size==169}
+    val picked=compatible.firstOrNull{it.id==prefs.glyphPresetId}
     val signal=if(demo&&!playing.playing)AudioAnalysisFrame(spectrum=List(48){(.5f+.45f*sin(it*.33f)).coerceIn(0f,1f)},waveform=List(96){.8f*sin(it*.2f)},rms=.5f,bass=.6f) else playing.signal
     val frame=remember(signal,mode,picked){glyphFrame(signal,mode,picked)}
     Header("GLYPH STUDIO","Original 13 x 13 audio-reactive matrix renderer / Windows virtual display")
@@ -108,7 +109,7 @@ internal fun glyphFrame(signal:AudioAnalysisFrame,mode:GlyphMode,custom:CustomGl
             ValueSlider("Brightness",prefs.glyphIntensity,0f..1f){store.prefs{p->p.copy(glyphIntensity=it)}}
             Toggle("Demo when idle",demo){demo=it}
             Text(t("Uses the same matrix patterns as Android. No physical Nothing phone LEDs are controlled from Windows."),color=Muted,fontSize=12.sp)
-            Choice("Custom",""+(picked?.name?:"None"),listOf("None")+prefs.glyphPresets.map{it.name}){n->store.prefs{p->p.copy(glyphPresetId=p.glyphPresets.firstOrNull{it.name==n}?.id)}}
+            Choice("Custom",""+(picked?.name?:"None"),listOf("None")+compatible.map{it.name}){n->store.prefs{p->p.copy(glyphPresetId=compatible.firstOrNull{it.name==n}?.id)}}
             if(picked!=null){Action("EDIT PRESET"){mask=picked.mask;reaction=picked.reaction;sensitivity=picked.sensitivity;smoothing=picked.smoothing;name=picked.name};Action("REMOVE PRESET"){store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==picked.id},glyphPresetId=null)}}}
         }
         CardPanel(Modifier.weight(1f).verticalScroll(rememberScrollState())){
@@ -121,7 +122,7 @@ internal fun glyphFrame(signal:AudioAnalysisFrame,mode:GlyphMode,custom:CustomGl
             Choice("Reaction",reaction,GlyphReaction.entries){reaction=it}
             ValueSlider("Sensitivity",sensitivity,.05f..1f){sensitivity=it}
             ValueSlider("Smoothing",smoothing,0f..0.95f){smoothing=it}
-            Action("SAVE PRESET",enabled=name.isNotBlank()){val preset=CustomGlyphPreset(prefs.glyphPresets.firstOrNull{it.name==name}?.id?:UUID.randomUUID().toString(),name,mask,reaction,sensitivity,smoothing).normalized()?:return@Action;store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==preset.id}+preset,glyphPresetId=preset.id)}}
+            Action("SAVE PRESET",enabled=name.isNotBlank()){val preset=CustomGlyphPreset(compatible.firstOrNull{it.name==name}?.id?:UUID.randomUUID().toString(),name,mask,reaction,sensitivity,smoothing).normalized()?:return@Action;store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==preset.id}+preset,glyphPresetId=preset.id)}}
         }
     }
 }

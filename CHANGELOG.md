@@ -4,6 +4,18 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.50] - 2026-12-27
+
+### Added
+
+- Select a Nothing phone under Appearance or Glyph Studio. Phone (4a) Pro remains the default; use the official unified Glyph SDK for Phone (1), (2), (2a), (2a) Plus, (3a), (3a) Pro, (3), (4a) and (4b). Phone (3a) Lite is preview-only until its public SDK supports Glyph Light.
+- Three device-specific built-in presets per other model, and editable custom patterns with 13×13 or 25×25 matrices and native, individually selectable light zones. Existing portable presets remain compatible.
+
+### Fixed
+
+- Keep library scrolling stable while listening statistics are updated. Restore the visible track and exact offset across navigation, search, sort changes and process recreation without altering the playback queue.
+- Keep Glyph output bound to matching physical hardware only; close the previous SDK session before changing phone profiles.
+
 ## [0.10.49] - 2026-12-24
 
 ### Added

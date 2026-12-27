@@ -3,9 +3,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$commit = "999b1143a6bff0dd79db11d21b92c15c56a346b1"
-$expectedHash = "BE00EE9CD7115F6B11984C6E31FE98E298FB726940D1555063610685EF3BBF29"
-$url = "https://raw.githubusercontent.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/$commit/glyph-matrix-sdk-2.0.aar"
+$commit = "8ee807a9312a640b0d43051450924e3446bc1d78"
+$expectedHash = "329393019DB5F0F987C6245855D13FA273D06756C68829CA0F6AE686BA336DA1"
+$url = "https://raw.githubusercontent.com/Nothing-Developer-Programme/Glyph-Developer-Kit/$commit/sdk/glyph-matrix-sdk-2.0.aar"
 $resolvedDestination = [System.IO.Path]::GetFullPath($Destination)
 $destinationDirectory = Split-Path -Parent $resolvedDestination
 $temporary = "$resolvedDestination.download"

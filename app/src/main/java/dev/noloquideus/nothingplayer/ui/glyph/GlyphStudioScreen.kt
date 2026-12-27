@@ -54,8 +54,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.glyph.AudioAnalysisStatus
 import dev.noloquideus.nothingplayer.glyph.CustomGlyphPreset
 import dev.noloquideus.nothingplayer.glyph.GlyphMode
+import dev.noloquideus.nothingplayer.glyph.GlyphPhoneProfile
+import dev.noloquideus.nothingplayer.glyph.GlyphBuiltInPresets
 import dev.noloquideus.nothingplayer.glyph.GlyphStatus
 import dev.noloquideus.nothingplayer.ui.components.MatrixPreview
+import dev.noloquideus.nothingplayer.ui.components.drawGlyphProfile
 import dev.noloquideus.nothingplayer.ui.components.rememberGlyphDemoFrame
 import dev.noloquideus.nothingplayer.ui.theme.NothingRed
 import dev.noloquideus.nothingplayer.ui.components.ScreenChrome
@@ -112,11 +115,12 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
         val selectedPreset = presets.firstOrNull { it.id == settings.customPresetId }
         val displayFrame = if (hasLiveFrame) frame else rememberGlyphDemoFrame(settings.mode, selectedPreset)
         Text(if (hasLiveFrame) tr("LIVE PREVIEW") else tr("PATTERN PREVIEW"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        MatrixPreview(displayFrame, Modifier.fillMaxWidth(), settings.intensity)
-        Text(tr("CUSTOM PRESETS"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SectionCard { GlyphProfileSelector(viewModel) }
+        MatrixPreview(displayFrame, Modifier.fillMaxWidth(), settings.intensity, settings.phoneProfile)
+        Text(tr("GLYPH PRESETS"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (presets.isEmpty()) {
             Text(
-                tr("Create a 13 × 13 pattern and choose how it reacts to music."),
+                tr("Create a pattern for the selected phone and choose how it reacts to music."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
@@ -125,9 +129,13 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
                     rowPresets.forEach { preset ->
                         CustomPresetTile(
                             preset = preset,
+                            profile = settings.phoneProfile,
                             selected = settings.customPresetId == preset.id,
                             onClick = { viewModel.selectCustomPreset(preset.id) },
-                            onEdit = { editingPreset = preset; creatingPreset = false },
+                            onEdit = {
+                                creatingPreset = GlyphBuiltInPresets.isBuiltIn(preset.id)
+                                editingPreset = if (creatingPreset) viewModel.copyPreset(preset) else preset
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -157,7 +165,7 @@ fun GlyphStudioScreen(viewModel: GlyphViewModel, onBack: () -> Unit) {
             Text("${(settings.intensity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
         }
         Slider(value = settings.intensity, onValueChange = viewModel::setIntensity, valueRange = 0f..1f)
-        MatrixPreview(displayFrame, Modifier.fillMaxWidth().height(116.dp), settings.intensity)
+        MatrixPreview(displayFrame, Modifier.fillMaxWidth().height(116.dp), settings.intensity, settings.phoneProfile)
         }
         SectionCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -241,6 +249,7 @@ private fun ModeTile(mode: GlyphMode, selected: Boolean, onClick: () -> Unit, mo
 @Composable
 private fun CustomPresetTile(
     preset: CustomGlyphPreset,
+    profile: GlyphPhoneProfile,
     selected: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
@@ -256,20 +265,9 @@ private fun CustomPresetTile(
         ) {
             Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.weight(1f).fillMaxWidth()) {
-                    val size = CustomGlyphPreset.MATRIX_SIZE
-                    val cell = minOf(this.size.width, this.size.height) / size
-                    val startX = (this.size.width - size * cell) / 2f
-                    val startY = (this.size.height - size * cell) / 2f
-                    for (y in 0 until size) for (x in 0 until size) {
-                        val lit = preset.mask[y * size + x] > 0.5f
-                        drawCircle(
-                            color = if (lit) { if (selected) NothingRed else Color.White } else Color(0xFF3A3A3A),
-                            radius = cell * 0.24f,
-                            center = Offset(startX + (x + .5f) * cell, startY + (y + .5f) * cell),
-                        )
-                    }
+                    drawGlyphProfile(preset.previewFrame(), profile, tint = if (selected) NothingRed else Color.White)
                 }
-                Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else NothingWhite, fontSize = 10.sp)
+                Text(if (GlyphBuiltInPresets.isBuiltIn(preset.id)) tr(preset.name) else preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (selected) NothingRed else NothingWhite, fontSize = 10.sp)
             }
         }
         Button(
@@ -277,7 +275,7 @@ private fun CustomPresetTile(
             modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             colors = ButtonDefaults.buttonColors(containerColor = NothingSurface),
-        ) { Text(tr("EDIT"), fontSize = 10.sp) }
+        ) { Text(tr(if (GlyphBuiltInPresets.isBuiltIn(preset.id)) "COPY PRESET" else "EDIT"), fontSize = 10.sp) }
     }
 }
 
@@ -314,7 +312,8 @@ private fun statusLabel(status: GlyphStatus): String = when (status) {
     GlyphStatus.Active -> trNow("ACTIVE")
     GlyphStatus.Background -> trNow("FOREGROUND ONLY")
     GlyphStatus.SystemDisabled -> trNow("SYSTEM GLYPHS OFF")
-    GlyphStatus.UnsupportedDevice -> trNow("PHONE 4A PRO REQUIRED")
+    GlyphStatus.UnsupportedDevice -> trNow("UNSUPPORTED DEVICE")
+    GlyphStatus.DeviceMismatch -> trNow("SELECT THIS PHONE")
     GlyphStatus.UpdateRequired -> trNow("SYSTEM UPDATE REQUIRED")
     is GlyphStatus.Error -> trNow("ERROR")
 }

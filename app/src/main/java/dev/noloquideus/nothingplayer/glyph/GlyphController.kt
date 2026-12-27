@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.nothing.ketchum.Common
-import com.nothing.ketchum.Glyph
+import com.nothing.ketchum.GlyphManager
 import com.nothing.ketchum.GlyphMatrixManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,13 +21,16 @@ sealed interface GlyphStatus {
     data object Background : GlyphStatus
     data object SystemDisabled : GlyphStatus
     data object UnsupportedDevice : GlyphStatus
+    data object DeviceMismatch : GlyphStatus
     data object UpdateRequired : GlyphStatus
     data class Error(val message: String) : GlyphStatus
 }
 
-/** Hardware boundary. No Nothing SDK types escape this interface. */
+/** All SDK operations run at a single hardware boundary, on the main looper. */
 interface GlyphDevice : AutoCloseable {
     val status: StateFlow<GlyphStatus>
+    val detectedProfile: GlyphPhoneProfile?
+    fun setProfile(profile: GlyphPhoneProfile)
     fun setVisible(value: Boolean)
     fun setSystemEnabled(value: Boolean)
     fun initializeIfSupported()
@@ -38,38 +41,26 @@ interface GlyphDevice : AutoCloseable {
 class GlyphController(context: Context) : GlyphDevice {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
-    private val manager by lazy { GlyphMatrixManager.getInstance(appContext) }
+    private val matrixManager by lazy { GlyphMatrixManager.getInstance(appContext) }
+    private val zoneManager by lazy { GlyphManager.getInstance(appContext) }
+    override val detectedProfile: GlyphPhoneProfile? by lazy { detectPhone() }
     private val _status = MutableStateFlow<GlyphStatus>(GlyphStatus.Disabled)
     override val status: StateFlow<GlyphStatus> = _status.asStateFlow()
+    private var profile = GlyphPhoneProfile.DEFAULT
     private var initialized = false
     private var connected = false
     private var visible = false
     private var systemEnabled = true
+    private var epoch = 0L
     private var lastFrameAt = 0L
-    private var matrixSize = 13
     private var pendingSend: Runnable? = null
 
-    private val callback = object : GlyphMatrixManager.Callback {
-        override fun onServiceConnected(componentName: ComponentName?) {
-            if (!visible || !systemEnabled) return
-            runCatching {
-                if (!manager.register(Glyph.DEVICE_25111p)) error("Glyph registration rejected")
-                matrixSize = Common.getDeviceMatrixLength().takeIf { it > 0 } ?: Glyph.DEVICE_25111p_MATRIX_LENGTH
-                require(matrixSize == 13) { "Unexpected matrix size: $matrixSize" }
-                connected = true
-                _status.value = GlyphStatus.Ready
-            }.onFailure {
-                connected = false
-                initialized = false
-                runCatching { manager.unInit() }
-                _status.value = GlyphStatus.Error(it.message ?: "Glyph connection failed")
-            }
-        }
-
-        override fun onServiceDisconnected(componentName: ComponentName?) {
-            connected = false
-            initialized = false
-            _status.value = if (systemEnabled) GlyphStatus.Error("Glyph service disconnected") else GlyphStatus.SystemDisabled
+    override fun setProfile(profile: GlyphPhoneProfile) {
+        main.post {
+            if (this.profile == profile) return@post
+            releaseHardware()
+            this.profile = profile
+            _status.value = idleStatus()
         }
     }
 
@@ -77,26 +68,8 @@ class GlyphController(context: Context) : GlyphDevice {
         main.post {
             if (visible == value) return@post
             visible = value
-            if (!value) {
-                pendingSend?.let(main::removeCallbacks)
-                pendingSend = null
-                if (connected) {
-                    runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
-                    runCatching { manager.closeAppMatrix() }
-                }
-                if (initialized) runCatching { manager.unInit() }
-                connected = false
-                initialized = false
-                if (_status.value !is GlyphStatus.UnsupportedDevice) {
-                    _status.value = if (systemEnabled) GlyphStatus.Background else GlyphStatus.SystemDisabled
-                }
-            } else {
-                _status.value = when {
-                    !systemEnabled -> GlyphStatus.SystemDisabled
-                    connected -> GlyphStatus.Ready
-                    else -> GlyphStatus.Disabled
-                }
-            }
+            if (!visible) releaseHardware()
+            _status.value = idleStatus()
         }
     }
 
@@ -104,63 +77,90 @@ class GlyphController(context: Context) : GlyphDevice {
         main.post {
             if (systemEnabled == value) return@post
             systemEnabled = value
-            pendingSend?.let(main::removeCallbacks)
-            pendingSend = null
-            if (connected) {
-                runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
-                runCatching { manager.closeAppMatrix() }
-            }
-            if (initialized) runCatching { manager.unInit() }
-            connected = false
-            initialized = false
-            _status.value = when {
-                !value -> GlyphStatus.SystemDisabled
-                visible -> GlyphStatus.Disabled
-                else -> GlyphStatus.Background
-            }
+            releaseHardware()
+            _status.value = idleStatus()
         }
     }
 
     override fun initializeIfSupported() {
         main.post {
             if (initialized || !visible || !systemEnabled) return@post
-            if (!runCatching { Common.is25111p() }.getOrDefault(false)) {
+            val detected = detectedProfile
+            if (!profile.hasHardwareSdk || detected == null) {
                 _status.value = GlyphStatus.UnsupportedDevice
                 return@post
             }
-            if (Build.VERSION.SDK_INT < 36 || firmwareDate()?.let { it < MINIMUM_SYSTEM_BUILD } == true) {
+            if (!profile.matchesDevice(detected)) {
+                _status.value = GlyphStatus.DeviceMismatch
+                return@post
+            }
+            val minimumApi = if (profile == GlyphPhoneProfile.PHONE_4A_PRO) 36 else 34
+            if (Build.VERSION.SDK_INT < minimumApi ||
+                (profile.isMatrix && firmwareDate()?.let { it < MINIMUM_MATRIX_BUILD } == true)) {
                 _status.value = GlyphStatus.UpdateRequired
                 return@post
             }
+            val ticket = ++epoch
             initialized = true
             _status.value = GlyphStatus.Connecting
-            runCatching { manager.init(callback) }.onFailure {
-                initialized = false
-                _status.value = GlyphStatus.Error(it.message ?: "Glyph initialization failed")
-            }
+            runCatching {
+                if (profile.isMatrix) {
+                    matrixManager.init(object : GlyphMatrixManager.Callback {
+                        override fun onServiceConnected(componentName: ComponentName?) = onConnected(ticket)
+                        override fun onServiceDisconnected(componentName: ComponentName?) = onDisconnected(ticket)
+                    })
+                } else {
+                    zoneManager.init(object : GlyphManager.Callback {
+                        override fun onServiceConnected(componentName: ComponentName?) = onConnected(ticket)
+                        override fun onServiceDisconnected(componentName: ComponentName?) = onDisconnected(ticket)
+                    })
+                }
+            }.onFailure { fail(it, "Glyph initialization failed") }
+        }
+    }
+
+    private fun onConnected(ticket: Long) {
+        main.post {
+            if (ticket != epoch || !initialized || !visible || !systemEnabled) return@post
+            runCatching {
+                val device = requireNotNull(profile.sdkDevice)
+                if (profile.isMatrix) {
+                    check(matrixManager.register(device)) { "Glyph registration rejected" }
+                    val side = Common.getDeviceMatrixLength()
+                    check(side == profile.matrixSide) { "Unexpected Glyph Matrix size: " + side }
+                } else {
+                    check(zoneManager.register(device)) { "Glyph registration rejected (check Nothing OS and SDK access)" }
+                    zoneManager.openSession()
+                }
+                connected = true
+                _status.value = GlyphStatus.Ready
+            }.onFailure { fail(it, "Glyph connection failed") }
+        }
+    }
+
+    private fun onDisconnected(ticket: Long) {
+        main.post {
+            if (ticket != epoch) return@post
+            releaseHardware()
+            _status.value = if (systemEnabled) GlyphStatus.Error("Glyph service disconnected") else GlyphStatus.SystemDisabled
         }
     }
 
     override fun send(frame: GlyphFrame, intensity: Float) {
-        if (!visible || !systemEnabled || !connected || frame.width != matrixSize || frame.height != matrixSize) return
-        val values = frame.asBrightnessArray(intensity)
         main.post {
+            if (!visible || !systemEnabled || !connected) return@post
             pendingSend?.let(main::removeCallbacks)
+            val ticket = epoch
             val runnable = Runnable {
                 pendingSend = null
-                if (!visible || !systemEnabled || !connected) return@Runnable
+                if (ticket != epoch || !visible || !systemEnabled || !connected) return@Runnable
                 lastFrameAt = SystemClock.elapsedRealtime()
-                runCatching { manager.setAppMatrixFrame(values) }
-                    .onSuccess { _status.value = GlyphStatus.Active }
-                    .onFailure {
-                        // Stop sending immediately when Glyph is disabled by the system or unavailable.
-                        // Otherwise the audio callback keeps posting a failing frame every 33 ms.
-                        connected = false
-                        initialized = false
-                        pendingSend = null
-                        runCatching { manager.unInit() }
-                        _status.value = GlyphStatus.Error(it.message ?: "Glyph frame failed")
-                    }
+                runCatching {
+                    val values = GlyphDeviceRenderer.hardwareValues(frame, profile, intensity)
+                    if (profile.isMatrix) matrixManager.setAppMatrixFrame(values)
+                    else zoneManager.setFrameColors(values)
+                }.onSuccess { _status.value = GlyphStatus.Active }
+                    .onFailure { fail(it, "Glyph frame failed") }
             }
             val delay = (FRAME_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastFrameAt)).coerceAtLeast(0L)
             pendingSend = runnable
@@ -170,36 +170,84 @@ class GlyphController(context: Context) : GlyphDevice {
 
     override fun clear(closeSession: Boolean) {
         main.post {
-            pendingSend?.let(main::removeCallbacks)
-            pendingSend = null
-            if (connected) {
-                runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
-                if (closeSession) runCatching { manager.closeAppMatrix() }
+            cancelPending()
+            if (closeSession) {
+                releaseHardware()
+                _status.value = idleStatus()
+            } else if (connected) {
+                blankHardware()
+                if (visible && systemEnabled) _status.value = GlyphStatus.Ready
             }
-            if (visible && connected && systemEnabled) _status.value = GlyphStatus.Ready
         }
     }
 
     override fun close() {
         main.post {
-            pendingSend?.let(main::removeCallbacks)
-            pendingSend = null
-            if (connected) {
-                runCatching { manager.setAppMatrixFrame(IntArray(matrixSize * matrixSize)) }
-                runCatching { manager.closeAppMatrix() }
-            }
-            if (initialized) runCatching { manager.unInit() }
-            connected = false
-            initialized = false
+            visible = false
+            releaseHardware()
             _status.value = GlyphStatus.Disabled
         }
     }
+
+    private fun idleStatus(): GlyphStatus = when {
+        !systemEnabled -> GlyphStatus.SystemDisabled
+        !visible -> GlyphStatus.Background
+        connected -> GlyphStatus.Ready
+        else -> GlyphStatus.Disabled
+    }
+
+    private fun cancelPending() {
+        pendingSend?.let(main::removeCallbacks)
+        pendingSend = null
+    }
+
+    private fun blankHardware() {
+        if (profile.isMatrix) runCatching { matrixManager.setAppMatrixFrame(IntArray(profile.matrixSide * profile.matrixSide)) }
+        else runCatching { zoneManager.setFrameColors(IntArray(profile.zoneCount)) }
+    }
+
+    private fun releaseHardware() {
+        ++epoch // Ignore delayed callbacks and frames from the old model/session.
+        cancelPending()
+        if (connected) {
+            blankHardware()
+            if (profile.isMatrix) runCatching { matrixManager.closeAppMatrix() }
+            else runCatching { zoneManager.closeSession() }
+        }
+        if (initialized) {
+            if (profile.isMatrix) runCatching { matrixManager.unInit() }
+            else runCatching { zoneManager.unInit() }
+        }
+        connected = false
+        initialized = false
+        lastFrameAt = 0L
+    }
+
+    private fun fail(error: Throwable, fallback: String) {
+        releaseHardware()
+        _status.value = GlyphStatus.Error(error.message ?: fallback)
+    }
+
+    private fun detectPhone(): GlyphPhoneProfile? = runCatching {
+        when {
+            Common.is25111p() -> GlyphPhoneProfile.PHONE_4A_PRO
+            Common.is23112() -> GlyphPhoneProfile.PHONE_3
+            Common.is25131() -> GlyphPhoneProfile.PHONE_4B
+            Common.is25111() -> GlyphPhoneProfile.PHONE_4A
+            Common.is24111() -> GlyphPhoneProfile.PHONE_3A
+            Common.is23113() -> GlyphPhoneProfile.PHONE_2A_PLUS
+            Common.is23111() -> GlyphPhoneProfile.PHONE_2A
+            Common.is22111() -> GlyphPhoneProfile.PHONE_2
+            Common.is20111() -> GlyphPhoneProfile.PHONE_1
+            else -> null
+        }
+    }.getOrNull()
 
     private fun firmwareDate(): Int? = DATE_REGEX.find(Build.VERSION.INCREMENTAL)?.value?.toIntOrNull()
 
     private companion object {
         const val FRAME_INTERVAL_MS = 33L
-        const val MINIMUM_SYSTEM_BUILD = 20250801
+        const val MINIMUM_MATRIX_BUILD = 20250801
         val DATE_REGEX = Regex("20\\d{6}")
     }
 }

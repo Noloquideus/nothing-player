@@ -48,7 +48,7 @@ The full GNU Library General Public License version 2 text is included in the do
 
 ## Nothing Glyph Matrix SDK
 
-The Glyph Matrix SDK AAR is proprietary software owned and distributed by Nothing. It is not covered by this repository's MIT License or by LAME's LGPL. The project downloads the vendor artifact separately with `scripts/download-glyph-sdk.ps1`. Review Nothing's current terms and documentation at <https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit> before redistribution.
+The unified Glyph SDK AAR is proprietary software owned and distributed by Nothing. It is not covered by this repository's MIT License or by LAME's LGPL. The project downloads the verified vendor artifact separately with `scripts/download-glyph-sdk.ps1`. Review Nothing's current terms and documentation at <https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit> and <https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit> before redistribution.
 
 ## BgUtils 4.0.3
 

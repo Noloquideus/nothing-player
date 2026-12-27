@@ -52,6 +52,7 @@ class GlyphCoordinator(
     private var analysisActive = false
     private var glyphActive = false
     private var appliedVisibility: Boolean? = null
+    private var appliedProfile: GlyphPhoneProfile? = null
     private val jobs = mutableListOf<Job>()
 
     init {
@@ -74,11 +75,17 @@ class GlyphCoordinator(
             val resolved = resolve(state.settings, override)
             state.copy(
                 settings = resolved,
-                customPreset = presets.firstOrNull { it.id == resolved.customPresetId },
+                customPreset = (GlyphBuiltInPresets.forProfile(resolved.phoneProfile) + presets)
+                    .firstOrNull { it.id == resolved.customPresetId && it.supports(resolved.phoneProfile) },
                 recognition = recognitionState,
             )
         }.combine(recognitionTick) { state, tick -> state to tick }.onEach { (state, tick) ->
             settings = state.settings
+            if (appliedProfile != state.settings.phoneProfile) {
+                appliedProfile = state.settings.phoneProfile
+                lastRecognitionFrame = null
+                controller.setProfile(state.settings.phoneProfile)
+            }
             if (trackOverride.value == null && state.settings.customPresetId != null && state.customPreset == null) {
                 scope.launch { settingsRepository.setCustomPresetId(null) }
             }

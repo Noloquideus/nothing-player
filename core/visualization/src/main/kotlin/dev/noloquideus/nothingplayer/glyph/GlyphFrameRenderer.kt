@@ -45,6 +45,7 @@ object GlyphFrameRenderer {
         }
         val smoothed = (signal * (1f - preset.smoothing) + 0.5f * preset.smoothing)
         val gain = if (preset.reaction == GlyphReaction.STATIC) 1f else (0.25f + smoothed * 0.75f * preset.sensitivity)
+        if (preset.phoneProfile != null) return preset.previewFrame(gain)
         return frame(size) { x, y -> preset.mask.getOrElse(y * size + x) { 0f } * gain }
     }
 

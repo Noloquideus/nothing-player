@@ -231,7 +231,7 @@ class AudioReactiveEngine : AutoCloseable {
 
     private fun smooth(frame: GlyphFrame): GlyphFrame {
         val previous = smoothedFrame
-        val values = if (previous == null || previous.width != frame.width || previous.height != frame.height) {
+        val values = if (previous == null || previous.width != frame.width || previous.height != frame.height || previous.nativeProfile != frame.nativeProfile) {
             frame.brightness
         } else {
             frame.brightness.mapIndexed { index, value ->
@@ -241,7 +241,7 @@ class AudioReactiveEngine : AutoCloseable {
                 old + (target - old) * factor
             }
         }
-        val result = GlyphFrame(frame.width, frame.height, values)
+        val result = frame.copy(brightness = values)
         smoothedFrame = result
         return result
     }
