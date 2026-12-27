@@ -20,10 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.itemKey
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
@@ -65,7 +64,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -121,9 +121,18 @@ import dev.noloquideus.nothingplayer.ui.theme.NothingWhite
 import dev.noloquideus.nothingplayer.ui.download.DownloadTrackSheet
 import dev.noloquideus.nothingplayer.settings.tr
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenImported: () -> Unit, onOpenStats: () -> Unit, onOpenDoctor: () -> Unit, onOpenQueueBuilder: () -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
-    val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
+    val libraryBrowse by viewModel.libraryBrowse.collectAsStateWithLifecycle()
+    // Do not measure an empty temporary list before the real initial snapshot
+    // arrives: that would clamp a restored deep scroll position to the top.
+    val browse = libraryBrowse ?: run {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator()
+        }
+        return
+    }
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
@@ -154,12 +163,41 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
         DesignTile.LIB_ARTISTS, DesignTile.LIB_PLAYLISTS,
     )).chunked(columns)
     val libraryTools = theme.orderedTiles(listOf(DesignTile.HUB_STATS, DesignTile.LIB_DOCTOR))
-    val listState = rememberLazyListState()
     val motion = LocalMotionSettings.current
     var draggingUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
     val dragSwapThreshold = with(LocalDensity.current) { 42.dp.toPx() }
     val folderProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
+    val searchItemIndex = 1 + libraryRows.size + libraryTools.size + (if (folderProgress == null) 0 else 1)
+    val itemKeys = remember(libraryRows, libraryTools, folderProgress != null, browse.tracks, allTracks.isEmpty()) {
+        buildList {
+            add("library-sources")
+            libraryRows.forEach { add("library-tiles:${it.joinToString(":") { tile -> tile.name }}") }
+            libraryTools.forEach { add("library-tool:${it.name}") }
+            if (folderProgress != null) add("library-import-progress")
+            add("library-search")
+            add("library-track-header")
+            if (allTracks.isEmpty() && browse.tracks.isEmpty()) add("library-empty")
+            else browse.tracks.forEach { add("track:${it.uri}") }
+        }
+    }
+    val scrollScope = browse.scope
+    val listState = remember(scrollScope) {
+        val saved = viewModel.scrollPositions.restore(scrollScope, itemKeys)
+        LazyListState(saved?.index ?: if (scrollScope.searching) searchItemIndex else 0, saved?.offset ?: 0)
+    }
+    LaunchedEffect(scrollScope, listState) {
+        snapshotFlow {
+            if (listState.isScrollInProgress) null else listState.libraryScrollAnchor()
+        }.collect { anchor ->
+            if (anchor != null) viewModel.scrollPositions.save(scrollScope, anchor)
+        }
+    }
+    DisposableEffect(scrollScope, listState) {
+        onDispose {
+            listState.libraryScrollAnchor()?.let { viewModel.scrollPositions.save(scrollScope, it) }
+        }
+    }
     val mp3Folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) { viewModel.closeCreateSong(); viewModel.importMp3Folder(uri) }
     }
@@ -179,10 +217,6 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbars) }) { padding ->
-        val searchItemIndex = 1 + libraryRows.size + libraryTools.size + (if (folderProgress == null) 0 else 1)
-        val showPinnedSearch by remember(searchItemIndex) {
-            derivedStateOf { listState.firstVisibleItemIndex > searchItemIndex }
-        }
         Box(Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(
             state = listState,
@@ -224,7 +258,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                     NavigationTile(theme.resolveTile(id, tr(id.title)), subtitle, icon, Modifier.fillMaxWidth(), action, compact = true)
                 }
             }
-            folderProgress?.let { (completed, total) -> item {
+            folderProgress?.let { (completed, total) -> item(key = "library-import-progress") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (total == 0) "Scanning MP3 folder…" else "Importing MP3: $completed / $total",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,7 +267,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                     else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             } }
-            item {
+            stickyHeader(key = "library-search") {
                 OutlinedTextField(
                     value = query,
                     onValueChange = viewModel::setSearchQuery,
@@ -241,10 +275,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                     placeholder = { SearchSongsPlaceholder() },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background),
                 )
             }
-            item {
+            item(key = "library-track-header") {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
@@ -279,15 +313,14 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                   }
               }
             }
-            if (allTracks.isEmpty()) {
-                item { EmptyLibrary(onImport = viewModel::openCreateSong) }
+            if (allTracks.isEmpty() && browse.tracks.isEmpty()) {
+                item(key = "library-empty") { EmptyLibrary(onImport = viewModel::openCreateSong) }
             } else {
                 items(
-                    count = pagedTracks.itemCount,
-                    key = pagedTracks.itemKey { it.uri },
+                    items = browse.tracks,
+                    key = { "track:${it.uri}" },
                     contentType = { "track" },
-                ) { index ->
-                    val track = pagedTracks[index] ?: return@items
+                ) { track ->
                     TrackRow(
                         track,
                         modifier = Modifier.animateItem(
@@ -326,25 +359,6 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                         onDragEnd = { draggingUri = null; dragOffset = 0f },
                     )
                 }
-            }
-        }
-        if (showPinnedSearch) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = viewModel::setSearchQuery,
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    placeholder = { SearchSongsPlaceholder() },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
         }
@@ -444,6 +458,12 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             onDismiss = viewModel::closeArtists,
         )
     }
+}
+
+private fun LazyListState.libraryScrollAnchor(): LibraryScrollAnchor? {
+    val index = firstVisibleItemIndex
+    val key = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String ?: return null
+    return LibraryScrollAnchor(key, index, firstVisibleItemScrollOffset)
 }
 
 @Composable

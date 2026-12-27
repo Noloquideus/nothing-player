@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -62,6 +63,10 @@ class TrackRepository(
         private set
     val tracks: Flow<List<Track>> = dao.observeAll().map { rows -> rows.map(TrackEntity::asExternalModel) }
     val historyTracks: Flow<List<Track>> = dao.observeHistory().map { rows -> rows.map(TrackEntity::asExternalModel) }
+    // A listening-time write may invalidate Room's table, but must not reset the
+    // library. Only changes to the actual ordered keys are published here.
+    fun libraryTrackUris(query: String, artistId: Long?, artistName: String, sortMode: String): Flow<List<String>> =
+        dao.observeLibraryUris(query, artistId, artistName, sortMode).distinctUntilChanged()
     fun pagedTracks(query: String, artistId: Long?, artistName: String, sortMode: String = "default"): Flow<PagingData<Track>> =
         Pager(
             config = PagingConfig(

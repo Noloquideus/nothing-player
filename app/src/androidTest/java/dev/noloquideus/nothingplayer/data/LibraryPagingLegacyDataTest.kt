@@ -5,12 +5,53 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LibraryPagingLegacyDataTest {
+    @Test fun listeningTimeDoesNotPublishANewLibraryIndex() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext, AppDatabase::class.java
+        ).build()
+        try {
+            val dao = database.trackDao()
+            repeat(130) { index ->
+                dao.upsert(TrackEntity(uri = "track:$index", title = "Song $index", artist = "Fixture",
+                    durationMs = 1000, artwork = null, isAvailable = true, importedAt = index.toLong(),
+                    sortOrder = index.toLong()))
+            }
+            val emissions = Channel<List<String>>(Channel.UNLIMITED)
+            val observer = launch { dao.observeLibraryUris("", null, "", "default")
+                .distinctUntilChanged().collect { emissions.send(it) } }
+            try {
+                val before = withTimeout(5000) { emissions.receive() }
+                assertEquals(130, before.size)
+                assertEquals("track:90", before[90])
+                dao.recordPlayStart("track:1", 1L)
+                dao.recordPlayedMillis("track:1", 5000L)
+                assertEquals(5000L, dao.getByUri("track:1")?.totalPlayedMs)
+                assertNull(withTimeoutOrNull(500) { emissions.receive() })
+                dao.softDelete("track:0", 2L)
+                val after = withTimeout(5000) { emissions.receive() }
+                assertEquals(129, after.size)
+                assertEquals("track:90", after[89])
+            } finally {
+                observer.cancel()
+                emissions.close()
+            }
+        } finally {
+            database.close()
+        }
+    }
+
     @Test fun legacyFavoriteFlagsDoNotFilterLibraryOrSearch() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext, AppDatabase::class.java

@@ -137,7 +137,8 @@ class NothingPlayerApplication : Application() {
             engine = AudioReactiveEngine(),
             controller = container.glyphDevice,
         )
-        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope, glyphPresets, equalizerSettings, container.musicSourceSearch)
+        libraryViewModel = LibraryViewModel(trackRepository, playback, downloadCoordinator, applicationScope, glyphPresets, equalizerSettings,
+            container.musicSourceSearch, getSharedPreferences("library_scroll_positions", MODE_PRIVATE))
         albumViewModel = AlbumViewModel(albumRepository, trackRepository, playback, applicationScope, AudioDnaRepository(this))
         playerViewModel = PlayerViewModel(trackRepository, albumRepository, playback, applicationScope, this, container.lyricsLookup)
         glyphViewModel = GlyphViewModel(glyphSettings, glyphPresets, glyphCoordinator, applicationScope)

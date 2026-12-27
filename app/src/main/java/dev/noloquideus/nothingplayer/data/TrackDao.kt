@@ -7,16 +7,9 @@ import androidx.room.Upsert
 import androidx.paging.PagingSource
 import kotlinx.coroutines.flow.Flow
 
-@Dao
-interface TrackDao {
-    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks")
-    suspend fun listeningTotals(): ListeningTotals
-
-    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
-    fun observeAll(): Flow<List<TrackEntity>>
-
-    @Query("""
-        SELECT * FROM tracks
+// The visible index and the legacy paging query must agree, including tie-breaking.
+private const val LIBRARY_TRACKS_FILTER_AND_ORDER = """
+        FROM tracks
         WHERE deletedAt IS NULL
           AND (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE OR artist LIKE '%' || :query || '%' COLLATE NOCASE)
           AND (:artistId IS NULL OR artistId = :artistId OR artist LIKE '%' || :artistName || '%' COLLATE NOCASE)
@@ -26,9 +19,22 @@ interface TrackDao {
           CASE WHEN :sortMode = 'most_played' THEN playCount END DESC,
           CASE WHEN :sortMode = 'least_played' THEN playCount END ASC,
           CASE WHEN :sortMode = 'recent' THEN importedAt END DESC,
-          sortOrder ASC, importedAt ASC
-    """)
+          sortOrder ASC, importedAt ASC, uri ASC
+    """
+
+@Dao
+interface TrackDao {
+    @Query("SELECT COALESCE(SUM(totalPlayedMs), 0) AS milliseconds, COALESCE(SUM(playCount), 0) AS plays, COALESCE(SUM(CASE WHEN playCount > 0 THEN 1 ELSE 0 END), 0) AS tracks FROM tracks")
+    suspend fun listeningTotals(): ListeningTotals
+
+    @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
+    fun observeAll(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * " + LIBRARY_TRACKS_FILTER_AND_ORDER)
     fun pagingSource(query: String, artistId: Long?, artistName: String, sortMode: String): PagingSource<Int, TrackEntity>
+
+    @Query("SELECT uri " + LIBRARY_TRACKS_FILTER_AND_ORDER)
+    fun observeLibraryUris(query: String, artistId: Long?, artistName: String, sortMode: String): Flow<List<String>>
 
     @Query("SELECT * FROM tracks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, importedAt ASC")
     suspend fun getAll(): List<TrackEntity>

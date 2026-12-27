@@ -1,6 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.library
 
 import android.net.Uri
+import android.content.SharedPreferences
 import dev.noloquideus.nothingplayer.data.TrackRepository
 import dev.noloquideus.nothingplayer.data.StorageMoveKind
 import dev.noloquideus.nothingplayer.data.storageMessage
@@ -33,8 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import androidx.paging.PagingData
-import androidx.paging.cachedIn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -83,7 +83,7 @@ data class ArtistCatalogState(
     val tracksByArtist: Map<Long, List<Track>> = emptyMap(),
 )
 
-private data class LibraryPagingQuery(val search: String, val artistId: Long?, val artistName: String, val sortMode: String)
+private data class LibraryBrowseQuery(val search: String, val artistId: Long?, val artistName: String, val sortMode: String)
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
@@ -94,6 +94,7 @@ class LibraryViewModel(
     glyphPresetRepository: GlyphPresetRepository,
     equalizerSettingsRepository: EqualizerSettingsRepository,
     private val sourceSearch: MusicSourceSearch,
+    scrollPreferences: SharedPreferences? = null,
 ) {
     private val reorderMutex = Mutex()
     val glyphPresets = glyphPresetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -139,7 +140,26 @@ class LibraryViewModel(
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
     val lyricsDownloadEnabled: Boolean get() = downloads.lyricsDownloadEnabled()
     fun setLyricsDownloadEnabled(enabled: Boolean) = downloads.setLyricsDownloadEnabled(enabled)
-    val allTracks = repository.tracks.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    // The queue already needs the whole library. Share its snapshot with the
+    // visible rows rather than creating a second Room PagingSource that resets
+    // whenever listening counters are written. Library snapshots ignore counters,
+    // while retaining metadata and any ordering changes.
+    private val trackSnapshots = repository.tracks.map(::LibraryTrackSnapshot).distinctUntilChanged()
+        .shareIn(scope, SharingStarted.Eagerly, replay = 1)
+    val allTracks = trackSnapshots.map { it.tracks }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    internal val scrollPositions = LibraryScrollPositions(
+        readSaved = { position ->
+            val prefix = "${position.sortMode}:${position.searching}:"
+            scrollPreferences?.getString(prefix + "key", null)?.let { key ->
+                LibraryScrollAnchor(key, scrollPreferences.getInt(prefix + "index", 0), scrollPreferences.getInt(prefix + "offset", 0).coerceAtLeast(0))
+            }
+        },
+        writeSaved = { position, anchor ->
+            val prefix = "${position.sortMode}:${position.searching}:"
+            scrollPreferences?.edit()?.putString(prefix + "key", anchor.key)
+                ?.putInt(prefix + "index", anchor.index)?.putInt(prefix + "offset", anchor.offset)?.apply()
+        },
+    )
     val artists = repository.artists.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val artistCatalog = combine(artists, allTracks, artistUiState) { artistRows, trackRows, uiState ->
         val tracksByArtist = artistRows.associate { artist ->
@@ -159,23 +179,23 @@ class LibraryViewModel(
             tracksByArtist = tracksByArtist,
         )
     }.stateIn(scope, SharingStarted.Eagerly, ArtistCatalogState())
-    /**
-     * The library list is paged at the Room query boundary. The complete flow above
-     * remains available for playback queue operations, but Compose only renders the
-     * loaded window of rows. Search is debounced and flatMapLatest cancels the old
-     * database query as soon as the user changes it.
-     */
-    val pagedTracks = combine(
+    /** SQL filters and sorts lightweight URIs; the LazyColumn renders only visible
+     * rows from the already shared track snapshot. No page window can shift under
+     * the user's scroll position when a listening counter changes. */
+    internal val libraryBrowse = combine(
         query.debounce(250).distinctUntilChanged(),
         _selectedArtistId,
         artists,
         _libraryFilter,
     ) { search, artistId, artistRows, filter ->
         val artistName = artistRows.firstOrNull { it.id == artistId }?.name.orEmpty()
-        LibraryPagingQuery(search.trim(), artistId, artistName, filter.sortKey)
-    }.flatMapLatest { (search, artistId, artistName, sortMode) ->
-        repository.pagedTracks(search, artistId, artistName, sortMode)
-    }.cachedIn(scope)
+        LibraryBrowseQuery(search.trim(), artistId, artistName, filter.sortKey)
+    }.distinctUntilChanged().flatMapLatest { (search, artistId, artistName, sortMode) ->
+        combine(repository.libraryTrackUris(search, artistId, artistName, sortMode), trackSnapshots) { uris, snapshot ->
+            val byUri = snapshot.tracks.associateBy(Track::uri)
+            LibraryBrowseSnapshot(LibraryScrollScope(search.isNotBlank(), sortMode, artistId), LibraryTrackSnapshot(uris.mapNotNull(byUri::get)))
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
     val playbackState = playback.state
     /** Media id changes only when the track changes; unlike playbackState this does not
      * invalidate the whole library every 500 ms while the progress clock advances. */
