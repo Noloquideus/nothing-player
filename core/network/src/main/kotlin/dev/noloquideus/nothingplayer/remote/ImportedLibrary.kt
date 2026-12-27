@@ -81,7 +81,7 @@ object ImportedLibraryParser {
     }
 
     fun parsePasted(provider: ImportProvider, name: String, text: String): List<ImportedPlaylist> {
-        require(provider == ImportProvider.APPLE || provider == ImportProvider.SPOTIFY || PersonalPlaylistParser.supported(provider)) { "Unsupported source." }
+        require(PublicPlaylistParser.supported(provider) || PersonalPlaylistParser.supported(provider)) { "Unsupported source." }
         require(text.length <= 250_000) { "Pasted list is too large; use an export file instead." }
         val cleanText = text.removePrefix("\ufeff").trim()
         require(cleanText.isNotBlank()) { "Paste the track list first." }

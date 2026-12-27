@@ -61,6 +61,22 @@ The original playlist can still be searched manually.
 
 ## Import without developer credentials
 
+On Android, open **Playlists → Import playlists**, or **Library → Imported
+playlists** and choose Spotify, YouTube or Apple Music. On Windows, open
+**Library → Playlists → Import playlists**, or **Online → Import playlists**.
+
+For a public link, choose the service, paste its share URL and review the
+metadata before saving. This is a best-effort public-page import: it makes one
+anonymous HTTPS request to the known service's playlist page, reads only the
+visible playlist metadata (title, artist, original track ID and duration when
+available), and does not request hidden rows or continuations. A large playlist
+may therefore be partial. Private, blocked, redirected or incompatible pages
+require a personal export, pasted list or the official API. It never uses browser
+cookies, authorization tokens, private endpoints, scripts, artwork or audio URLs.
+Public-page imports do not automatically match or download audio. Enable matching
+separately if needed.
+
+
 For Spotify, request the personal account export or paste a playlist using
 **Paste track list**. For Apple Music, export an XML/TXT playlist in Music or
 iTunes, or request Apple Media Services information at https://privacy.apple.com/.

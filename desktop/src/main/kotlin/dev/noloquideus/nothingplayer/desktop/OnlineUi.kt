@@ -16,8 +16,8 @@ import dev.noloquideus.nothingplayer.radio.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.UUID
 
-@Composable fun OnlinePage(library:DesktopLibrary,store:LibraryStore,client:RemoteMusicClient,player:DesktopPlayback,work:Work,initialQuery:String=""){
-    var tab by remember{mutableStateOf("Sources")}
+@Composable fun OnlinePage(library:DesktopLibrary,store:LibraryStore,client:RemoteMusicClient,player:DesktopPlayback,work:Work,initialQuery:String="",initialTab:String="Sources"){
+    var tab by remember(initialTab){mutableStateOf(initialTab)}
     var selected by remember{mutableStateOf(RemoteService.AUDIUS)}
     var accounts by remember{mutableStateOf(client.accounts)}
     var accountId by remember{mutableStateOf("audius")}
@@ -43,6 +43,8 @@ import java.util.UUID
     var directClient by remember{mutableStateOf("")}
     var directToken by remember{mutableStateOf("")}
     var directLink by remember{mutableStateOf("")}
+    var publicLink by remember{mutableStateOf("")}
+    var publicPreview by remember{mutableStateOf<ImportedPlaylist?>(null)}
     var pasted by remember{mutableStateOf("")}
     var sourceAccount by remember{mutableStateOf("audius")}
     fun saveImports(list:List<ImportedPlaylist>){
@@ -61,7 +63,7 @@ import java.util.UUID
     }
     Header("ONLINE","Connect your own services, browse public sources, transfer library metadata.")
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp),modifier=Modifier.padding(bottom=12.dp)){
-        listOf("Sources","Radio","Import library").forEach{item->Action(item,filled=tab==item){tab=item}}
+        listOf("Sources","Radio","Import playlists").forEach{item->Action(item,filled=tab==item){tab=item}}
     }
     when(tab){
         "Sources"-> {
@@ -156,10 +158,10 @@ import java.util.UUID
         }
         else-> {
             CardPanel(Modifier.fillMaxWidth()){
-                Label("IMPORT LIBRARY")
+                Label("IMPORT PLAYLISTS")
                 Text(t("Import metadata from an authorized account or export file. Audio is downloaded only from a source that grants it."),color=Muted,fontSize=12.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Choice("Provider",playlistProvider,ImportProvider.entries,{it.label}){playlistProvider=it}
+                    Choice("Provider",playlistProvider,ImportProvider.entries,{it.label}){playlistProvider=it;publicLink="";directLink="";directClient="";directToken=""}
                     Action("IMPORT EXPORT FILE",filled=true){chooseFiles(extensions=arrayOf("csv","json","zip","xml","html","txt")){files->work("Parsing export..."){
                         val list=files.flatMap{f->f.inputStream().use{ImportedLibraryParser.parse(playlistProvider,f.name,it)}}
                         saveImports(list);"Imported "+list.sumOf{it.songs.size}+" metadata entries"
@@ -168,6 +170,28 @@ import java.util.UUID
             }
             Spacer(Modifier.height(10.dp))
             LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                item { CardPanel(Modifier.fillMaxWidth()){
+                    Label("IMPORT BY PUBLIC LINK")
+                    Text(t("Paste a public playlist link. No account or API key is needed. Only visible song metadata is imported; private or incomplete lists require an export or official API."),color=Muted,fontSize=12.sp)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf(ImportProvider.SPOTIFY,ImportProvider.YOUTUBE,ImportProvider.APPLE).forEach { provider ->
+                            Action(provider.label,filled=playlistProvider==provider){
+                                if(playlistProvider!=provider){playlistProvider=provider;publicLink="";directLink="";directClient="";directToken=""}
+                            }
+                        }
+                    }
+                    if(PublicPlaylistParser.supported(playlistProvider)){
+                        OutlinedTextField(publicLink,{publicLink=it.take(2048)},label={Text(t("Public playlist URL"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                        Action("IMPORT BY PUBLIC LINK",enabled=publicLink.isNotBlank(),filled=true){
+                            val provider=playlistProvider;val link=publicLink
+                            work("Reading public playlist..."){
+                                publicPreview=PublicPlaylistClient().importPlaylist(provider,link)
+                                "Review the public playlist metadata before saving."
+                            }
+                        }
+                    }
+                    Text(t("Audio is not downloaded from the original service."),color=Muted,fontSize=12.sp)
+                }}
                 item { CardPanel(Modifier.fillMaxWidth()){
                     Label("OFFICIAL ACCOUNT IMPORT / PASTED PLAYLIST")
                     when(playlistProvider){
@@ -211,6 +235,19 @@ import java.util.UUID
                         "Resolved "+count+" tracks"
                     }}}
                 }}
+            }
+            publicPreview?.let { preview ->
+                AlertDialog(onDismissRequest={publicPreview=null}, title={Text(t("Review library import"))},
+                    text={
+                        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(preview.name + " / " + preview.provider.label + " / " + preview.songs.size + " " + t("tracks"))
+                            Text(t("Only tracks visible on the public page are included; the list may be incomplete."),color=Muted,fontSize=12.sp)
+                            LazyColumn(Modifier.heightIn(max=300.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                items(preview.songs){song->Text(song.title + if(song.artist.isNotBlank()) " / " + song.artist else "",fontSize=12.sp)}
+                            }
+                        }
+                    },confirmButton={TextButton(onClick={saveImports(listOf(preview));publicLink="";publicPreview=null}){Text(t("IMPORT"))}},
+                    dismissButton={TextButton(onClick={publicPreview=null}){Text(t("CANCEL"))}})
             }
             imported?.let{selected->
                 val p=library.imported.firstOrNull{it.id==selected.id}?:selected

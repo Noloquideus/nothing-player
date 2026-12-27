@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: DesktopPlayback, onAdd: () -> Unit,
-    onFolder: () -> Unit, work: Work, browse: DesktopBrowseSession) {
+    onFolder: () -> Unit, work: Work, browse: DesktopBrowseSession, onImportPlaylists: () -> Unit = {}) {
     var query by browse.query
     val sort by browse.sort
     var mode by browse.mode
@@ -58,6 +58,12 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
         }
         Spacer(Modifier.weight(1f))
         if (mode == "Playlists") Action("+ Playlist") { newPlaylist = true }
+    }
+    if (mode == "Playlists") {
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Action("Import playlists",filled=true,onClick=onImportPlaylists)
+            Text("Spotify / YouTube Music / Apple Music",fontSize=11.sp,color=Muted)
+        }
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         Choice("Sort", sort, desktopSorts) { browse.selectSort(it) }

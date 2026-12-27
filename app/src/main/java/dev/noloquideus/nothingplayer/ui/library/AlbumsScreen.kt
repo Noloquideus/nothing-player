@@ -99,7 +99,7 @@ import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
 
 @Composable
-fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
+fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit, onImportPlaylists: () -> Unit = {}) {
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
     val library by viewModel.libraryTracks.collectAsStateWithLifecycle()
@@ -158,6 +158,10 @@ fun AlbumsScreen(viewModel: AlbumViewModel, libraryViewModel: LibraryViewModel, 
         }
         Spacer(Modifier.height(12.dp))
         if (selected == null) {
+            OutlinedButton(onClick=onImportPlaylists, modifier=Modifier.fillMaxWidth()) {
+                Text(tr("Import playlists") + " / Spotify · YouTube · Apple Music")
+            }
+            Spacer(Modifier.height(8.dp))
             if (albums.isEmpty()) {
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(tr("Your playlists start with songs in Library."), color = MaterialTheme.colorScheme.onSurfaceVariant)

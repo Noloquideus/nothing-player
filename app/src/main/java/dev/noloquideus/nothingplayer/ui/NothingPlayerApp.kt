@@ -551,7 +551,7 @@ fun NothingPlayerApp(
             NetworkScreen(trackRepository = trackRepository, albumRepository = albumViewModel.repositoryForNetwork, playback = playback, onBack = navController::popBackStack)
         }
         composable(Routes.Albums) {
-            AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) })
+            AlbumsScreen(albumViewModel, libraryViewModel, navController::popBackStack, onOpenPlayer = { navController.navigate(Routes.Player) }, onImportPlaylists = ::openImportedLibrary)
         }
         composable(Routes.Settings) {
             val remoteState by remoteMusicViewModel.state.collectAsStateWithLifecycle()

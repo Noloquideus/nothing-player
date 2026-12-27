@@ -1,7 +1,7 @@
 param(
     [switch]$SkipNative,
     [switch]$NoAudioDevice,
-    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.10.53'})
+    [string]$Version = $(if($env:DESKTOP_VERSION){$env:DESKTOP_VERSION}else{'0.10.54'})
 )
 $ErrorActionPreference='Stop'
 # jpackage's Windows installers require a numeric, three-part MSI product version.
@@ -28,6 +28,25 @@ try {
     $msi=Join-Path $output "msi\Nothing Player-$Version.msi"
     foreach($file in @($launcher,$exe,$msi)){
         if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0){throw "Missing or empty Windows package: $file"}
+    }
+    # Verify native resources, not just the presence of the source ICO file.
+    Add-Type -AssemblyName System.Drawing
+    foreach($file in @($launcher,$exe)){
+        $icon=[Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path -LiteralPath $file).Path)
+        if(!$icon){throw "Missing native icon: $file"}
+        $bitmap=$icon.ToBitmap()
+        try {
+            $red=0; $white=0; $dark=0
+            for($y=0;$y -lt $bitmap.Height;$y++){
+                for($x=0;$x -lt $bitmap.Width;$x++){
+                    $c=$bitmap.GetPixel($x,$y)
+                    if($c.R -gt 190 -and $c.G -lt 100 -and $c.B -lt 100){$red++}
+                    if($c.R -gt 210 -and $c.G -gt 210 -and $c.B -gt 210){$white++}
+                    if($c.R -lt 45 -and $c.G -lt 45 -and $c.B -lt 45 -and $c.A -gt 200){$dark++}
+                }
+            }
+            if($red -lt 2 -or $white -lt 8 -or $dark -lt 25){throw "Unexpected native icon: $file"}
+        } finally { $bitmap.Dispose(); $icon.Dispose() }
     }
     # Exercise the shipped app image rather than only the Gradle development classpath.
     $smokeArguments=@('--self-test')

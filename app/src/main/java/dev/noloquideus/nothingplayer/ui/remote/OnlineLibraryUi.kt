@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.remote.ImportProvider
 import dev.noloquideus.nothingplayer.remote.ImportedPlaylist
 import dev.noloquideus.nothingplayer.remote.LibraryImportClient
+import dev.noloquideus.nothingplayer.remote.PublicPlaylistParser
 import dev.noloquideus.nothingplayer.settings.tr
 
 private fun openBrowser(context: Context, url: String) {
@@ -48,6 +49,7 @@ internal fun OnlineImportedLibrary(
     var query by remember(playlist?.id) { mutableStateOf("") }
     var details by remember { mutableStateOf<Int?>(null) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
+    var quickImportProvider by rememberSaveable { mutableStateOf<ImportProvider?>(null) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.busy || state.spotifyPending) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.primary)
@@ -60,8 +62,18 @@ internal fun OnlineImportedLibrary(
         state.status?.let { Text(tr(it), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         state.error?.let { Text(tr(it), color = colors.error, style = MaterialTheme.typography.bodySmall) }
         if (playlist == null) {
-            Button(onClick = { importOpen = true }, enabled = !state.busy && !state.spotifyPending, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { quickImportProvider = null; importOpen = true }, enabled = !state.busy && !state.spotifyPending, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("Import library"))
+            }
+            Text(tr("Import by public link"), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(ImportProvider.SPOTIFY to "Spotify", ImportProvider.YOUTUBE to "YouTube", ImportProvider.APPLE to "Apple Music").forEach { (provider, label) ->
+                    OutlinedButton(onClick = { quickImportProvider = provider; importOpen = true },
+                        modifier = Modifier.weight(1f), enabled = !state.busy && !state.spotifyPending,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp)) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
             }
             Text(tr("Imported playlists"), color = colors.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (state.playlists.isEmpty()) {
@@ -162,7 +174,7 @@ internal fun OnlineImportedLibrary(
                 }, confirmButton = { TextButton({ details = null }) { Text(tr("CLOSE")) } })
         }
     }
-    if (importOpen) ImportSourceDialog(vm, onClose = { importOpen = false })
+    if (importOpen) ImportSourceDialog(vm, initialProvider = quickImportProvider, onClose = { importOpen = false; quickImportProvider = null })
     delete?.let { item ->
         AlertDialog(onDismissRequest = { delete = null }, title = { Text(tr("Remove imported playlist?")) },
             text = { Text(tr("Only this imported list is removed from Nothing Player; the original service and your files are unchanged.")) },
@@ -172,13 +184,14 @@ internal fun OnlineImportedLibrary(
 }
 
 @Composable
-private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
+private fun ImportSourceDialog(vm: RemoteMusicViewModel, initialProvider: ImportProvider? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var provider by rememberSaveable { mutableStateOf<ImportProvider?>(null) }
+    var provider by rememberSaveable { mutableStateOf(initialProvider) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var spotifyDialog by rememberSaveable { mutableStateOf(false) }
     var youtubeDialog by rememberSaveable { mutableStateOf(false) }
+    var publicDialog by rememberSaveable { mutableStateOf(initialProvider != null) }
     var pasteDialog by rememberSaveable { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -202,9 +215,9 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text(option.label, fontWeight = FontWeight.Bold)
                                     Text(tr(when (option) {
-                                        ImportProvider.SPOTIFY -> "Spotify export, pasted list or official sign-in"
-                                        ImportProvider.APPLE -> "Apple privacy ZIP, XML, CSV or pasted list"
-                                        ImportProvider.YOUTUBE -> "Takeout CSV / ZIP or public playlist"
+                                        ImportProvider.SPOTIFY -> "Public Spotify link, export, pasted list or official sign-in"
+                                        ImportProvider.APPLE -> "Public Apple Music link, privacy ZIP, XML, CSV or pasted list"
+                                        ImportProvider.YOUTUBE -> "Public YouTube link, Takeout CSV / ZIP or pasted list"
                                         ImportProvider.VK -> "VK metadata export or pasted list"
                                         ImportProvider.YANDEX -> "Yandex Music export or pasted list"
                                         ImportProvider.SOUNDCLOUD -> "SoundCloud metadata export or pasted list"
@@ -216,6 +229,21 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClose) { Text(tr("CLOSE")) } },
+        )
+    } else if (publicDialog) {
+        var link by remember(p) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { publicDialog = false }, title = { Text(p.label + " / " + tr("Import by public link")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("Paste a public playlist link. No account or API key is needed. Only visible song metadata is imported; private or incomplete lists require an export or official API."), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(link, { link = it.take(2048) }, label = { Text(tr("Public playlist URL")) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(tr("Audio is not downloaded from the original service."), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { Button({ vm.importPublicPlaylist(p, link); onClose() }, enabled = link.isNotBlank()) { Text(tr("IMPORT")) } },
+            dismissButton = { TextButton({ publicDialog = false }) { Text(tr("Other import methods")) } },
         )
     } else if (pasteDialog) {
         val defaultName = p.label + " " + tr("Imported tracks")
@@ -282,10 +310,11 @@ private fun ImportSourceDialog(vm: RemoteMusicViewModel, onClose: () -> Unit) {
                         ImportProvider.SOUNDCLOUD -> "Choose a SoundCloud playlist or likes metadata export (JSON, CSV, TXT or ZIP). You can request your personal data from SoundCloud support; an export of all playlist songs is not guaranteed."
                     }), style = MaterialTheme.typography.bodyMedium)
                     if (p == ImportProvider.YOUTUBE) OutlinedTextField(key, { key = it }, label = { Text(tr("YouTube Data API key (optional)")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                    if (p != ImportProvider.YOUTUBE) OutlinedButton({ pasteDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Paste track list")) }
+                    if (PublicPlaylistParser.supported(p)) Button({ publicDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Import by public link")) }
+                    OutlinedButton({ pasteDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Paste track list")) }
                     if (p == ImportProvider.APPLE) OutlinedButton({ openBrowser(context, "https://privacy.apple.com/") }, Modifier.fillMaxWidth()) { Text(tr("Request Apple data export")) }
                     if (p == ImportProvider.SPOTIFY) OutlinedButton({ spotifyDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Connect Spotify")) }
-                    if (p == ImportProvider.YOUTUBE) OutlinedButton({ youtubeDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Import public playlist URL")) }
+                    if (p == ImportProvider.YOUTUBE) OutlinedButton({ youtubeDialog = true }, Modifier.fillMaxWidth()) { Text(tr("Import via YouTube Data API")) }
                     val help = when (p) {
                         ImportProvider.SPOTIFY -> "https://www.spotify.com/account/privacy/"
                         ImportProvider.APPLE -> "https://support.apple.com/guide/music/save-a-copy-of-a-playlist-mus27cd5060f/mac"
@@ -311,7 +340,7 @@ internal fun OnlineLibraryDialogs(state: OnlineLibraryState, sourceName: String,
 
 @Composable
 private fun ImportPreviewDialog(state: OnlineLibraryState, vm: RemoteMusicViewModel) {
-    var autoEnrich by rememberSaveable { mutableStateOf(true) }
+    var autoEnrich by rememberSaveable(state.publicPreview) { mutableStateOf(!state.publicPreview) }
     AlertDialog(
         onDismissRequest = { if (!state.busy) vm.dismissPreview() },
         title = { Text(tr("Review library import")) },

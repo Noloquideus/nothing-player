@@ -64,6 +64,7 @@ data class OnlineLibraryState(
     val playlists: List<ImportedPlaylist> = emptyList(),
     val selectedId: String? = null,
     val preview: List<ImportedPlaylist> = emptyList(),
+    val publicPreview: Boolean = false,
     val matchResult: ImportMatchResult? = null,
     val busy: Boolean = false,
     val status: String? = null,
@@ -287,6 +288,12 @@ class RemoteMusicViewModel(
         _library.update { it.copy(preview = playlists) }
     }
 
+    fun importPublicPlaylist(provider: ImportProvider, link: String) = runLibraryWork {
+        val playlist = dev.noloquideus.nothingplayer.remote.PublicPlaylistClient().importPlaylist(provider, link)
+        _library.update { it.copy(preview = listOf(playlist), publicPreview = true,
+            status = "Only tracks visible on the public page are included; the list may be incomplete.") }
+    }
+
     fun importYouTubePlaylist(link: String, key: String) = runLibraryWork {
         val playlist = importClient.importYouTubePlaylist(link, key)
         _library.update { it.copy(preview = listOf(playlist)) }
@@ -320,12 +327,12 @@ class RemoteMusicViewModel(
         }
     }
 
-    fun dismissPreview() { if (!_library.value.busy) _library.update { it.copy(preview = emptyList(), status = null) } }
+    fun dismissPreview() { if (!_library.value.busy) _library.update { it.copy(preview = emptyList(), publicPreview = false, status = null) } }
     fun saveImport(autoEnrich: Boolean = true) = runLibraryWork {
         val preview = _library.value.preview
         if (preview.isEmpty()) return@runLibraryWork
         val saved = importedLibrary.add(preview)
-        _library.update { old -> old.copy(playlists = saved, preview = emptyList(), selectedId = preview.first().id, status = "Library imported.") }
+        _library.update { old -> old.copy(playlists = saved, preview = emptyList(), publicPreview = false, selectedId = preview.first().id, status = "Library imported.") }
         if (autoEnrich) {
             var remaining = 25
             for (item in preview) {

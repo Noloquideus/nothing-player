@@ -18,6 +18,8 @@ import kotlin.math.*
 
 object DesktopSmoke {
     fun run(device:Boolean) {
+        val icon=loadAppIcon()
+        check(icon.width==256 && icon.height==256 && icon.getRGB(194,69)==0xffff3b30.toInt()) { "Missing or invalid app icon" }
         DesktopRuntime.initialize()
         check(File(DesktopRuntime.tool("ffmpeg")).isFile)
         val cli=File(DesktopRuntime.directory,"whisper/whisper-cli.exe");check(cli.isFile);check(ProcessBuilder(cli.absolutePath,"--help").redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().waitFor()==0)

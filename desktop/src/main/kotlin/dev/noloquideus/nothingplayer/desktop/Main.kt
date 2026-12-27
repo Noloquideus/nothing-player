@@ -33,6 +33,11 @@ val LocalAccent=compositionLocalOf{Color(0xffff101b)}
 val LocalBg=compositionLocalOf{Background}
 val LocalPanel=compositionLocalOf{Panel}
 
+internal fun loadAppIcon(): java.awt.image.BufferedImage =
+    checkNotNull(object {}.javaClass.getResourceAsStream("/app-icon.png")).use {
+        checkNotNull(javax.imageio.ImageIO.read(it))
+    }
+
 fun main(args:Array<String>) {
     DesktopRuntime.initialize()
     if(args.contains("--self-test")) { DesktopSmoke.run(!args.contains("--no-device"));return }
@@ -43,6 +48,7 @@ fun main(args:Array<String>) {
         val playback=remember{DesktopPlayback(store)}
         val remote=remember{RemoteMusicClient(DesktopAccountStore(store.root))}
         val config=rememberWindowState(width=1360.dp,height=880.dp)
+        val appIcon=remember{BitmapPainter(loadAppIcon().toComposeImageBitmap())}
         val prefs by store.state.collectAsState()
         var visible by remember{mutableStateOf(true)}
         val appScope=rememberCoroutineScope()
@@ -71,8 +77,7 @@ fun main(args:Array<String>) {
             }
         }
         if(prefs.prefs.trayOnClose&&java.awt.SystemTray.isSupported()){
-            val icon=remember{val image=java.awt.image.BufferedImage(48,48,java.awt.image.BufferedImage.TYPE_INT_ARGB);val g=image.createGraphics();g.color=java.awt.Color(15,15,15);g.fillRoundRect(0,0,48,48,10,10);g.color=java.awt.Color(255,24,34);g.fillOval(15,15,18,18);g.dispose();BitmapPainter(image.toComposeImageBitmap())}
-            Tray(icon=icon,tooltip="Nothing Player",onAction={visible=true},menu={
+            Tray(icon=appIcon,tooltip="Nothing Player",onAction={visible=true},menu={
                 Item("Show player",onClick={visible=true})
                 Item("Play / pause",onClick={playback.toggle()})
                 Item("Previous",onClick={playback.previous()})
@@ -81,7 +86,7 @@ fun main(args:Array<String>) {
                 Item("Quit",onClick={quit()})
             })
         }
-        Window(onCloseRequest={if(prefs.prefs.trayOnClose&&java.awt.SystemTray.isSupported())visible=false else quit()},visible=visible,state=config,title="Nothing Player / Desktop",onKeyEvent={
+        Window(onCloseRequest={if(prefs.prefs.trayOnClose&&java.awt.SystemTray.isSupported())visible=false else quit()},visible=visible,state=config,title="Nothing Player / Desktop",icon=appIcon,onKeyEvent={
             if(it.type!=KeyEventType.KeyDown||!it.isCtrlPressed)false else when(it.key){
                 Key.Spacebar->{playback.toggle();true}
                 Key.DirectionLeft->{playback.previous();true}
@@ -106,11 +111,12 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var history by remember { mutableStateOf(DesktopNavigationHistory().open(initialPage)) }
     var onlineQuery by remember { mutableStateOf("") }
+    var onlineImportMode by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("Local music. Your sound.") }
     var pendingJobs by remember { mutableIntStateOf(0) }
     val workMutex = remember { kotlinx.coroutines.sync.Mutex() }
     val busy = pendingJobs > 0
-    fun navigate(page: String) { history = history.open(page) }
+    fun navigate(page: String) { if(page=="Online")onlineImportMode=false;history = history.open(page) }
 
     LaunchedEffect(browserNavigation){ browserNavigation?.collect{navigate(it)} }
 
@@ -221,7 +227,8 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
                                         CompositionLocalProvider(LocalPage provides page) {
                                             Column(Modifier.fillMaxSize()) {
                                                 DesktopPageContent(page, library, store, playback, remote, browse, ::task,
-                                                    ::importFiles, onlineQuery, previewPlayback, connect) { onlineQuery = it; navigate("Online") }
+                                                    ::importFiles, onlineQuery, previewPlayback, connect, onlineImportMode,
+                                                    { navigate("Online");onlineImportMode=true }) { onlineQuery = it; navigate("Online") }
                                             }
                                         }
                                     }
@@ -247,13 +254,14 @@ private val playbackPages = setOf("Now playing", "Queue", "Queue builder", "Stud
 @Composable
 private fun DesktopPageContent(page: String, library: DesktopLibrary, store: LibraryStore, playback: DesktopPlayback,
     remote: RemoteMusicClient, browse: DesktopBrowseSession, work: Work, importFiles: (List<File>) -> Unit,
-    onlineQuery: String, previewPlayback: DesktopPlaybackState?, connect: DesktopConnect, searchOnline: (String) -> Unit) {
+    onlineQuery: String, previewPlayback: DesktopPlaybackState?, connect: DesktopConnect, onlineImportMode:Boolean,
+    openPlaylistImport:()->Unit, searchOnline: (String) -> Unit) {
     // The full audio-analysis stream is observed only by screens that render it.
     // Library rows and navigation do not recompose at the visualization FPS.
     val playing = previewPlayback ?: if (page in playbackPages) playback.state.collectAsState().value else playback.state.value
     when (page) {
         "Add music" -> AddMusicPage(library, store, remote, playback, work, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } })
-        "Library" -> LibraryPage(library, store, playback, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } }, work, browse)
+        "Library" -> LibraryPage(library, store, playback, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } }, work, browse, openPlaylistImport)
         "Now playing" -> NowPlayingPage(playing, library, store, playback, work)
         "Queue" -> QueuePage(playing, library, playback)
         "Queue builder" -> QueueBuilderPage(library, playing, playback, store)
@@ -267,7 +275,7 @@ private fun DesktopPageContent(page: String, library: DesktopLibrary, store: Lib
         "Pure Audio" -> PureAudioPage(playback, playing, library)
         "Glyph Studio" -> GlyphPage(library.prefs, playing, store)
         "Motion Lab" -> MotionLabPage(store, library.prefs)
-        "Online" -> OnlinePage(library, store, remote, playback, work, onlineQuery)
+        "Online" -> OnlinePage(library, store, remote, playback, work, onlineQuery, if(onlineImportMode)"Import playlists" else "Sources")
         "Recognize" -> RecognitionPage(library, store, work, searchOnline)
         "Lyrics Studio" -> LyricsStudioPage(library, playing, store, playback, work)
         "Library Doctor" -> DoctorPage(library, store, work)

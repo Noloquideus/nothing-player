@@ -4,6 +4,20 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.54] - 2026-12-27
+
+### Added
+
+- Add prominent playlist import shortcuts and best-effort public-link metadata imports for Spotify, YouTube and Apple Music, alongside official API and export options. Public-link results may be partial; audio is not retrieved.
+
+### Changed
+
+- Refine Connect on Android and Windows with adaptive room cards, device and latency indicators, playback progress, invitation and transfer panels.
+
+### Fixed
+
+- Apply the Nothing Player icon to Windows launchers, installers, windows and the system tray; validate native icon resources during packaging.
+
 ## [0.10.53] - 2026-12-27
 
 ### Added
