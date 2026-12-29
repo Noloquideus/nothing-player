@@ -353,7 +353,7 @@ private fun QueueAndSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(tr("QUEUE"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            QueueMenuAction(Icons.Default.QueueMusic, tr("Queue builder"), tr("Create and edit playback queues"), onOpenQueueBuilder, false)
+            QueueMenuAction(Icons.Default.QueueMusic, tr("Current queue"), tr("Create and edit playback queues"), onOpenQueueBuilder, false)
             QueueMenuAction(Icons.Default.Shuffle, if (randomEnabled) tr("Random · ON") else tr("Random"), tr("Shuffle order"), onRandom, randomEnabled)
             QueueMenuAction(Icons.Default.Explore, tr("Discovery"), tr("Tracks with the fewest plays"), onDiscovery, false)
             QueueMenuAction(Icons.Default.GraphicEq, tr("DNA queue"), tr("Queue by acoustic similarity"), onDna, false)

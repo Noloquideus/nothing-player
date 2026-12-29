@@ -29,6 +29,15 @@ class LibraryScrollPositionsTest {
         assertEquals(LibraryScrollAnchor("track:c", 3, 2), positions.restore(sorted, keys))
     }
 
+    @Test fun queueScrollIsIndependentOfLibraryAndFollowsMovedTrack() {
+        val positions = LibraryScrollPositions()
+        val queue = LibraryScrollScope(false, "queue", null)
+        positions.save(library, LibraryScrollAnchor("track:a", 1, 10))
+        positions.save(queue, LibraryScrollAnchor("track:b", 2, 20))
+        assertEquals(LibraryScrollAnchor("track:b", 1, 20), positions.restore(queue, listOf("header", "track:b", "track:a")))
+        assertEquals(LibraryScrollAnchor("track:a", 1, 10), positions.restore(library, listOf("header", "track:a", "track:b")))
+    }
+
     @Test fun missingTrackFallsBackToNearestValidIndex() {
         val positions = LibraryScrollPositions()
         positions.save(library, LibraryScrollAnchor("track:deleted", 5, 21))

@@ -26,6 +26,17 @@ class DesktopBrowseTest {
         assertEquals(12,restarted.restore(normal,listOf("b","a"))?.offset)
         assertNull(restarted.restore(filtered,listOf("a")))
     }
+    @Test fun queueBookmarkDoesNotOverrideLibrarySort(){
+        var prefs=DesktopPrefs()
+        val session=DesktopBrowseSession(prefs){prefs=it(prefs)}
+        val library=DesktopBrowseScope("Tracks","","Title",false)
+        val queue=DesktopBrowseScope("Queue","","queue",false)
+        session.save(library,DesktopScrollBookmark("a",0,15))
+        session.save(queue,DesktopScrollBookmark("b",1,22))
+        assertEquals(DesktopScrollBookmark("b",0,22),session.restore(queue,listOf("b","a")))
+        assertEquals(DesktopScrollBookmark("a",0,15),session.restore(library,listOf("a","b")))
+        assertEquals(setOf("Title"),prefs.libraryScrollPositions.keys)
+    }
     @Test fun metadataEditPreservesListeningCountersAndScrollPersists(){
         val root=Files.createTempDirectory("nothing-browse-test").toFile()
         val track=DesktopTrack("a","fixture.wav","Before",addedAt=10)

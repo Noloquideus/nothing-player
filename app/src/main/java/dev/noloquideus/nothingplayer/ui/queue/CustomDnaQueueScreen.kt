@@ -71,6 +71,7 @@ private val Labels = listOf(trNow("Energy"), trNow("Bass"), trNow("Brightness"),
 fun CustomDnaQueueScreen(
     playerViewModel: PlayerViewModel,
     onBack: () -> Unit,
+    onBuilt: () -> Unit = onBack,
 ) {
     val values = remember { mutableStateListOf(58, 52, 48, 55, 62, 50) }
     var bpm by remember { mutableFloatStateOf(120f) }
@@ -100,7 +101,7 @@ fun CustomDnaQueueScreen(
             Button(
                 onClick = {
                     playerViewModel.startCustomDnaQueue(values.toList(), bpm.roundToInt())
-                    onBack()
+                    onBuilt()
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),

@@ -121,9 +121,12 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
     @Synchronized fun next(){ val s=_state.value;val next=chooseNext(s.track?.id,false)?:return;start(next,0,TrackLoop()) }
     @Synchronized fun previous(){val s=_state.value;if(s.positionMs>3000&&!((s.track?.radio)?:false)){seek(0);return};val i=nextQueue.indexOf(s.track?.id);for(at in i-1 downTo 0){resolve(nextQueue[at])?.takeIf(::available)?.let{start(it,0,TrackLoop());return}};if(library.state.value.prefs.repeat=="All")nextQueue.asReversed().mapNotNull(::resolve).firstOrNull(::available)?.let{start(it,0,TrackLoop())}}
     fun queueTrack(id:String):DesktopTrack?=resolve(id)
-    @Synchronized fun playQueueItem(id:String){
-        if(id !in nextQueue)return
-        resolve(id)?.takeIf(::available)?.let{start(it,0,TrackLoop())}
+    @Synchronized fun playQueueItem(id:String):Boolean {
+        if(id !in nextQueue)return false
+        val track=resolve(id)?.takeIf(::available)?:return false
+        if(_state.value.track?.id==id){if(!_state.value.playing)toggle();return true}
+        start(track,0,TrackLoop())
+        return true
     }
     @Synchronized fun enqueue(id:String,next:Boolean=false){
         val s=_state.value; if(id==s.track?.id||resolve(id)?.let(::available)!=true)return

@@ -221,13 +221,13 @@ class PlayerViewModel(
     fun startRandomQueue() {
         scope.launch {
             val queue = trackRepository.tracks.first().filter(Track::isAvailable).shuffled()
-            queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+            queue.firstOrNull()?.let { playback.playOrderedQueue(it, queue) }
         }
     }
     fun startOriginalQueue() {
         scope.launch {
             val queue = trackRepository.tracks.first().filter(Track::isAvailable).sortedBy { it.sortOrder }
-            queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+            queue.firstOrNull()?.let { playback.playOrderedQueue(it, queue) }
         }
     }
     fun startDiscoveryQueue() {
@@ -239,7 +239,7 @@ class PlayerViewModel(
                         .thenBy { it.lastPlayedAt ?: Long.MIN_VALUE }
                         .thenBy { it.sortOrder },
                 )
-            discoveryQueue.firstOrNull()?.let { playback.playTrack(it, discoveryQueue) }
+            discoveryQueue.firstOrNull()?.let { playback.playOrderedQueue(it, discoveryQueue) }
         }
     }
     fun startDnaQueue() {
@@ -250,7 +250,7 @@ class PlayerViewModel(
             val seed = profiles.firstOrNull { it.trackUri == seedTrack.uri && it.sourceHash == AudioDnaRepository.sourceHash(seedTrack) }
                 ?: return@launch
             val queue = AudioDnaRepository.queueByDna(seed, tracks, profiles)
-            if (queue.size > 1) playback.playTrack(queue.first(), queue)
+            if (queue.size > 1) playback.playOrderedQueue(queue.first(), queue)
         }
     }
     fun startHarmonyQueue() {
@@ -261,7 +261,7 @@ class PlayerViewModel(
             val seed = profiles.firstOrNull { it.trackUri == seedTrack.uri && it.sourceHash == AudioDnaRepository.sourceHash(seedTrack) }
                 ?: return@launch
             val queue = AudioDnaRepository.queueByHarmony(seed, tracks, profiles)
-            if (queue.size > 1) playback.playTrack(queue.first(), queue)
+            if (queue.size > 1) playback.playOrderedQueue(queue.first(), queue)
         }
     }
     fun startCustomDnaQueue(target: List<Int>, targetBpm: Int?) {
@@ -276,7 +276,7 @@ class PlayerViewModel(
                 val bpmDistance = if (targetBpm == null || profile.bpm <= 0) 0.0 else abs(profile.bpm - targetBpm).toDouble() / 2.0
                 track to (traitDistance + bpmDistance)
             }.sortedBy { it.second }.take(CUSTOM_QUEUE_LIMIT).map { it.first }
-            queue.firstOrNull()?.let { playback.playTrack(it, queue) }
+            queue.firstOrNull()?.let { playback.playOrderedQueue(it, queue) }
         }
     }
     fun fetchLyricsIfMissing(track: Track?) {

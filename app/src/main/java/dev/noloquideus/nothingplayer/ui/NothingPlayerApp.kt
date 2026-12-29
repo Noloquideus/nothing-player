@@ -60,6 +60,7 @@ import dev.noloquideus.nothingplayer.NothingPlayerApplication
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphStudioScreen
 import dev.noloquideus.nothingplayer.ui.glyph.GlyphViewModel
+import dev.noloquideus.nothingplayer.ui.library.LibraryFilter
 import dev.noloquideus.nothingplayer.ui.library.LibraryScreen
 import dev.noloquideus.nothingplayer.ui.library.LibraryViewModel
 import dev.noloquideus.nothingplayer.ui.library.AlbumViewModel
@@ -85,7 +86,6 @@ import dev.noloquideus.nothingplayer.ui.remote.RemoteMusicViewModel
 import dev.noloquideus.nothingplayer.ui.recognition.RecognitionScreen
 import dev.noloquideus.nothingplayer.ui.dna.AudioDnaScreen
 import dev.noloquideus.nothingplayer.ui.network.NetworkScreen
-import dev.noloquideus.nothingplayer.ui.queue.QueueBuilderScreen
 import dev.noloquideus.nothingplayer.ui.queue.CustomDnaQueueScreen
 import dev.noloquideus.nothingplayer.ui.doctor.LibraryDoctorScreen
 import dev.noloquideus.nothingplayer.ui.backup.BackupRecoveryScreen
@@ -122,10 +122,10 @@ private object Routes {
     const val PlayerAudio = "player_audio"
     const val Radio = "radio"
     const val Hub = "hub"
-    const val QueueBuilder = "queue_builder"
     const val LibraryDoctor = "library_doctor"
     const val BackupRecovery = "backup_recovery"
     const val SmartSearch = "smart_search"
+    const val LegacyQueueBuilder = "queue_builder"
     const val CustomDnaQueue = "custom_dna_queue"
     const val Remote = "remote"
     const val RemotePlayer = "remote_player"
@@ -226,7 +226,9 @@ fun NothingPlayerApp(
     LaunchedEffect(currentTrack?.uri, playing) {
         if (currentTrack != null && playing) nowPlayingRevealed = true
     }
-    val showNowPlaying = currentTrack != null && nowPlayingRevealed
+    val libraryFilter by libraryViewModel.libraryFilter.collectAsStateWithLifecycle()
+    val showNowPlaying = currentTrack != null && (nowPlayingRevealed ||
+        (currentRoute == Routes.Library && libraryFilter == LibraryFilter.QUEUE))
     val remoteDockFlow = remember(remoteMusicViewModel) {
         remoteMusicViewModel.state.map { it.nowPlayingTrack to it.playRequested }.distinctUntilChanged()
     }
@@ -265,6 +267,10 @@ fun NothingPlayerApp(
     }
     fun openLocalLibrary() {
         if (!navController.popBackStack(Routes.Library, inclusive = false)) openSection(Routes.Library)
+    }
+    fun openQueueInLibrary() {
+        libraryViewModel.showQueue()
+        if (currentRoute != Routes.Library) openLocalLibrary()
     }
     val openAudioDna: (String) -> Unit = { uri -> navController.navigate("audio_dna/${Uri.encode(uri)}") }
     val editTrack: (dev.noloquideus.nothingplayer.model.Track) -> Unit = { track ->
@@ -342,8 +348,11 @@ fun NothingPlayerApp(
                 onOpenImported = ::openImportedLibrary,
                 onOpenStats = { navController.navigate(Routes.Wrapped) },
                 onOpenDoctor = { navController.navigate(Routes.LibraryDoctor) },
-                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
+                onOpenQueueBuilder = ::openQueueInLibrary,
                 onOpenAudioDna = openAudioDna,
+                onOpenNowPlaying = { navController.navigate(Routes.Player) { launchSingleTop = true } },
+                onOriginalQueue = playerViewModel::startOriginalQueue,
+                onOpenCustomDna = { navController.navigate(Routes.CustomDnaQueue) },
                 onRandomQueue = playerViewModel::startRandomQueue,
                 onDiscoveryQueue = playerViewModel::startDiscoveryQueue,
                 onDnaQueue = playerViewModel::startDnaQueue,
@@ -380,7 +389,7 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
-                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
+                onOpenQueueBuilder = ::openQueueInLibrary,
                 onEditTrack = editTrack,
                 progressBarSettings = progressBarSettings,
                 openLyricsRequest = lyricsWidgetRequest && currentRoute == Routes.Player,
@@ -410,7 +419,7 @@ fun NothingPlayerApp(
                 onBack = navController::popBackStack,
                 onOpenGlyph = { navController.navigate(Routes.Glyph) },
                 onOpenAudioDna = openAudioDna,
-                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
+                onOpenQueueBuilder = ::openQueueInLibrary,
                 onEditTrack = editTrack,
                 openAudioOnStart = true,
                 progressBarSettings = progressBarSettings,
@@ -483,21 +492,18 @@ fun NothingPlayerApp(
                 playback = playback,
                 seedUri = playback.state.collectAsStateWithLifecycle().value.currentMediaId,
                 onBack = navController::popBackStack,
-                onOpenQueueBuilder = { navController.navigate(Routes.QueueBuilder) },
+                onOpenQueueBuilder = ::openQueueInLibrary,
             )
         }
-        composable(Routes.QueueBuilder) {
-            QueueBuilderScreen(
-                playback = playback,
-                playerViewModel = playerViewModel,
-                onBack = navController::popBackStack,
-                onOpenCustomDna = { navController.navigate(Routes.CustomDnaQueue) },
-            )
+        // Old saved navigation state is redirected instead of reviving a separate screen.
+        composable(Routes.LegacyQueueBuilder) {
+            LaunchedEffect(Unit) { openQueueInLibrary() }
         }
         composable(Routes.CustomDnaQueue) {
             CustomDnaQueueScreen(
                 playerViewModel = playerViewModel,
                 onBack = navController::popBackStack,
+                onBuilt = ::openQueueInLibrary,
             )
         }
         composable(Routes.LibraryDoctor) {

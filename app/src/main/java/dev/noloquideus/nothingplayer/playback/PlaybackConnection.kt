@@ -351,6 +351,34 @@ class PlaybackConnection(
         }
     }
 
+    /** Generated queue styles already define an order; don't shuffle a second time. */
+    fun playOrderedQueue(track: Track, queue: List<Track>) {
+        val player = _controller.value ?: return
+        if (queue.none { it.uri == track.uri && it.isAvailable }) return
+        if (player.shuffleModeEnabled) toggleShuffle()
+        playTrack(track, queue)
+    }
+
+    /** Select an existing media item without replacing its queue, album or position. */
+    fun playQueuedTrack(mediaId: String): Boolean {
+        val player = _controller.value ?: return false
+        if (!hasEditableQueue(player)) return false
+        val index = _queueTracks.value.indexOfFirst { it.uri == mediaId && it.isAvailable }
+        if (index < 0) return false
+        if (player.currentMediaItemIndex != index || player.playbackState == Player.STATE_ENDED) {
+            cancelOverlap()
+            player.seekToDefaultPosition(index)
+        }
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+        return true
+    }
+
+    fun moveQueuedTrack(mediaId: String, direction: Int) {
+        val index = _queueTracks.value.indexOfFirst { it.uri == mediaId }
+        if (index >= 0) moveQueueItem(index, index + direction)
+    }
+
     fun playAlbumTrack(albumId: Long, track: Track, queue: List<Track>) {
         val player = _controller.value ?: return
         val available = queue.filter(Track::isAvailable)

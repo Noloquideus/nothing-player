@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +48,8 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import dev.noloquideus.nothingplayer.ui.NavigationTile
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,7 +128,7 @@ import dev.noloquideus.nothingplayer.settings.tr
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenImported: () -> Unit, onOpenStats: () -> Unit, onOpenDoctor: () -> Unit, onOpenQueueBuilder: () -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
+fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenAudioDna: (String) -> Unit, onOpenImported: () -> Unit, onOpenStats: () -> Unit, onOpenDoctor: () -> Unit, onOpenQueueBuilder: () -> Unit, onOpenNowPlaying: () -> Unit, onOriginalQueue: () -> Unit, onOpenCustomDna: () -> Unit, onRandomQueue: () -> Unit, onDiscoveryQueue: () -> Unit, onDnaQueue: () -> Unit, onHarmonyQueue: () -> Unit) {
     val libraryBrowse by viewModel.libraryBrowse.collectAsStateWithLifecycle()
     // Do not measure an empty temporary list before the real initial snapshot
     // arrives: that would clamp a restored deep scroll position to the top.
@@ -133,6 +138,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
         }
         return
     }
+    val queueMode = browse.scope.sortMode == LibraryFilter.QUEUE.sortKey
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
@@ -169,7 +175,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     val dragSwapThreshold = with(LocalDensity.current) { 42.dp.toPx() }
     val folderProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
     val searchItemIndex = 1 + libraryRows.size + libraryTools.size + (if (folderProgress == null) 0 else 1)
-    val itemKeys = remember(libraryRows, libraryTools, folderProgress != null, browse.tracks, allTracks.isEmpty()) {
+    val itemKeys = remember(libraryRows, libraryTools, folderProgress != null, browse.tracks, allTracks.isEmpty(), queueMode) {
         buildList {
             add("library-sources")
             libraryRows.forEach { add("library-tiles:${it.joinToString(":") { tile -> tile.name }}") }
@@ -177,14 +183,14 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             if (folderProgress != null) add("library-import-progress")
             add("library-search")
             add("library-track-header")
-            if (allTracks.isEmpty() && browse.tracks.isEmpty()) add("library-empty")
+            if ((queueMode || allTracks.isEmpty()) && browse.tracks.isEmpty()) add("library-empty")
             else browse.tracks.forEach { add("track:${it.uri}") }
         }
     }
     val scrollScope = browse.scope
     val listState = remember(scrollScope) {
         val saved = viewModel.scrollPositions.restore(scrollScope, itemKeys)
-        LazyListState(saved?.index ?: if (scrollScope.searching) searchItemIndex else 0, saved?.offset ?: 0)
+        LazyListState(saved?.index ?: if (scrollScope.searching || queueMode) searchItemIndex else 0, saved?.offset ?: 0)
     }
     LaunchedEffect(scrollScope, listState) {
         snapshotFlow {
@@ -280,9 +286,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             }
             item(key = "library-track-header") {
               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(tr(if (queueMode) "Current queue" else "My tracks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
-                Text(allTracks.size.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                Text((if (queueMode) browse.tracks.size else allTracks.size).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { filterMenuOpen = !filterMenuOpen }) {
                     Icon(filterIcon(libraryFilter), "Filter: ${libraryFilter.title}", tint = if (filterMenuOpen) NothingRed else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -313,8 +319,17 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                   }
               }
             }
-            if (allTracks.isEmpty() && browse.tracks.isEmpty()) {
-                item(key = "library-empty") { EmptyLibrary(onImport = viewModel::openCreateSong) }
+            if ((queueMode || allTracks.isEmpty()) && browse.tracks.isEmpty()) {
+                item(key = "library-empty") {
+                    if (queueMode) {
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(tr(if (query.isBlank()) "No queue selected" else "No matching tracks"))
+                            TextButton(onClick = { if (query.isNotBlank()) viewModel.setSearchQuery("") else viewModel.setLibraryFilter(LibraryFilter.DEFAULT) }) {
+                                Text(tr(if (query.isNotBlank()) "Clear search" else "My tracks"))
+                            }
+                        }
+                    } else EmptyLibrary(onImport = viewModel::openCreateSong)
+                }
             } else {
                 items(
                     items = browse.tracks,
@@ -330,13 +345,20 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                         ),
                         selected = currentMediaId == track.uri,
                         playing = currentMediaId == track.uri && isPlaying,
-                        onClick = { viewModel.play(track) },
+                        onClick = { if (queueMode) viewModel.playQueuedTrack(track) else viewModel.play(track) },
                         onRemove = { viewModel.remove(track) },
                         onEdit = { viewModel.beginEdit(track) },
                         onAudioDna = { onOpenAudioDna(track.uri) },
                         onPlayNext = { viewModel.playNext(track) },
                         onAddToQueue = { viewModel.addToQueue(track) },
                         onAttach = { pendingAttach = track; attachLauncher.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
+                        onOpenNowPlaying = if (queueMode) { {
+                            if (currentMediaId == track.uri || viewModel.playQueuedTrack(track)) onOpenNowPlaying()
+                        } } else null,
+                        onRemoveFromQueue = if (queueMode) { { viewModel.removeFromQueue(track) } } else null,
+                        onMoveUp = if (queueMode && query.isBlank()) { { viewModel.moveQueuedTrack(track, -1) } } else null,
+                        onMoveDown = if (queueMode && query.isBlank()) { { viewModel.moveQueuedTrack(track, 1) } } else null,
+                        canDrag = !queueMode || query.isBlank(),
                         isDragging = draggingUri == track.uri,
                         dragOffset = if (draggingUri == track.uri) dragOffset else 0f,
                         onDragStart = { draggingUri = track.uri; dragOffset = 0f },
@@ -347,11 +369,11 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
                                 // the neighbouring row. The threshold is dp-based
                                 // so it behaves identically on different phones.
                                 if (dragOffset <= -dragSwapThreshold) {
-                                    viewModel.moveUp(track)
+                                    if (queueMode) viewModel.moveQueuedTrack(track, -1) else viewModel.moveUp(track)
                                     dragOffset += dragSwapThreshold
                                 }
                                 if (dragOffset >= dragSwapThreshold) {
-                                    viewModel.moveDown(track)
+                                    if (queueMode) viewModel.moveQueuedTrack(track, 1) else viewModel.moveDown(track)
                                     dragOffset -= dragSwapThreshold
                                 }
                             }
@@ -365,10 +387,12 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
     }
     if (queueMenuOpen) {
         LibraryQueueSheet(
-            onRandom = { queueMenuOpen = false; onRandomQueue() },
-            onDiscovery = { queueMenuOpen = false; onDiscoveryQueue() },
-            onDna = { queueMenuOpen = false; onDnaQueue() },
-            onHarmony = { queueMenuOpen = false; onHarmonyQueue() },
+            onOriginal = { queueMenuOpen = false; onOriginalQueue(); viewModel.showQueue() },
+            onCustomDna = { queueMenuOpen = false; onOpenCustomDna() },
+            onRandom = { queueMenuOpen = false; onRandomQueue(); viewModel.showQueue() },
+            onDiscovery = { queueMenuOpen = false; onDiscoveryQueue(); viewModel.showQueue() },
+            onDna = { queueMenuOpen = false; onDnaQueue(); viewModel.showQueue() },
+            onHarmony = { queueMenuOpen = false; onHarmonyQueue(); viewModel.showQueue() },
             onOpenQueueBuilder = { queueMenuOpen = false; onOpenQueueBuilder() },
             onDismiss = { queueMenuOpen = false },
         )
@@ -521,7 +545,15 @@ private fun TrackRow(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
+    onOpenNowPlaying: (() -> Unit)? = null,
+    onRemoveFromQueue: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    canDrag: Boolean = true,
 ) {
+    val latestDragStart by rememberUpdatedState(onDragStart)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val latestDragEnd by rememberUpdatedState(onDragEnd)
     var menuOpen by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val motion = LocalMotionSettings.current
@@ -545,15 +577,16 @@ private fun TrackRow(
                 scaleY = lift
                 shadowElevation = if (isDragging) 6.dp.toPx() else 0f
             }
-            .pointerInput(track.uri, motion.hapticFeedback) {
+            .pointerInput(track.uri, motion.hapticFeedback, canDrag) {
+                if (!canDrag) return@pointerInput
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
                         if (motion.hapticFeedback) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onDragStart()
+                        latestDragStart()
                     },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() },
-                    onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
+                    onDragEnd = { latestDragEnd() },
+                    onDragCancel = { latestDragEnd() },
+                    onDrag = { change, amount -> change.consume(); latestDrag(amount.y) },
                 )
             }
             .clickable(enabled = track.isAvailable, onClick = onClick).padding(horizontal = 0.dp, vertical = 5.dp),
@@ -583,11 +616,15 @@ private fun TrackRow(
                     onPlayNext = { menuOpen = false; onPlayNext() },
                     onAddToQueue = { menuOpen = false; onAddToQueue() },
                     onRemove = { menuOpen = false; onRemove() },
+                    onOpenNowPlaying = onOpenNowPlaying?.let { action -> { menuOpen = false; action() } },
+                    onRemoveFromQueue = onRemoveFromQueue?.let { action -> { menuOpen = false; action() } },
+                    onMoveUp = onMoveUp?.let { action -> { menuOpen = false; action() } },
+                    onMoveDown = onMoveDown?.let { action -> { menuOpen = false; action() } },
                 )
             }
         } else {
             IconButton(onClick = onAttach) { Icon(Icons.Default.Link, tr("Attach MP3")) }
-            IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, tr("Remove unavailable track")) }
+            IconButton(onClick = onRemoveFromQueue ?: onRemove) { Icon(Icons.Default.Delete, tr(if (onRemoveFromQueue != null) "Remove from queue" else "Remove unavailable track")) }
         }
     }
 }
@@ -602,6 +639,10 @@ private fun TrackActionsSheet(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onRemove: () -> Unit,
+    onOpenNowPlaying: (() -> Unit)? = null,
+    onRemoveFromQueue: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -614,7 +655,7 @@ private fun TrackActionsSheet(
         },
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(),
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(
@@ -636,10 +677,14 @@ private fun TrackActionsSheet(
                 SheetAction(Icons.Default.Edit, tr("Edit track"), onEdit)
                 SheetAction(Icons.Default.GraphicEq, tr("Audio DNA"), onAudioDna)
                 SheetAction(Icons.Default.SkipNext, tr("Play next"), onPlayNext)
-                SheetAction(Icons.Default.QueueMusic, tr("Add to queue"), onAddToQueue)
+                if (onOpenNowPlaying != null) SheetAction(Icons.Default.PlayArrow, tr("Now playing"), onOpenNowPlaying)
+                else SheetAction(Icons.Default.QueueMusic, tr("Add to queue"), onAddToQueue)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .7f))
-            SheetListAction(Icons.Default.Delete, tr("Remove from library (keep file)"), onRemove, destructive = true)
+            if (onMoveUp != null) SheetListAction(Icons.Default.KeyboardArrowUp, tr("Move up"), onMoveUp)
+            if (onMoveDown != null) SheetListAction(Icons.Default.KeyboardArrowDown, tr("Move down"), onMoveDown)
+            if (onRemoveFromQueue != null) SheetListAction(Icons.Default.Delete, tr("Remove from queue"), onRemoveFromQueue, destructive = true)
+            else SheetListAction(Icons.Default.Delete, tr("Remove from library (keep file)"), onRemove, destructive = true)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -667,6 +712,7 @@ private fun SheetListAction(icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 private fun filterIcon(filter: LibraryFilter) = when (filter) {
     LibraryFilter.DEFAULT -> Icons.Default.Reorder
+    LibraryFilter.QUEUE -> Icons.Default.QueueMusic
     LibraryFilter.TITLE, LibraryFilter.ARTIST -> Icons.Default.SortByAlpha
     LibraryFilter.MOST_PLAYED, LibraryFilter.LEAST_PLAYED -> Icons.Default.TrendingUp
     LibraryFilter.RECENT -> Icons.Default.Schedule
@@ -675,6 +721,8 @@ private fun filterIcon(filter: LibraryFilter) = when (filter) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryQueueSheet(
+    onOriginal: () -> Unit,
+    onCustomDna: () -> Unit,
     onRandom: () -> Unit,
     onDiscovery: () -> Unit,
     onDna: () -> Unit,
@@ -683,13 +731,15 @@ private fun LibraryQueueSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("QUEUE"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            LibraryQueueAction(Icons.Default.QueueMusic, tr("Queue builder"), tr("Create and edit playback queues"), onOpenQueueBuilder)
+            LibraryQueueAction(Icons.Default.QueueMusic, tr("Current queue"), tr("Create and edit playback queues"), onOpenQueueBuilder)
+            LibraryQueueAction(Icons.Default.Reorder, tr("Original"), tr("Library order"), onOriginal)
             LibraryQueueAction(Icons.Default.Shuffle, tr("Random"), tr("Shuffle the whole library"), onRandom)
             LibraryQueueAction(Icons.Default.Schedule, tr("Discovery"), tr("Least played first"), onDiscovery)
             LibraryQueueAction(Icons.Default.GraphicEq, tr("DNA queue"), tr("Queue by acoustic similarity to the current track"), onDna)
             LibraryQueueAction(Icons.Default.People, tr("Harmony"), tr("Queue by compatible keys"), onHarmony)
+            LibraryQueueAction(Icons.Default.GraphicEq, tr("Custom DNA"), tr("Tune all parameters"), onCustomDna)
             Spacer(Modifier.height(8.dp))
         }
     }

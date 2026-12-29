@@ -4,6 +4,14 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.55] - 2026-12-29
+
+### Changed
+
+- Show the active playback queue as a Library ordering on Android and a Library tab on Windows, with the regular track rows, search, editing and Now Playing access.
+- Keep generated queue order explicit and retain the existing queue and album context when selecting a queued track.
+- Reorder and remove tracks from the queue independently of library membership.
+
 ## [0.10.54] - 2026-12-27
 
 ### Added

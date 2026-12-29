@@ -62,6 +62,7 @@ enum class LibraryFilter(val title: String, val sortKey: String) {
     MOST_PLAYED(trNow("Most played"), "most_played"),
     LEAST_PLAYED(trNow("Least played"), "least_played"),
     RECENT(trNow("Recently added"), "recent"),
+    QUEUE(trNow("Current queue"), "queue"),
 }
 
 enum class ArtistSortMode(val title: String) {
@@ -100,6 +101,8 @@ class LibraryViewModel(
     val glyphPresets = glyphPresetRepository.presets.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val globalEqualizer = equalizerSettingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, EqualizerSettings())
     private val query = MutableStateFlow("")
+    private var libraryQuery = ""
+    private var queueQuery = ""
     private val _libraryFilter = MutableStateFlow(LibraryFilter.DEFAULT)
     val libraryFilter = _libraryFilter.asStateFlow()
     val searchQuery = query.asStateFlow()
@@ -191,7 +194,12 @@ class LibraryViewModel(
         val artistName = artistRows.firstOrNull { it.id == artistId }?.name.orEmpty()
         LibraryBrowseQuery(search.trim(), artistId, artistName, filter.sortKey)
     }.distinctUntilChanged().flatMapLatest { (search, artistId, artistName, sortMode) ->
-        combine(repository.libraryTrackUris(search, artistId, artistName, sortMode), trackSnapshots) { uris, snapshot ->
+        if (sortMode == LibraryFilter.QUEUE.sortKey) {
+            combine(playback.queueTracks, trackSnapshots) { queue, snapshot ->
+                val rows = queueBrowseTracks(queue, snapshot.tracks, search)
+                LibraryBrowseSnapshot(LibraryScrollScope(search.isNotBlank(), sortMode, null), LibraryTrackSnapshot(rows))
+            }
+        } else combine(repository.libraryTrackUris(search, artistId, artistName, sortMode), trackSnapshots) { uris, snapshot ->
             val byUri = snapshot.tracks.associateBy(Track::uri)
             LibraryBrowseSnapshot(LibraryScrollScope(search.isNotBlank(), sortMode, artistId), LibraryTrackSnapshot(uris.mapNotNull(byUri::get)))
         }
@@ -209,7 +217,19 @@ class LibraryViewModel(
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     fun setSearchQuery(value: String) { query.value = value }
-    fun setLibraryFilter(filter: LibraryFilter) { _libraryFilter.value = filter }
+    fun setLibraryFilter(filter: LibraryFilter) {
+        val wasQueue = _libraryFilter.value == LibraryFilter.QUEUE
+        val isQueue = filter == LibraryFilter.QUEUE
+        if (wasQueue != isQueue) {
+            if (wasQueue) { queueQuery = query.value; query.value = libraryQuery }
+            else { libraryQuery = query.value; query.value = queueQuery }
+        }
+        _libraryFilter.value = filter
+    }
+    fun showQueue() { setLibraryFilter(LibraryFilter.QUEUE) }
+    fun playQueuedTrack(track: Track): Boolean = playback.playQueuedTrack(track.uri)
+    fun removeFromQueue(track: Track) = playback.removeMediaItem(track.uri)
+    fun moveQueuedTrack(track: Track, direction: Int) = playback.moveQueuedTrack(track.uri, direction)
     fun openArtists() { _artistSheetOpen.value = true }
     fun closeArtists() {
         _artistSheetOpen.value = false

@@ -228,7 +228,7 @@ fun DesktopApp(store: LibraryStore, playback: DesktopPlayback, remote: RemoteMus
                                             Column(Modifier.fillMaxSize()) {
                                                 DesktopPageContent(page, library, store, playback, remote, browse, ::task,
                                                     ::importFiles, onlineQuery, previewPlayback, connect, onlineImportMode,
-                                                    { navigate("Online");onlineImportMode=true }) { onlineQuery = it; navigate("Online") }
+                                                    { navigate("Online");onlineImportMode=true }, ::navigate) { onlineQuery = it; navigate("Online") }
                                             }
                                         }
                                     }
@@ -255,16 +255,17 @@ private val playbackPages = setOf("Now playing", "Queue", "Queue builder", "Stud
 private fun DesktopPageContent(page: String, library: DesktopLibrary, store: LibraryStore, playback: DesktopPlayback,
     remote: RemoteMusicClient, browse: DesktopBrowseSession, work: Work, importFiles: (List<File>) -> Unit,
     onlineQuery: String, previewPlayback: DesktopPlaybackState?, connect: DesktopConnect, onlineImportMode:Boolean,
-    openPlaylistImport:()->Unit, searchOnline: (String) -> Unit) {
+    openPlaylistImport:()->Unit, navigate:(String)->Unit, searchOnline: (String) -> Unit) {
     // The full audio-analysis stream is observed only by screens that render it.
     // Library rows and navigation do not recompose at the visualization FPS.
     val playing = previewPlayback ?: if (page in playbackPages) playback.state.collectAsState().value else playback.state.value
     when (page) {
         "Add music" -> AddMusicPage(library, store, remote, playback, work, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } })
-        "Library" -> LibraryPage(library, store, playback, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } }, work, browse, openPlaylistImport)
+        "Library", "Queue" -> LibraryPage(library, store, playback, { chooseFiles(true, false) { importFiles(it) } }, { chooseFiles(false, true) { importFiles(it) } }, work, browse, openPlaylistImport,
+            openNowPlaying = { navigate("Now playing") }, openQueueBuilder = { navigate("Queue builder") },
+            queuePage = page == "Queue", openLibrary = { navigate("Library") }, previewPlayback = previewPlayback)
         "Now playing" -> NowPlayingPage(playing, library, store, playback, work)
-        "Queue" -> QueuePage(playing, library, playback)
-        "Queue builder" -> QueueBuilderPage(library, playing, playback, store)
+        "Queue builder" -> QueueBuilderPage(library, playing, playback, store, { navigate("Queue") })
         "Smart search" -> SmartSearchPage(library, playback, store)
         "Music network" -> NetworkPage(library, playback, store)
         "Connect" -> ConnectPage(connect)

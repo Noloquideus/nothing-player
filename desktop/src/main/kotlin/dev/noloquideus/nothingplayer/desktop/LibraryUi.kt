@@ -30,10 +30,14 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: DesktopPlayback, onAdd: () -> Unit,
-    onFolder: () -> Unit, work: Work, browse: DesktopBrowseSession, onImportPlaylists: () -> Unit = {}) {
-    var query by browse.query
+    onFolder: () -> Unit, work: Work, browse: DesktopBrowseSession, onImportPlaylists: () -> Unit = {},
+    openNowPlaying: () -> Unit = {}, openQueueBuilder: () -> Unit = {},
+    queuePage: Boolean = false, openLibrary: () -> Unit = {}, previewPlayback: DesktopPlaybackState? = null) {
     val sort by browse.sort
-    var mode by browse.mode
+    var libraryMode by browse.mode
+    val mode = if (queuePage) "Queue" else libraryMode
+    val queueMode = mode == "Queue"
+    var query by (if (queueMode) browse.queueQuery else browse.query)
     var filter by browse.filter
     var edit by remember { mutableStateOf<DesktopTrack?>(null) }
     var newPlaylist by remember { mutableStateOf(false) }
@@ -41,11 +45,15 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
     var editPlaylist by remember { mutableStateOf<String?>(null) }
     var artistCover by remember { mutableStateOf<String?>(null) }
     val playingFlow = remember(player) { player.state.map { it.track?.id to it.playing }.distinctUntilChanged() }
-    val playbackBadge by playingFlow.collectAsState(initial = player.state.value.track?.id to player.state.value.playing)
+    val liveBadge by playingFlow.collectAsState(initial = player.state.value.track?.id to player.state.value.playing)
+    val playbackBadge = previewPlayback?.let { it.track?.id to it.playing } ?: liveBadge
+    val queueFlow = remember(player) { player.state.map { it.queue }.distinctUntilChanged() }
+    val liveQueue by queueFlow.collectAsState(initial = player.state.value.queue)
+    val queueIds = previewPlayback?.queue ?: liveQueue
     val motion = LocalMotionSettings.current
     val design = LocalDesign.current
     val uiScope = rememberCoroutineScope()
-    Header("LIBRARY", library.tracks.size.toString() + " tracks / " + library.playlists.size + " playlists")
+    Header("LIBRARY", if (queueMode) queueIds.size.toString() + " tracks / " + t("Current queue") else library.tracks.size.toString() + " tracks / " + library.playlists.size + " playlists")
 
     OutlinedTextField(query, { query = it }, label = { Text(t("Search title, artist, album")) }, singleLine = true,
         modifier = Modifier.fillMaxWidth(), trailingIcon = {
@@ -53,8 +61,8 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
         }, shape = RoundedCornerShape(12.dp))
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf("Tracks", "Albums", "Artists", "Playlists").forEach { m ->
-            FilterChip(selected = mode == m, onClick = { mode = m; filter = "" }, label = { Text(t(m)) })
+        listOf("Tracks", "Albums", "Artists", "Playlists", "Queue").forEach { m ->
+            FilterChip(selected = mode == m, onClick = { libraryMode = m; filter = ""; if (queuePage && m != "Queue") openLibrary() }, label = { Text(t(m)) })
         }
         Spacer(Modifier.weight(1f))
         if (mode == "Playlists") Action("+ Playlist") { newPlaylist = true }
@@ -66,8 +74,9 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
         }
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Choice("Sort", sort, desktopSorts) { browse.selectSort(it) }
-        if (filter.isNotBlank()) {
+        if (queueMode) Action("Build queue", onClick = openQueueBuilder)
+        else Choice("Sort", sort, desktopSorts) { browse.selectSort(it) }
+        if (filter.isNotBlank() && !queueMode) {
             val label = library.playlists.firstOrNull { it.id == filter }?.name ?: filter
             AssistChip(onClick = { filter = "" }, label = { Text(label.take(24) + " ×", maxLines = 1) })
         }
@@ -90,8 +99,8 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
     val raw = remember(library.tracks, normalizedQuery) {
         library.tracks.filter { normalizedQuery.isBlank() || listOf(it.title, it.artist, it.album, it.genre).any { value -> value.contains(normalizedQuery, true) } }
     }
-    val browseScope = DesktopBrowseScope(mode, filter, sort, normalizedQuery.isNotBlank())
-    if (mode != "Tracks" && filter.isBlank()) {
+    val browseScope = DesktopBrowseScope(mode, if (queueMode) "" else filter, if (queueMode) "queue" else sort, normalizedQuery.isNotBlank())
+    if (mode != "Tracks" && !queueMode && filter.isBlank()) {
         val groups = remember(raw, library.playlists, library.tracks, mode, normalizedQuery) {
             when (mode) {
                 "Albums" -> raw.groupBy { it.album.ifBlank { "Unknown album" } }
@@ -132,8 +141,13 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
             }
         }
     } else {
-        val selected = remember(raw, mode, filter, library.playlists) {
+        val selected = remember(raw, mode, filter, library.playlists, queueIds, normalizedQuery, library.tracks, previewPlayback) {
             when (mode) {
+                "Queue" -> {
+                    val catalog = library.tracks.associateBy { it.id }
+                    queueIds.mapNotNull { id -> catalog[id] ?: player.queueTrack(id) ?: previewPlayback?.track?.takeIf { it.id == id } }
+                        .filter { normalizedQuery.isBlank() || listOf(it.title, it.artist, it.album, it.genre).any { value -> value.contains(normalizedQuery, true) } }
+                }
                 "Albums" -> raw.filter { it.album.ifBlank { "Unknown album" } == filter }
                 "Artists" -> raw.filter { it.artist.ifBlank { "Unknown artist" } == filter }
                 "Playlists" -> {
@@ -144,7 +158,7 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
             }
         }
         val ordered = remember(selected, sort, mode) {
-            if (mode == "Playlists") selected else when (sort) {
+            if (mode == "Playlists" || queueMode) selected else when (sort) {
                 "Artist" -> selected.sortedWith(compareBy<DesktopTrack> { it.artist.lowercase(java.util.Locale.ROOT) }.thenBy { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.id })
                 "Album" -> selected.sortedWith(compareBy<DesktopTrack> { it.album.lowercase(java.util.Locale.ROOT) }.thenBy { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.id })
                 "Recently added" -> selected.sortedWith(compareByDescending<DesktopTrack> { it.addedAt }.thenBy { it.id })
@@ -152,14 +166,18 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
                 else -> selected.sortedWith(compareBy<DesktopTrack> { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.id })
             }
         }
-        if (ordered.isEmpty()) LibraryEmptyState(library.tracks.isEmpty(), onAdd, { query = ""; filter = ""; mode = "Tracks" })
+        if (ordered.isEmpty()) {
+            if (queueMode && queueIds.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(t("Play a track to build a queue"), color = Muted) }
+            else LibraryEmptyState(!queueMode && library.tracks.isEmpty(), onAdd, { query = ""; filter = ""; if (!queueMode) libraryMode = "Tracks" })
+        }
         else {
             val state = rememberDesktopBrowseState(browse, browseScope, ordered.map { it.id })
             val showTop by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 } }
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Action("PLAY ALL", filled = true) {
                     ordered.firstOrNull { it.remote || File(it.address).isFile }?.let {
-                        player.play(it, ordered, overrides = library.playlists.firstOrNull { p -> p.id == filter }?.overrides.orEmpty())
+                        if (queueMode) player.playQueueItem(it.id)
+                        else player.play(it, ordered, overrides = library.playlists.firstOrNull { p -> p.id == filter }?.overrides.orEmpty())
                     }
                 }
                 Text("${ordered.size} " + t("visible"), color = Color(design.muted), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
@@ -172,14 +190,18 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
             LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(vertical = 5.dp)) {
                 items(ordered, key = { it.id }) { track ->
                     TrackRow(track,
-                        { player.play(track, ordered, overrides = library.playlists.firstOrNull { it.id == filter }?.overrides.orEmpty()) },
+                        { if (queueMode) player.playQueueItem(track.id) else player.play(track, ordered, overrides = library.playlists.firstOrNull { it.id == filter }?.overrides.orEmpty()) },
                         { player.enqueue(track.id, true) }, { edit = track },
                         Modifier.animateItem(
                             fadeInSpec = if (motion.enabled(MotionEffect.LIST_INSERT)) motion.tween(MotionEffect.LIST_INSERT) else null,
                             fadeOutSpec = if (motion.enabled(MotionEffect.LIST_REMOVE)) motion.tween(MotionEffect.LIST_REMOVE) else null,
                             placementSpec = if (sort != "Most played" && motion.enabled(MotionEffect.LIST_MOVE)) motion.tween(MotionEffect.LIST_MOVE) else null),
                         selected = playbackBadge.first == track.id,
-                        playing = playbackBadge.first == track.id && playbackBadge.second)
+                        playing = playbackBadge.first == track.id && playbackBadge.second,
+                        onOpenNowPlaying = if (queueMode) { { if (playbackBadge.first == track.id || player.playQueueItem(track.id)) openNowPlaying() } } else null,
+                        onRemove = if (queueMode && playbackBadge.first != track.id) { { player.removeFromQueue(track.id) } } else null,
+                        onMoveUp = if (queueMode && normalizedQuery.isBlank() && queueIds.indexOf(track.id) > 0) { { player.moveQueue(track.id, -1) } } else null,
+                        onMoveDown = if (queueMode && normalizedQuery.isBlank() && queueIds.indexOf(track.id) < queueIds.lastIndex) { { player.moveQueue(track.id, 1) } } else null)
                 }
             }
         }
@@ -203,7 +225,9 @@ private fun LibraryEmptyState(emptyLibrary: Boolean, onAdd: () -> Unit, clear: (
 
 @Composable
 private fun TrackRow(track: DesktopTrack, onPlay: () -> Unit, onNext: () -> Unit, onEdit: () -> Unit,
-    modifier: Modifier = Modifier, selected: Boolean = false, playing: Boolean = false) {
+    modifier: Modifier = Modifier, selected: Boolean = false, playing: Boolean = false,
+    onOpenNowPlaying: (() -> Unit)? = null, onRemove: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null, onMoveDown: (() -> Unit)? = null) {
     val design = LocalDesign.current
     val accent = LocalAccent.current
     val motion = LocalMotionSettings.current
@@ -234,6 +258,18 @@ private fun TrackRow(track: DesktopTrack, onPlay: () -> Unit, onNext: () -> Unit
         Text(time(track.durationMs), fontFamily = FontFamily.Monospace, color = Color(design.muted), fontSize = 11.sp)
         Action("NEXT", enabled = available && !selected, onClick = onNext)
         Action("EDIT", onClick = onEdit)
+        if (onOpenNowPlaying != null) {
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                Action("•••") { menuOpen = true }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(t("Now playing")) }, enabled = available, onClick = { menuOpen = false; onOpenNowPlaying() })
+                    onMoveUp?.let { action -> DropdownMenuItem(text = { Text(t("Move up")) }, onClick = { menuOpen = false; action() }) }
+                    onMoveDown?.let { action -> DropdownMenuItem(text = { Text(t("Move down")) }, onClick = { menuOpen = false; action() }) }
+                    onRemove?.let { action -> DropdownMenuItem(text = { Text(t("Remove from queue")) }, onClick = { menuOpen = false; action() }) }
+                }
+            }
+        }
     }
 }
 
@@ -358,40 +394,6 @@ private fun TrackRow(track: DesktopTrack, onPlay: () -> Unit, onNext: () -> Unit
                 Action("ARTWORK",enabled=saved!=null){work("Finding cover..."){val updated=MetadataServices.artwork(actual,store);store.edit(updated);player.refreshTrack(updated);"Artwork saved"}}
             }
             Text("Measured LUFS: "+(actual.lufs?.toString()?:"not measured")+" / True peak: "+(actual.truePeak?.toString()?:"-"),color=Muted,fontSize=12.sp)
-        }
-    }
-}
-
-@Composable fun QueuePage(state:DesktopPlaybackState,library:DesktopLibrary,player:DesktopPlayback){
-    val design = LocalDesign.current
-    val accent = LocalAccent.current
-    Header("QUEUE",state.queue.size.toString()+" tracks")
-    if(state.queue.isEmpty()) {
-        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text(t("Play a track to build a queue"),color=Color(design.muted)) }
-        return
-    }
-    val listState = rememberLazyListState()
-    LazyColumn(state=listState,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-        itemsIndexed(state.queue,key={_,id->id}) { index,id ->
-            val track = player.queueTrack(id) ?: state.track?.takeIf { it.id==id }
-            val selected = id==state.track?.id
-            val motion = LocalMotionSettings.current
-            Row(Modifier.fillMaxWidth().animateItem(placementSpec=if(motion.enabled(MotionEffect.QUEUE_DRAG))motion.tween(MotionEffect.QUEUE_DRAG)else null)
-                .clip(RoundedCornerShape(10.dp)).background(LocalPanel.current)
-                .border(1.dp,if(selected)accent.copy(alpha=.65f)else Color.Transparent,RoundedCornerShape(10.dp)).padding(9.dp),
-                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("%02d".format(index+1),fontFamily=FontFamily.Monospace,color=if(selected)accent else Color(design.muted),fontSize=11.sp)
-                Cover(track,Modifier.size(42.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(track?.title?:t("Unavailable track"),color=if(selected)accent else Color(design.text),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal)
-                    Text(track?.artist.orEmpty(),color=Color(design.muted),fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
-                Action("PLAY",enabled=track!=null){player.playQueueItem(id)}
-                Action("↑",enabled=index>0){player.moveQueue(id,-1)}
-                Action("↓",enabled=index<state.queue.lastIndex){player.moveQueue(id,1)}
-                Action("NEXT",enabled=!selected&&track!=null){player.enqueue(id,true)}
-                Action("REMOVE",enabled=!selected){player.removeFromQueue(id)}
-            }
         }
     }
 }

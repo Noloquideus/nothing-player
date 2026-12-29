@@ -629,6 +629,8 @@
   "No match found by available sources": "Доступные источники ничего не нашли",
   "No matches in the selected sources. Try a shorter title or another source.": "В выбранных источниках нет совпадений. Попробуйте более короткое название или другой источник.",
   "No MP3 files in the selected folder": "В выбранной папке нет MP3",
+  "Current queue": "Текущая очередь",
+  "Now playing": "Сейчас играет",
   "No queue selected": "Очередь не выбрана",
   "No songs yet. Add them from your local library.": "Песен пока нет. Добавьте их из локальной библиотеки.",
   "No stations found": "Станции не найдены",

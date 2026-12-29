@@ -22,6 +22,7 @@ internal data class DesktopBrowseScope(val mode: String, val filter: String, val
 /** Survives navigation. The normal track-list bookmarks also survive a process restart. */
 internal class DesktopBrowseSession(initial: DesktopPrefs, private val savePrefs: ((DesktopPrefs) -> DesktopPrefs) -> Unit) {
     val query = mutableStateOf("")
+    val queueQuery = mutableStateOf("")
     val sort = mutableStateOf(initial.librarySort.takeIf { it in desktopSorts } ?: "Title")
     val mode = mutableStateOf("Tracks")
     val filter = mutableStateOf("")

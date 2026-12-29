@@ -64,7 +64,7 @@ fun queueOrder(tracks:List<DesktopTrack>,kind:QueueKind,seedId:String?,target:So
     soundAxes.forEachIndexed{i,name->ValueSlider(name,target.axes[i].toFloat(),0f..100f){v->set(target.copy(axes=target.axes.toMutableList().apply{this[i]=v.toInt()}))}}
     if(tempo)ValueSlider("Target BPM",target.bpm.toFloat(),60f..200f){set(target.copy(bpm=it.toInt()))}
 }
-@Composable fun QueueBuilderPage(library:DesktopLibrary,playing:DesktopPlaybackState,player:DesktopPlayback,store:LibraryStore){
+@Composable fun QueueBuilderPage(library:DesktopLibrary,playing:DesktopPlaybackState,player:DesktopPlayback,store:LibraryStore,openQueue:()->Unit={}){
     var kind by remember{mutableStateOf(QueueKind.ORIGINAL)}
     var target by remember{mutableStateOf(SoundTarget())}
     var seed by remember{mutableStateOf(playing.track?.id?:library.tracks.firstOrNull{it.dna!=null}?.id.orEmpty())}
@@ -78,13 +78,13 @@ fun queueOrder(tracks:List<DesktopTrack>,kind:QueueKind,seedId:String?,target:So
             if(kind==QueueKind.CUSTOM)TargetSliders(target,{target=it;generated=false})
             Action("GENERATE QUEUE",filled=true){result=queueOrder(library.tracks,kind,seed,target);generated=true}
             if(generated&&result.isEmpty())Text(t("No eligible tracks. Analyze music in Audio DNA first."),color=Muted)
-            Action("PLAY QUEUE",enabled=result.isNotEmpty()){store.prefs{it.copy(shuffle=false)};player.play(result.first(),result)}
+            Action("PLAY QUEUE",enabled=result.isNotEmpty()){store.prefs{it.copy(shuffle=false)};player.play(result.first(),result);openQueue()}
             Action("SAVE PLAYLIST",enabled=result.isNotEmpty()){store.update{it.copy(playlists=it.playlists+DesktopPlaylist(name="Queue / "+kind.name,tracks=result.map{t->t.id}))}}
             Action("RESET TARGET"){target=SoundTarget();generated=false}
         }
         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
             item{Label("GENERATED / "+result.size)}
-            itemsIndexed(result,key={_,t->t.id}){i,t->Row(Modifier.fillMaxWidth().background(LocalPanel.current).padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text((i+1).toString(),Modifier.width(45.dp),color=Muted);Cover(t,Modifier.size(42.dp));Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(t.title);Text(t.artist,color=Muted,fontSize=11.sp)};Action("PLAY"){player.play(t,result)}}}
+            itemsIndexed(result,key={_,t->t.id}){i,t->Row(Modifier.fillMaxWidth().background(LocalPanel.current).padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text((i+1).toString(),Modifier.width(45.dp),color=Muted);Cover(t,Modifier.size(42.dp));Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(t.title);Text(t.artist,color=Muted,fontSize=11.sp)};Action("PLAY"){store.prefs{it.copy(shuffle=false)};player.play(t,result);openQueue()}}}
         }
     }
 }
