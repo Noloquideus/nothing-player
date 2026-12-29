@@ -4,6 +4,13 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.56] - 2026-12-29
+
+### Fixed
+
+- Import MP3, M4A, AAC, FLAC, WAV, OGG and OPUS files when selecting an audio folder on Android, with the same validation and duplicate protection.
+- Update folder import labels and status messages to describe audio files rather than MP3 only.
+
 ## [0.10.55] - 2026-12-29
 
 ### Changed

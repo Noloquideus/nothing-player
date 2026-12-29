@@ -128,7 +128,7 @@ fun BackupRecoveryScreen(trackRepository: TrackRepository, audioDnaRepository: A
         busy = true
         scope.launch {
             runCatching {
-                trackRepository.importMp3Folder(uri,restoreBackup=true)
+                trackRepository.importAudioFolder(uri,restoreBackup=true)
             }
                 .onSuccess { result -> message = "Restored ${result.imported} tracks · skipped ${result.skipped} duplicates" }
                 .onFailure { message = it.message ?: trNow("Restore failed") }

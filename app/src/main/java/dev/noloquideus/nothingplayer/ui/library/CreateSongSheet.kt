@@ -89,7 +89,7 @@ fun CreateSongSheet(
             ) {
                 AddSection("FROM THIS DEVICE")
                 AddOption(Icons.Default.MusicNote, "Choose audio files", "Import one or more files from your phone.", onPickMp3, primary = true)
-                AddOption(Icons.Default.Folder, "Import a folder", "Add all MP3 files in a folder.", onPickFolder)
+                AddOption(Icons.Default.Folder, "Import a folder", "Import supported audio files from a folder.", onPickFolder)
                 AddSection("FROM THE INTERNET")
                 AddOption(Icons.Default.Search, "Search music sources", "Search by title or artist, then select an audio file.", onClick = { onOpenSources(MusicSource.entries.toSet(), "") })
                 AddOption(Icons.Default.Link, "Import from a link", "Paste a supported link to audio you have permission to use.", onClick = { step = AddSongStep.LINK })

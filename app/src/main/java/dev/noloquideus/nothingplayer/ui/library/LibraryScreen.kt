@@ -204,8 +204,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             listState.libraryScrollAnchor()?.let { viewModel.scrollPositions.save(scrollScope, it) }
         }
     }
-    val mp3Folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { viewModel.closeCreateSong(); viewModel.importMp3Folder(uri) }
+    val audioFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { viewModel.closeCreateSong(); viewModel.importAudioFolder(uri) }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) { viewModel.closeCreateSong(); viewModel.import(uris) }
@@ -266,7 +266,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             }
             folderProgress?.let { (completed, total) -> item(key = "library-import-progress") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (total == 0) "Scanning MP3 folder…" else "Importing MP3: $completed / $total",
+                    Text(if (total == 0) "Scanning audio folder…" else "Importing audio: $completed / $total",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (total > 0) androidx.compose.material3.LinearProgressIndicator(
                         progress = { completed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
@@ -436,7 +436,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             onSearch = viewModel::searchMetadata,
             onSaveMetadata = viewModel::saveMetadata,
             onPickMp3 = { importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
-            onPickFolder = { mp3Folder.launch(null) },
+            onPickFolder = { audioFolder.launch(null) },
             onImportLink = viewModel::startDownloadFromCreate,
             lyricsEnabled = viewModel.lyricsDownloadEnabled,
             onLyricsEnabledChange = viewModel::setLyricsDownloadEnabled,
@@ -522,7 +522,7 @@ private fun EmptyLibrary(onImport: () -> Unit) {
     ) {
         Icon(Icons.Default.GraphicEq, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
         Text(tr("NO TRACKS YET"), style = MaterialTheme.typography.titleLarge)
-        Text(tr("Choose MP3 files stored on this device"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Choose audio files stored on this device"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = onImport) { Text(tr("IMPORT MUSIC")) }
     }
 }

@@ -1113,10 +1113,10 @@ class TrackRepository(
             .put("audioDnaAlgorithmVersion", AUDIO_DNA_ALGORITHM_VERSION).put("files", files).toString())
     }
 
-    /** Import only MP3 files in the selected folder, using its persistent read grant.
+    /** Import supported audio files in the selected folder, using its persistent read grant.
      * Each file is committed independently; originals and existing rows are untouched.
      */
-    suspend fun importMp3Folder(
+    suspend fun importAudioFolder(
         treeUri: Uri,
         restoreBackup: Boolean = false,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
@@ -1126,7 +1126,7 @@ class TrackRepository(
         val root = protection.root(treeUri)
         require(root.isDirectory && root.canRead()) { "Selected folder is not readable" }
         val children = root.listFiles().toList()
-        val files = children.filter { if(restoreBackup) it.isFile&&it.name.orEmpty().substringAfterLast('.').lowercase() in setOf("mp3","m4a","aac","ogg","opus","flac","wav") else isMp3Document(it.name, it.isFile) }
+        val files = children.filter { isAudioDocument(it.name, it.isFile) }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
         val siblings = children.filter { it.isFile }.groupBy { it.name.orEmpty().substringBeforeLast('.').substringBefore(" [lyrics-").lowercase(java.util.Locale.ROOT) }
         var imported = 0
@@ -1271,8 +1271,11 @@ data class ImportResult(val imported: Int, val errors: List<String>)
 data class BackupVerification(val valid: Boolean, val hasManifest: Boolean, val message: String)
 data class FolderImportResult(val imported: Int, val skipped: Int, val errors: List<String>)
 
-internal fun isMp3Document(name: String?, isFile: Boolean): Boolean =
-    isFile && name != null && name.substringBeforeLast('.', "").isNotBlank() && name.endsWith(".mp3", ignoreCase = true)
+private val folderAudioExtensions = setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav")
+
+internal fun isAudioDocument(name: String?, isFile: Boolean): Boolean =
+    isFile && name != null && name.substringBeforeLast('.', "").isNotBlank() &&
+        name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in folderAudioExtensions
 data class MetadataResult(
     val title: String,
     val artist: String,

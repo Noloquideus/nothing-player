@@ -439,16 +439,16 @@ class LibraryViewModel(
     private val _folderImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val folderImportProgress = _folderImportProgress.asStateFlow()
 
-    fun importMp3Folder(uri: Uri) = libraryOperation {
+    fun importAudioFolder(uri: Uri) = libraryOperation {
         _folderImportProgress.value = 0 to 0
         try {
-            val result = repository.importMp3Folder(uri) { completed, total ->
+            val result = repository.importAudioFolder(uri) { completed, total ->
                 _folderImportProgress.value = completed to total
             }
             if (result.imported == 0 && result.skipped == 0 && result.errors.isEmpty()) {
-                trNow("No MP3 files in the selected folder")
+                trNow("No supported audio files in the selected folder")
             } else {
-                "Added ${result.imported} MP3 · ${result.skipped} duplicates · ${result.errors.size} failed" +
+                "Added ${result.imported} tracks · ${result.skipped} duplicates · ${result.errors.size} failed" +
                     (result.errors.firstOrNull()?.let { " · $it" } ?: "")
             }
         } finally { _folderImportProgress.value = null }
