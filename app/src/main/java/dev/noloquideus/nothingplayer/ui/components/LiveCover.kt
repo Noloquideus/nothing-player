@@ -73,7 +73,7 @@ private fun LiveCoverSurface(
     val motion = LocalMotionSettings.current
     val active = motion.enabled(MotionEffect.PLAYING_ARTWORK) && config.style != LiveCoverStyle.OFF
     fun level(value: Float) = if (active && value.isFinite()) (value * config.sensitivity * 1.65f).coerceIn(0f, 1f) else 0f
-    val duration = if (motion.powerSaving) 130 else (1000 / motion.visualizationFps.coerceIn(15, 60)) * 2
+    val duration = if (motion.powerSaving) 130 else (1000 / dev.noloquideus.nothingplayer.progress.VisualizationFrameRate.normalize(motion.visualizationFps)) * 2
     val bass = animateFloatAsState(level(bands.bass), tween(duration), label = "cover bass")
     val presence = animateFloatAsState(level(bands.presence), tween(duration + 20), label = "cover presence")
     val drums = animateFloatAsState(level(bands.percussion), tween(duration), label = "cover percussion")

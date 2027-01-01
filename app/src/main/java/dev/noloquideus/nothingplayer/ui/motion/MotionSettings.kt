@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import dev.noloquideus.nothingplayer.progress.VisualizationFrameRate
 import kotlin.math.roundToInt
 
 enum class MotionStyle(val label: String, val multiplier: Float) {
@@ -164,7 +165,7 @@ fun MotionProvider(content: @Composable () -> Unit) {
                 sharedTransitions = prefs.getBoolean("shared", true),
                 animatedArtwork = prefs.getBoolean("artwork", true),
                 hapticFeedback = prefs.getBoolean("haptics", true),
-                visualizationFps = prefs.getInt("fps", 30).takeIf { it == 15 || it == 30 || it == 60 } ?: 30,
+                visualizationFps = VisualizationFrameRate.normalize(prefs.getInt("fps", 30)),
                 overrides = readOverrides(prefs),
             ),
         )

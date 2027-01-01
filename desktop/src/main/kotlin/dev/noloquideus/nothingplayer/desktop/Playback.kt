@@ -214,7 +214,7 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
         if(_pureRequested.value){if(runPure(token,first,offset,countStart)||token!=generation.get()||closed)return;_pureRequested.value=false;publish(token){it.copy(playing=!paused,outputDescription="WASAPI shared / 48 kHz float")}}
         var c:Chain?=null;var secondary:Chain?=null
         var positionBase=offset;var written=0L;var recordedFrames=0L
-        var previousReport=0L;var previousUpdate=0L;var started=!countStart
+        var previousReport=0L; var visualFps=0; var visualPacer=dev.noloquideus.nothingplayer.progress.VisualizationFramePacer(30); var started=!countStart
         fun valid()=token==generation.get()&&!closed
         fun report(force:Boolean=false){
             val current=c?:return
@@ -295,8 +295,9 @@ class DesktopPlayback(private val library:LibraryStore):AutoCloseable {
                         scale(output,prefs.volume)
                         written+=sink.write(output)
                         val now=System.nanoTime()
-                        if(now-previousUpdate>=1_000_000_000L/prefs.motionSettings.visualizationFps.coerceIn(15,60)){
-                            previousUpdate=now
+                        val targetFps=dev.noloquideus.nothingplayer.progress.VisualizationFrameRate.normalize(prefs.motionSettings.visualizationFps)
+                        if(targetFps!=visualFps){visualFps=targetFps; visualPacer=dev.noloquideus.nothingplayer.progress.VisualizationFramePacer(targetFps)}
+                        if(visualPacer.accepts(now)){
                             val played=(positionBase+((written-sink.padding()).coerceAtLeast(0)*1000.0/48000*current.speed).toLong())
                             val frame=analyze(output,played)
                             publish(token){it.copy(positionMs=played.coerceAtMost(current.track.durationMs.takeIf{it>0}?:Long.MAX_VALUE),

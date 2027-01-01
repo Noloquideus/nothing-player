@@ -6,7 +6,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.delay
+import androidx.compose.runtime.withFrameNanos
+import dev.noloquideus.nothingplayer.progress.VisualizationFrameRate
+import dev.noloquideus.nothingplayer.progress.VisualizationFramePacer
 import kotlinx.coroutines.flow.collect
 import kotlin.math.abs
 import kotlin.math.exp
@@ -23,8 +25,8 @@ internal fun visualEnvelope(
 ): State<List<Float>> {
     val motion = LocalMotionSettings.current
     val currentTarget = rememberUpdatedState(target)
-    val fps = motion.visualizationFps.coerceIn(15, 60)
-    val tick = (1000L + fps - 1) / fps
+    val fps = VisualizationFrameRate.normalize(motion.visualizationFps)
+    val period = VisualizationFrameRate.periodNanos(fps)
     val enabled = motion.enabled(effect)
     val duration = motion.duration(effect)
     val easing = motion.tween<Float>(effect).easing
@@ -32,17 +34,22 @@ internal fun visualEnvelope(
     val scale = duration.toFloat() / effect.defaultMillis.coerceAtLeast(1)
     val rise = riseMillis?.let { (it * scale).roundToInt() }
     val fall = fallMillis?.let { (it * scale).roundToInt() }
-    return produceState(target, enabled, tick, duration, easing, streamingEasing, rise, fall, epsilon) {
+    return produceState(target, enabled, fps, duration, easing, streamingEasing, rise, fall, epsilon) {
+        val pacer = VisualizationFramePacer(fps)
         snapshotFlow { currentTarget.value }.collect {
             var destination: List<Float>? = null
             var start = value
-            var since = System.nanoTime()
+            var since = 0L
+            var previous: Long? = null
             do {
+                var now: Long
+                do { now = withFrameNanos { it } } while (!pacer.accepts(now))
+                val deltaNanos = previous?.let { (now - it).coerceAtLeast(1L) } ?: period
+                previous = now
                 val next = currentTarget.value
-                val now = System.nanoTime()
                 if (next != destination) {
                     start = value
-                    since = if (destination == null) now else now - tick * 1_000_000L
+                    since = if (destination == null) now else now - deltaNanos
                     destination = next
                 }
                 value = if (!enabled || duration <= 0 || value.size != next.size) {
@@ -56,7 +63,7 @@ internal fun visualEnvelope(
                         val tau = if (delta > 0) rise else fall
                         if (!delta.isFinite() || abs(delta) <= epsilon || tau <= 0) sample
                         else {
-                            val baseBlend = 1f - exp(-tick.toFloat() / tau)
+                            val baseBlend = 1f - exp(-(deltaNanos / 1_000_000f) / tau)
                             val blend = streamingEasing.transform(baseBlend).coerceIn(.005f, 1f)
                             old + delta * blend
                         }
@@ -72,7 +79,6 @@ internal fun visualEnvelope(
                         }
                     }
                 }
-                delay(tick)
             } while (value != currentTarget.value)
         }
     }

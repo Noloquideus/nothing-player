@@ -21,7 +21,7 @@ class GlyphViewModel(
     private val coordinator: GlyphCoordinator,
     private val scope: CoroutineScope,
 ) {
-    val settings = settingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, GlyphSettings())
+    val settings = settingsRepository.settings.stateIn(scope, SharingStarted.Eagerly, GlyphSettings(phoneProfile = coordinator.controller.detectedProfile ?: GlyphPhoneProfile.DEFAULT))
     val frame = coordinator.engine.frames
     val spectrum = coordinator.engine.spectrum
     val waveform = coordinator.engine.waveform
@@ -29,6 +29,8 @@ class GlyphViewModel(
     val analysisStatus = coordinator.engine.status
     val glyphStatus = coordinator.controller.status
     val detectedProfile = coordinator.controller.detectedProfile
+    val hardwareProfile = dev.noloquideus.nothingplayer.glyph.GlyphPhoneDetection.hardwareProfile
+    val noGlyphModel = dev.noloquideus.nothingplayer.glyph.GlyphPhoneDetection.noGlyphModel
     val presets = combine(presetRepository.presets, settings) { stored, config ->
         GlyphBuiltInPresets.forProfile(config.phoneProfile) + stored.filter { it.supports(config.phoneProfile) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -41,7 +43,7 @@ class GlyphViewModel(
     }
     fun selectCustomPreset(id: String) { scope.launch { settingsRepository.setCustomPresetId(id) } }
     fun clearCustomPresetSelection() { scope.launch { settingsRepository.setCustomPresetId(null) } }
-    fun setPhoneProfile(profile: GlyphPhoneProfile) { scope.launch { settingsRepository.setPhoneProfile(profile) } }
+    fun setPhoneProfile(profile: GlyphPhoneProfile?) { scope.launch { settingsRepository.setPhoneProfile(profile) } }
     fun newPreset(): CustomGlyphPreset = CustomGlyphPreset.blank(presetRepository.createId(), phoneProfile = settings.value.phoneProfile)
     fun copyPreset(preset: CustomGlyphPreset): CustomGlyphPreset = preset.copy(id = presetRepository.createId(), name = preset.name + " copy")
     fun savePreset(preset: CustomGlyphPreset) {

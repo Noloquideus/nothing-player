@@ -1,6 +1,6 @@
 # Nothing Player
 
-Nothing Player is a local MP3 player with audio-reactive Glyph effects through Nothing's official SDK. **Nothing Phone (4a) Pro** is the default 13×13 model; choose another model in Settings → Appearance or Glyph Studio without changing audio or playback configuration.
+Nothing Player is a local MP3 player with audio-reactive Glyph effects through Nothing's official SDK. Android automatically selects the recognized Nothing phone model; **Phone (4a) Pro** remains the fallback 13×13 preview. Choose another model manually in Settings → Appearance or Glyph Studio without changing audio or playback configuration. Windows offers the same model-specific previews, not hardware control.
 
 | Device | Glyph hardware |
 | --- | --- |

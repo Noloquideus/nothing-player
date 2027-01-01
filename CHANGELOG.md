@@ -4,6 +4,13 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.58] - 2027-01-02
+
+### Added
+
+- Add a 120 FPS visualization target, with frame pacing tied to display callbacks on Android.
+- Model-specific Glyph rear-panel previews and automatic Android phone selection; preserve manual overrides and keep unsupported phones preview-only.
+
 ## [0.10.57] - 2027-01-02
 
 ### Added

@@ -13,4 +13,5 @@ data class GlyphSettings(
     val nightMode: Boolean = true,
     val nightIntensity: Float = 0.35f,
     val phoneProfile: GlyphPhoneProfile = GlyphPhoneProfile.DEFAULT,
+    val autoPhoneProfile: Boolean = true,
 )

@@ -239,12 +239,13 @@ internal fun VisualizationFpsExample() {
     var replay by remember { mutableIntStateOf(1) }
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(fps, replay) {
-        val started = System.nanoTime()
-        val tick = (1000L + fps - 1) / fps
+        val pacer = dev.noloquideus.nothingplayer.progress.VisualizationFramePacer(fps)
+        val started = androidx.compose.runtime.withFrameNanos { it }
+        var age: Float
         do {
-            val age = (System.nanoTime() - started) / 1_000_000f
-            phase = age / 220f
-            kotlinx.coroutines.delay(tick)
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            age = (now - started) / 1_000_000f
+            if (pacer.accepts(now)) phase = age / 220f
         } while (age < 3000f)
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

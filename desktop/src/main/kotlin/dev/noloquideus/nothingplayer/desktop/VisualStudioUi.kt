@@ -35,7 +35,8 @@ private val desktopMotionEffects = setOf(MotionEffect.NAV_TABS,MotionEffect.NAV_
             Choice("Global motion",choice.style,MotionStyle.entries,{it.label}){update(choice.copy(style=it))}
             Toggle("Animated artwork",choice.animatedArtwork){update(choice.copy(animatedArtwork=it))}
             Toggle("Shared transitions",choice.sharedTransitions){update(choice.copy(sharedTransitions=it))}
-            Choice("Music visual FPS",choice.visualizationFps,listOf(15,30,60)){update(choice.copy(visualizationFps=it))}
+            Choice("Music visual FPS",choice.visualizationFps,dev.noloquideus.nothingplayer.progress.VisualizationFrameRate.options){update(choice.copy(visualizationFps=it))}
+            Text(t("Actual frame rate depends on your display and performance."),color=Muted,fontSize=11.sp)
             Choice("Group",group,groups){group=it}
             Action("RESET ALL"){reset=true}
             Label("LIVE PREVIEW")
@@ -81,8 +82,9 @@ internal fun glyphFrame(signal:AudioAnalysisFrame,mode:GlyphMode,custom:CustomGl
     signal.spectrum.forEachIndexed{i,v->fft[(i+1)*2]=(v.coerceIn(0f,1f)*127f).toInt().toByte()}
     return if(custom!=null)GlyphFrameRenderer.custom(custom,wave,fft) else GlyphFrameRenderer.render(mode,wave,fft)
 }
-@Composable fun GlyphMatrix(frame:GlyphFrame,intensity:Float,modifier:Modifier=Modifier){
+@Composable fun GlyphMatrix(frame:GlyphFrame,intensity:Float,modifier:Modifier=Modifier,profile:GlyphPhoneProfile=GlyphPhoneProfile.DEFAULT){
     Canvas(modifier){
+        if(profile!=GlyphPhoneProfile.DEFAULT){drawGlyphPhoneSchematic(frame,profile,intensity);return@Canvas}
         val cell=size.minDimension/frame.width;val left=(size.width-cell*frame.width)/2;val top=(size.height-cell*frame.height)/2
         frame.brightness.forEachIndexed{i,v->
             val center=androidx.compose.ui.geometry.Offset(left+(i%frame.width+.5f)*cell,top+(i/frame.width+.5f)*cell)
@@ -99,23 +101,25 @@ internal fun glyphFrame(signal:AudioAnalysisFrame,mode:GlyphMode,custom:CustomGl
     var sensitivity by remember{mutableStateOf(.75f)}
     var smoothing by remember{mutableStateOf(.35f)}
     val mode=runCatching{GlyphMode.valueOf(prefs.glyphMode)}.getOrDefault(GlyphMode.BEAT)
-    val compatible=prefs.glyphPresets.filter{it.supports(GlyphPhoneProfile.DEFAULT)&&it.mask.size==169}
+    val profile=GlyphPhoneProfile.fromStored(prefs.glyphPhoneProfile)
+    val compatible=GlyphBuiltInPresets.forProfile(profile)+prefs.glyphPresets.filter{it.supports(profile)}
     val picked=compatible.firstOrNull{it.id==prefs.glyphPresetId}
     val signal=if(demo&&!playing.playing)AudioAnalysisFrame(spectrum=List(48){(.5f+.45f*sin(it*.33f)).coerceIn(0f,1f)},waveform=List(96){.8f*sin(it*.2f)},rms=.5f,bass=.6f) else playing.signal
     val frame=remember(signal,mode,picked){glyphFrame(signal,mode,picked)}
-    Header("GLYPH STUDIO","Original 13 x 13 audio-reactive matrix renderer / Windows virtual display")
+    Header("GLYPH STUDIO","Model-specific audio-reactive preview / Windows virtual display")
     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(14.dp)){
         CardPanel(Modifier.weight(1f).verticalScroll(rememberScrollState())){
-            GlyphMatrix(frame,prefs.glyphIntensity,Modifier.fillMaxWidth().height(260.dp))
+            GlyphMatrix(frame,prefs.glyphIntensity,Modifier.fillMaxWidth().height(300.dp),profile)
+            Choice("Glyph phone model",profile,GlyphPhoneProfile.entries,{it.title}){model->store.prefs{p->p.copy(glyphPhoneProfile=model.name,glyphPresetId=null)}}
             Choice("Pattern",mode,GlyphMode.entries){store.prefs{p->p.copy(glyphMode=it.name,glyphPresetId=null)}}
             ValueSlider("Brightness",prefs.glyphIntensity,0f..1f){store.prefs{p->p.copy(glyphIntensity=it)}}
             Toggle("Demo when idle",demo){demo=it}
-            Text(t("Uses the same matrix patterns as Android. No physical Nothing phone LEDs are controlled from Windows."),color=Muted,fontSize=12.sp)
+            Text(t("Uses the same Glyph models as Android. Windows is preview-only."),color=Muted,fontSize=12.sp)
             Choice("Custom",""+(picked?.name?:"None"),listOf("None")+compatible.map{it.name}){n->store.prefs{p->p.copy(glyphPresetId=compatible.firstOrNull{it.name==n}?.id)}}
-            if(picked!=null){Action("EDIT PRESET"){mask=picked.mask;reaction=picked.reaction;sensitivity=picked.sensitivity;smoothing=picked.smoothing;name=picked.name};Action("REMOVE PRESET"){store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==picked.id},glyphPresetId=null)}}}
+            if(picked!=null&&!GlyphBuiltInPresets.isBuiltIn(picked.id)&&picked.mask.size==169&&picked.editorProfile==GlyphPhoneProfile.DEFAULT){Action("EDIT PRESET"){mask=picked.mask;reaction=picked.reaction;sensitivity=picked.sensitivity;smoothing=picked.smoothing;name=picked.name};Action("REMOVE PRESET"){store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==picked.id},glyphPresetId=null)}}}
         }
         CardPanel(Modifier.weight(1f).verticalScroll(rememberScrollState())){
-            Label("PRESET EDITOR")
+            Label("PORTABLE PRESET EDITOR · 13 × 13")
             Column(horizontalAlignment=Alignment.CenterHorizontally){
                 repeat(13){y->Row{repeat(13){x->val at=y*13+x;Box(Modifier.size(21.dp).padding(1.dp).clip(RoundedCornerShape(3.dp)).background(if(mask[at]>.5f)Color.White else Color(0xff303030)).clickable{mask=mask.toMutableList().apply{this[at]=if(this[at]>.5f)0f else 1f}})}}}
             }
@@ -124,7 +128,7 @@ internal fun glyphFrame(signal:AudioAnalysisFrame,mode:GlyphMode,custom:CustomGl
             Choice("Reaction",reaction,GlyphReaction.entries){reaction=it}
             ValueSlider("Sensitivity",sensitivity,.05f..1f){sensitivity=it}
             ValueSlider("Smoothing",smoothing,0f..0.95f){smoothing=it}
-            Action("SAVE PRESET",enabled=name.isNotBlank()){val preset=CustomGlyphPreset(compatible.firstOrNull{it.name==name}?.id?:UUID.randomUUID().toString(),name,mask,reaction,sensitivity,smoothing).normalized()?:return@Action;store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==preset.id}+preset,glyphPresetId=preset.id)}}
+            Action("SAVE PRESET",enabled=name.isNotBlank()){val preset=CustomGlyphPreset(prefs.glyphPresets.firstOrNull{it.name==name&&it.editorProfile==GlyphPhoneProfile.DEFAULT}?.id?:UUID.randomUUID().toString(),name,mask,reaction,sensitivity,smoothing).normalized()?:return@Action;store.prefs{p->p.copy(glyphPresets=p.glyphPresets.filterNot{it.id==preset.id}+preset,glyphPresetId=preset.id)}}
         }
     }
 }

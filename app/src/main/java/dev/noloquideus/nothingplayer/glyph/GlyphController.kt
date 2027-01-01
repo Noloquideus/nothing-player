@@ -43,7 +43,7 @@ class GlyphController(context: Context) : GlyphDevice {
     private val main = Handler(Looper.getMainLooper())
     private val matrixManager by lazy { GlyphMatrixManager.getInstance(appContext) }
     private val zoneManager by lazy { GlyphManager.getInstance(appContext) }
-    override val detectedProfile: GlyphPhoneProfile? by lazy { detectPhone() }
+    override val detectedProfile: GlyphPhoneProfile? get() = GlyphPhoneDetection.profile
     private val _status = MutableStateFlow<GlyphStatus>(GlyphStatus.Disabled)
     override val status: StateFlow<GlyphStatus> = _status.asStateFlow()
     private var profile = GlyphPhoneProfile.DEFAULT
@@ -85,7 +85,7 @@ class GlyphController(context: Context) : GlyphDevice {
     override fun initializeIfSupported() {
         main.post {
             if (initialized || !visible || !systemEnabled) return@post
-            val detected = detectedProfile
+            val detected = GlyphPhoneDetection.hardwareProfile
             if (!profile.hasHardwareSdk || detected == null) {
                 _status.value = GlyphStatus.UnsupportedDevice
                 return@post
@@ -227,21 +227,6 @@ class GlyphController(context: Context) : GlyphDevice {
         releaseHardware()
         _status.value = GlyphStatus.Error(error.message ?: fallback)
     }
-
-    private fun detectPhone(): GlyphPhoneProfile? = runCatching {
-        when {
-            Common.is25111p() -> GlyphPhoneProfile.PHONE_4A_PRO
-            Common.is23112() -> GlyphPhoneProfile.PHONE_3
-            Common.is25131() -> GlyphPhoneProfile.PHONE_4B
-            Common.is25111() -> GlyphPhoneProfile.PHONE_4A
-            Common.is24111() -> GlyphPhoneProfile.PHONE_3A
-            Common.is23113() -> GlyphPhoneProfile.PHONE_2A_PLUS
-            Common.is23111() -> GlyphPhoneProfile.PHONE_2A
-            Common.is22111() -> GlyphPhoneProfile.PHONE_2
-            Common.is20111() -> GlyphPhoneProfile.PHONE_1
-            else -> null
-        }
-    }.getOrNull()
 
     private fun firmwareDate(): Int? = DATE_REGEX.find(Build.VERSION.INCREMENTAL)?.value?.toIntOrNull()
 

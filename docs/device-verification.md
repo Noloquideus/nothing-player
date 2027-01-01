@@ -48,7 +48,7 @@ Use only a public test video whose audio you own or are authorized to download.
 
 ## Glyph Matrix
 
-- [ ] Verify that the default selected model is Phone (4a) Pro and that changing the profile affects Glyph only.
+- [ ] Verify that Auto detects Phone (4a) Pro, channel previews change when manually selecting another model, and returning to Auto restores the detected phone. Changing the profile affects Glyph only.
 - [ ] Select the matching device, verify 13×13 or 25×25 Matrix output, or all documented zones for Phone (1), (2), (2a), (2a) Plus, (3a), (3a) Pro, (4a) and (4b).
 - [ ] Verify each of the three built-in presets, copy one and create a custom native pattern. Select a single zone/pixel and confirm that no unrelated zone/pixel lights up.
 - [ ] Select a mismatched device and confirm preview remains available while physical output stops; select the matching device again and confirm it reconnects. Phone (3a) Lite is preview-only.
@@ -70,3 +70,5 @@ Use only a public test video whose audio you own or are authorized to download.
 - [ ] On a non-Nothing device/emulator, confirm playback works and Glyph Studio reports unsupported hardware.
 - [ ] On firmware older than `20250801`, confirm Glyph Studio asks for a system update rather than attempting direct rendering.
 - [ ] Re-enable Glyph debug mode after its 48-hour expiry and confirm the app reconnects on the next playback session.
+
+Model identification uses the [Google Play device catalogue](https://storage.googleapis.com/play_public/supported_devices.csv) and hardware authorization remains gated by the [official Glyph SDK](https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit) / [Glyph Matrix SDK](https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit). The vector rear panels are illustrative, channel-indexed previews, not official product images. Phone (3a) Lite is preview-only; Phone (4c) has no documented Glyph interface and does not receive hardware frames.

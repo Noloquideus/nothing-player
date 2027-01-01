@@ -2180,11 +2180,14 @@ private fun MotionPage(onOpenLab: () -> Unit) {
     }
     }
     SettingsSectionLabel(motionLabel("STUDIO VISUALIZATIONS", "ВИЗУАЛИЗАЦИИ STUDIO"))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(15, 30, 60).forEach { fps ->
-            SettingsChoice("$fps FPS", settings.visualizationFps == fps, Modifier.weight(1f)) { update(settings.copy(visualizationFps = fps)) }
+    dev.noloquideus.nothingplayer.progress.VisualizationFrameRate.options.chunked(2).forEach { rates ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            rates.forEach { fps ->
+                SettingsChoice("$fps FPS", settings.visualizationFps == fps, Modifier.weight(1f)) { update(settings.copy(visualizationFps = fps)) }
+            }
         }
     }
+    SettingsNote("Actual frame rate depends on your display and performance.")
     SettingsPanel { VisualizationFpsExample() }
     SettingsSectionLabel(tr("RESET"))
     MotionResetAllButton()

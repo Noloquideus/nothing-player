@@ -2042,5 +2042,10 @@
   "YouTube, SoundCloud or supported music link": "YouTube, SoundCloud или другая поддерживаемая ссылка",
   "LOAD TRACK DETAILS": "ЗАГРУЗИТЬ ДАННЫЕ ТРЕКА",
   "Reading SoundCloud details...": "Читаем данные SoundCloud...",
-  "Track details unavailable. You can still open SoundCloud or choose a file.": "Данные трека недоступны. Можно открыть SoundCloud или выбрать файл."
+  "Track details unavailable. You can still open SoundCloud or choose a file.": "Данные трека недоступны. Можно открыть SoundCloud или выбрать файл.",
+  "Actual frame rate depends on your display and performance.": "Фактическая частота кадров зависит от экрана и производительности.",
+  "Auto detect": "Автоопределение",
+  "Detected phone": "Обнаруженный телефон",
+  "No supported Glyph phone": "Нет поддерживаемого Glyph-устройства",
+  "Unknown device": "Неизвестное устройство"
 }

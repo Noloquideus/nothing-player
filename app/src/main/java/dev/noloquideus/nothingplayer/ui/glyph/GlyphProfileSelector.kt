@@ -29,9 +29,13 @@ internal fun GlyphProfileSelector(viewModel: GlyphViewModel) {
         Text(tr("Glyph phone model"), style = MaterialTheme.typography.titleMedium)
         Box(Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("${profile.title} / ${profile.description()}")
+                Text((if (settings.autoPhoneProfile) tr("Auto detect") + " · " else "") + "${profile.title} / ${profile.description()}")
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(text = { Text(tr("Auto detect") + " · " + (detected?.title ?: tr("No supported Glyph phone"))) }, onClick = {
+                    expanded = false
+                    viewModel.setPhoneProfile(null)
+                })
                 GlyphPhoneProfile.entries.forEach { model ->
                     DropdownMenuItem(text = { Text("${model.title} / ${model.description()}") }, onClick = {
                         expanded = false
@@ -40,12 +44,13 @@ internal fun GlyphProfileSelector(viewModel: GlyphViewModel) {
                 }
             }
         }
+        Text(tr("Detected phone") + ": " + (detected?.title ?: viewModel.noGlyphModel ?: tr("Unknown device")), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(tr("Changes Glyph only; playback and other settings are unchanged."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!profile.hasHardwareSdk) {
             Text(tr("Preview only: this model has no supported public Glyph SDK."), color = MaterialTheme.colorScheme.error)
-        } else if (!profile.matchesDevice(detected)) {
+        } else if (!profile.matchesDevice(viewModel.hardwareProfile)) {
             Text(tr("Preview only on this device. Choose the detected phone to control its lights."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            detected?.let { TextButton(onClick = { viewModel.setPhoneProfile(it) }) { Text(tr("Use detected phone") + ": " + it.title) } }
+            detected?.let { TextButton(onClick = { viewModel.setPhoneProfile(null) }) { Text(tr("Use detected phone") + ": " + it.title) } }
         }
     }
 }
