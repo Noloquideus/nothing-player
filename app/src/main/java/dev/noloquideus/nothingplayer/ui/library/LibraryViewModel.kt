@@ -114,6 +114,7 @@ class LibraryViewModel(
     val audioVariants = _audioVariants.asStateFlow()
     private var audioVariantsJob: Job? = null
     private val dismissedDownload = MutableStateFlow<java.util.UUID?>(null)
+    private val requestedDownload = MutableStateFlow<java.util.UUID?>(null)
     private val _downloadSheetOpen = MutableStateFlow(false)
     val downloadSheetOpen = _downloadSheetOpen.asStateFlow()
     private val _metadataSearchOpen = MutableStateFlow(false)
@@ -138,7 +139,10 @@ class LibraryViewModel(
     val selectedArtistId = _selectedArtistId.asStateFlow()
     private val _artistUiState = MutableStateFlow(ArtistUiState())
     val artistUiState = _artistUiState.asStateFlow()
-    val downloadState: StateFlow<DownloadUiState> = combine(downloads.observe(), dismissedDownload) { state, dismissed ->
+    val downloadState: StateFlow<DownloadUiState> = combine(
+        requestedDownload.flatMapLatest { id -> if (id == null) downloads.observe() else downloads.observe(id) },
+        dismissedDownload,
+    ) { state, dismissed ->
         if (state.id == dismissed) DownloadUiState() else state
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
     val lyricsDownloadEnabled: Boolean get() = downloads.lyricsDownloadEnabled()
@@ -322,7 +326,8 @@ class LibraryViewModel(
         val identity = musicIdentity(result.title, result.artist)
         val matchingUri = identity?.let { key -> allTracks.value.firstOrNull { musicIdentity(it.title, it.artist) == key }?.uri }
         runCatching { downloads.enqueueResult(result, _sourceUiState.value.targetTrackUri ?: matchingUri) }
-            .onSuccess {
+            .onSuccess { id ->
+                requestedDownload.value = id
                 dismissedDownload.value = null
                 _sourceUiState.update { it.copy(open = false) }
                 _createSongOpen.value = false
@@ -567,7 +572,10 @@ class LibraryViewModel(
     fun togglePlayPause() = playback.togglePlayPause()
     fun openDownload() { _downloadSheetOpen.value = true }
     fun closeDownload() {
-        downloadState.value.id?.takeUnless { downloadState.value.isActive }?.let { dismissedDownload.value = it }
+        downloadState.value.id?.takeUnless { downloadState.value.isActive }?.let {
+            dismissedDownload.value = it
+            requestedDownload.value = null
+        }
         _downloadSheetOpen.value = false
     }
     fun startDownload(url: String) { enqueueDownload(url) }
@@ -576,8 +584,14 @@ class LibraryViewModel(
         if (started) closeCreateSong()
         return started
     }
-    private fun enqueueDownload(url: String): Boolean = runCatching { downloads.enqueue(url) }
-        .onSuccess {
+    fun addAudioVariantFromLink(track: Track, url: String): Boolean {
+        if (_editingTrack.value?.uri != track.uri || downloadState.value.isActive || _downloadSheetOpen.value) return false
+        return enqueueDownload(url, track.uri)
+    }
+    private fun enqueueDownload(url: String, replacementTrackUri: String? = null): Boolean =
+        runCatching { downloads.enqueue(url, replacementTrackUri) }
+        .onSuccess { id ->
+            requestedDownload.value = id
             dismissedDownload.value = null
             _downloadSheetOpen.value = true
         }

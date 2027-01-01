@@ -25,8 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.data.MetadataResult
 import dev.noloquideus.nothingplayer.download.MusicSource
-import dev.noloquideus.nothingplayer.download.PublicAudioPageProvider
-import dev.noloquideus.nothingplayer.download.YoutubeUrl
+import dev.noloquideus.nothingplayer.download.AudioImportUrl
+import dev.noloquideus.nothingplayer.download.SoundCloudImportUrl
+import dev.noloquideus.nothingplayer.ui.download.SoundCloudImportDialog
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.ui.components.ArtworkImage
 import dev.noloquideus.nothingplayer.settings.tr
@@ -98,11 +99,13 @@ fun CreateSongSheet(
                 Text(tr("Audio imports stay in your local library."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AddSongStep.LINK -> {
-                val valid = remember(url) {
-                    val value = url.trim()
-                    YoutubeUrl.parse(value).isSuccess || PublicAudioPageProvider().supports(value)
-                }
+                val valid = remember(url) { AudioImportUrl.supports(url) }
+                val soundCloud = remember(url) { SoundCloudImportUrl.parse(url) }
+                var showSoundCloud by remember(url) { mutableStateOf(false) }
                 var failed by remember(url) { mutableStateOf(false) }
+                val start: () -> Unit = {
+                    if (soundCloud != null) showSoundCloud = true else failed = !onImportLink(url.trim())
+                }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(tr("Paste a supported music link"), style = MaterialTheme.typography.titleLarge)
                     Text(tr("The song is imported only after the audio file passes validation. Download only audio you have permission to use."),
@@ -111,11 +114,12 @@ fun CreateSongSheet(
                         value = url, onValueChange = { url = it }, label = { Text(tr("Supported link")) },
                         placeholder = { Text("https://…") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { if (valid) failed = !onImportLink(url.trim()) }),
+                        keyboardActions = KeyboardActions(onDone = { if (valid) start() }),
                         isError = url.isNotBlank() && !valid || failed,
                         supportingText = {
-                            if (url.isNotBlank() && !valid) Text(tr("Use YouTube, MP3Party, Muzofond or Hitmo track link"))
+                            if (url.isNotBlank() && !valid) Text(tr("Use a supported music link"))
                             else if (failed) Text(tr("Could not start import. Check the link and try again."))
+                            else if (soundCloud != null) Text(tr("SoundCloud: download from the official page if the artist permits it, then attach the file."))
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -126,9 +130,14 @@ fun CreateSongSheet(
                         }
                         Switch(checked = findLyrics, onCheckedChange = { findLyrics = it; onLyricsEnabledChange(it) })
                     }
-                    Button(onClick = { failed = !onImportLink(url.trim()) }, enabled = valid,
-                        modifier = Modifier.fillMaxWidth()) { Text(tr("DOWNLOAD MP3")) }
+                    Button(onClick = start, enabled = valid,
+                        modifier = Modifier.fillMaxWidth()) { Text(tr(if (soundCloud != null) "OPEN SOUNDCLOUD DOWNLOAD" else "DOWNLOAD AUDIO")) }
                 }
+                if (showSoundCloud && soundCloud != null) SoundCloudImportDialog(
+                    page = soundCloud,
+                    onChooseFile = { showSoundCloud = false; onPickMp3() },
+                    onDismiss = { showSoundCloud = false },
+                )
             }
             AddSongStep.DETAILS -> Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),

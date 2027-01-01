@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.data.LibraryDoctorPolicy
 import dev.noloquideus.nothingplayer.equalizer.EqualizerSettingsCodec
 import dev.noloquideus.nothingplayer.lyrics.LrcParser
+import dev.noloquideus.nothingplayer.download.SoundCloudImportUrl
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.flow.map
@@ -207,7 +208,7 @@ internal fun LibraryPage(library: DesktopLibrary, store: LibraryStore, player: D
         }
     }
     if(newPlaylist)AlertDialog(onDismissRequest={newPlaylist=false},title={Text(t("New playlist"))},text={OutlinedTextField(playlistName,{playlistName=it},label={Text(t("Name"))})},confirmButton={TextButton(onClick={if(playlistName.isNotBlank()){store.update{it.copy(playlists=it.playlists+DesktopPlaylist(name=playlistName.trim()))};newPlaylist=false;playlistName=""}}){Text(t("Create"))}},dismissButton={TextButton(onClick={newPlaylist=false}){Text(t("Cancel"))}})
-    edit?.let{TrackEditor(it,library,store,player,work){edit=null}}
+    edit?.let{ selected -> TrackEditor(library.tracks.firstOrNull { it.id == selected.id } ?: selected,library,store,player,work){edit=null}}
     editPlaylist?.let{id->library.playlists.firstOrNull{it.id==id}?.let{PlaylistEditor(it,library,store,work){editPlaylist=null}}}
     artistCover?.let{artist->ArtworkCropDialog(store,library.artistCovers[artist],work,{path->store.update{it.copy(artistCovers=if(path==null)it.artistCovers-artist else it.artistCovers+(artist to path))};artistCover=null},{artistCover=null})}
 }
@@ -307,37 +308,127 @@ private fun TrackRow(track: DesktopTrack, onPlay: () -> Unit, onNext: () -> Unit
     var progressOverride by remember{mutableStateOf(track.progressOverride?:"Global")}
     var glyph by remember{mutableStateOf(track.glyphMode?:"Global")}
     var glyphIntensity by remember{mutableStateOf(track.glyphIntensity?:.75f)}
-    AlertDialog(onDismissRequest=close,title={Text(t("Edit track"))},text={
-        Column(Modifier.heightIn(max=530.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Cover(track.copy(cover=cover),Modifier.size(90.dp))
-                Column{Action("Choose / crop cover"){crop=true}
-                    Action("Remove cover"){cover=null}}
+    var section by remember(track.id) { mutableStateOf("Details") }
+    var link by remember(track.id) { mutableStateOf("") }
+    var authorized by remember(track.id, link) { mutableStateOf(false) }
+    val soundCloud = remember(link) { SoundCloudImportUrl.parse(link) }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var linkError by remember(link) { mutableStateOf(false) }
+    fun chooseVariantFile() {
+        chooseFiles { files ->
+            files.firstOrNull()?.let { file ->
+                work("Validating audio variant...") {
+                    val latest = store.state.value.tracks.firstOrNull { it.id == track.id } ?: error("Track no longer exists")
+                    val updated = AudioVariants.add(latest, file, store)
+                    store.edit(updated); player.refreshTrack(updated)
+                    "Audio variant attached"
+                }
             }
-            OutlinedTextField(title,{title=it},label={Text(t("Title"))},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(artist,{artist=it},label={Text(t("Artist"))},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(album,{album=it},label={Text(t("Album"))},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(lyrics,{lyrics=it},label={Text(t("Lyrics"))},modifier=Modifier.fillMaxWidth().height(100.dp))
-            OutlinedTextField(lrc,{lrc=it},label={Text(t("Synced LRC"))},modifier=Modifier.fillMaxWidth().height(100.dp))
-            Label("AUDIO VARIANTS")
-            Text(if(File(track.address).isFile)File(track.address).name else "No attached audio",color=Muted)
-            Action("ATTACH AUDIO FILE"){chooseFiles{files->work("Validating audio variant..."){val latest=store.state.value.tracks.firstOrNull{it.id==track.id}?:track;val updated=AudioVariants.add(latest,files.first(),store);store.edit(updated);player.refreshTrack(updated);"Audio variant attached"}};close()}
-            track.variants.forEach{variant->
-                Row(verticalAlignment=Alignment.CenterVertically){Text(variant.label,Modifier.weight(1f),fontSize=12.sp);Action(if(variant.id==track.activeVariantId)"ACTIVE" else "SELECT",enabled=variant.id!=track.activeVariantId){work("Switching audio variant..."){val updated=AudioVariants.activate(track,variant.id);store.edit(updated);player.refreshTrack(updated);"Variant selected"};close()}}
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(t("Edit track")) },
+        text = {
+            Column(Modifier.widthIn(min = 420.dp).heightIn(max = 530.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardPanel(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Cover(track.copy(cover = cover), Modifier.size(72.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(title.ifBlank { t("Untitled track") }, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(artist, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Label(if (File(track.address).isFile) "AUDIO READY" else "NO AUDIO ATTACHED")
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Details", "Audio", "Lyrics", "Playback").forEach { pane ->
+                        Action(pane, filled = section == pane) { section = pane }
+                    }
+                }
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (section) {
+                        "Details" -> CardPanel(Modifier.fillMaxWidth()) {
+                            Label("METADATA")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Action("Choose / crop cover") { crop = true }
+                                Action("Remove cover") { cover = null }
+                            }
+                            OutlinedTextField(title, { title = it }, label = { Text(t("Title")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(artist, { artist = it }, label = { Text(t("Artist")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(album, { album = it }, label = { Text(t("Album")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            if (library.playlists.isNotEmpty()) Choice("Add to", "Select", listOf("Select") + library.playlists.map { it.name }) { name ->
+                                if (name != "Select") store.update { lib -> lib.copy(playlists = lib.playlists.map { if (it.name == name) it.copy(tracks = (it.tracks + track.id).distinct()) else it }) }
+                            }
+                            Action("Find cover") { work("Searching artwork...") { store.edit(MetadataServices.artwork(track.copy(title = title, artist = artist, album = album), store)); "Cover saved" }; close() }
+                            Action("Remove from library") { remove = true }
+                        }
+                        "Audio" -> {
+                            CardPanel(Modifier.fillMaxWidth()) {
+                                Label("AUDIO VARIANTS")
+                                if (track.variants.isEmpty()) Text(if (File(track.address).isFile) File(track.address).name else t("No attached audio"), color = Muted)
+                                track.variants.forEach { variant ->
+                                    val active = variant.id == track.activeVariantId
+                                    Surface(shape = RoundedCornerShape(10.dp), color = if (active) LocalAccent.current.copy(alpha = .1f) else LocalPanel.current, border = BorderStroke(1.dp, if (active) LocalAccent.current else Muted.copy(alpha = .3f))) {
+                                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(variant.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                Text(time(variant.durationMs), color = Muted, fontSize = 12.sp)
+                                            }
+                                            if (active) Label("ACTIVE") else Action("SELECT") {
+                                                work("Switching audio variant...") {
+                                                    val latest = store.state.value.tracks.firstOrNull { it.id == track.id } ?: error("Track no longer exists")
+                                                    val updated = AudioVariants.activate(latest, variant.id)
+                                                    store.edit(updated); player.refreshTrack(updated); "Variant selected"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            CardPanel(Modifier.fillMaxWidth()) {
+                                Label("ADD AUDIO VERSION")
+                                Action("ATTACH AUDIO FILE", onClick = ::chooseVariantFile)
+                                OutlinedTextField(link, { link = it }, label = { Text(t("Audio link")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                if (soundCloud != null) {
+                                    SoundCloudTrackPreviewCard(soundCloud)
+                                    Text(t(SoundCloudImportUrl.MANUAL_DOWNLOAD_MESSAGE), color = Muted, fontSize = 12.sp)
+                                    Action("OPEN SOUNDCLOUD") { linkError = runCatching { uriHandler.openUri(soundCloud) }.isFailure }
+                                    Action("CHOOSE DOWNLOADED FILE", onClick = ::chooseVariantFile)
+                                    if (linkError) Text(t("Could not open the link"), color = MaterialTheme.colorScheme.error)
+                                } else {
+                                    Text(t("Only a direct public HTTPS audio file you are entitled to download. Streaming links and protected media are not converted."), color = Muted, fontSize = 12.sp)
+                                    Toggle("I have permission to download this audio", authorized) { authorized = it }
+                                    Action("ADD FROM LINK", enabled = authorized && link.startsWith("https://", true), filled = true) {
+                                        val approvedLink = link.trim()
+                                        work("Downloading audio variant...") {
+                                            val updated = MetadataServices.directAudioVariant(approvedLink, track.id, store) {}
+                                            player.refreshTrack(updated); link = ""
+                                            "Audio variant attached"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "Lyrics" -> CardPanel(Modifier.fillMaxWidth()) {
+                            Label("LYRICS")
+                            OutlinedTextField(lyrics, { lyrics = it }, label = { Text(t("Lyrics")) }, modifier = Modifier.fillMaxWidth().height(100.dp))
+                            OutlinedTextField(lrc, { lrc = it }, label = { Text(t("Synced LRC")) }, modifier = Modifier.fillMaxWidth().height(100.dp))
+                            Action("Find lyrics") { work("Searching LRCLIB...") { val updated = MetadataServices.lyrics(track.copy(title = title, artist = artist, album = album)); store.edit(updated); "Lyrics saved" }; close() }
+                        }
+                        else -> CardPanel(Modifier.fillMaxWidth()) {
+                            Label("PLAYBACK")
+                            Toggle("Use current EQ for this track", perEq) { perEq = it }
+                            Toggle("Override crossfade", crossfade >= 0) { crossfade = if (it) library.prefs.crossfadeMs else -1L }
+                            if (crossfade >= 0) ValueSlider("Crossfade seconds", crossfade / 1000f, 0f..12f) { crossfade = (it * 1000).toLong() }
+                            Choice("Progress", progressOverride, listOf("Global") + dev.noloquideus.nothingplayer.progress.ProgressBarStyle.entries.map { it.name }) { progressOverride = it }
+                            Choice("Glyph pattern", glyph, listOf("Global") + dev.noloquideus.nothingplayer.glyph.GlyphMode.entries.map { it.name }) { glyph = it }
+                            if (glyph != "Global") ValueSlider("Glyph intensity", glyphIntensity, 0f..1f) { glyphIntensity = it }
+                        }
+                    }
+                }
             }
-            Toggle("Use current EQ for this track",perEq){perEq=it}
-            Toggle("Override crossfade",crossfade>=0){crossfade=if(it)library.prefs.crossfadeMs else -1L}
-            if(crossfade>=0)ValueSlider("Crossfade seconds",crossfade/1000f,0f..12f){crossfade=(it*1000).toLong()}
-            Choice("Progress",progressOverride,listOf("Global")+dev.noloquideus.nothingplayer.progress.ProgressBarStyle.entries.map{it.name}){progressOverride=it}
-            Choice("Glyph pattern",glyph,listOf("Global")+dev.noloquideus.nothingplayer.glyph.GlyphMode.entries.map{it.name}){glyph=it}
-            if(glyph!="Global")ValueSlider("Glyph intensity",glyphIntensity,0f..1f){glyphIntensity=it}
-            if(library.playlists.isNotEmpty())Choice("Add to","Select",listOf("Select")+library.playlists.map{it.name}){name->
-                if(name!="Select")store.update{lib->lib.copy(playlists=lib.playlists.map{if(it.name==name)it.copy(tracks=(it.tracks+track.id).distinct())else it})}
-            }
-            Action("Find lyrics"){work("Searching LRCLIB..."){val t=MetadataServices.lyrics(track.copy(title=title,artist=artist,album=album));store.edit(t);"Lyrics saved"};close()}
-            Action("Find cover"){work("Searching artwork..."){store.edit(MetadataServices.artwork(track.copy(title=title,artist=artist,album=album),store));"Cover saved"};close()}
-            Action("Remove from library"){remove=true}
-        }},confirmButton={TextButton(onClick={if(title.isNotBlank()){val latest=store.state.value.tracks.firstOrNull{it.id==track.id}?:track;val updated=latest.copy(title=title,artist=artist,album=album,lyrics=lyrics,lrc=lrc,cover=cover,eq=if(perEq)library.prefs.eq else null,crossfadeOverride=crossfade.takeIf{it>=0},progressOverride=progressOverride.takeUnless{it=="Global"},glyphMode=glyph.takeUnless{it=="Global"},glyphIntensity=glyphIntensity.takeUnless{glyph=="Global"});store.edit(updated);player.refreshTrack(updated);close()}}){Text(t("Save"))}},dismissButton={TextButton(onClick=close){Text(t("Cancel"))}})
+        },confirmButton={TextButton(onClick={if(title.isNotBlank()){val latest=store.state.value.tracks.firstOrNull{it.id==track.id}?:track;val updated=latest.copy(title=title,artist=artist,album=album,lyrics=lyrics,lrc=lrc,cover=cover,eq=if(perEq)library.prefs.eq else null,crossfadeOverride=crossfade.takeIf{it>=0},progressOverride=progressOverride.takeUnless{it=="Global"},glyphMode=glyph.takeUnless{it=="Global"},glyphIntensity=glyphIntensity.takeUnless{glyph=="Global"});store.edit(updated);player.refreshTrack(updated);close()}}){Text(t("Save"))}},dismissButton={TextButton(onClick=close){Text(t("Cancel"))}})
     if(crop)ArtworkCropDialog(store,cover,work,{cover=it;crop=false},{crop=false})
     if(remove)AlertDialog(onDismissRequest={remove=false},title={Text(t("Remove track?"))},text={Text(t("The original audio file stays untouched."))},confirmButton={TextButton(onClick={store.remove(track.id);player.removeLibraryTrack(track.id);remove=false;close()}){Text(t("Remove"))}},dismissButton={TextButton(onClick={remove=false}){Text(t("Cancel"))}})
 }

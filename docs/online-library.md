@@ -59,6 +59,17 @@ library pipeline with artwork and lyrics. No account password, DRM bypass,
 signed content URL, or third-party module is stored in the playlist.
 The original playlist can still be searched manually.
 
+SoundCloud track links and official `on.soundcloud.com` share links can be
+opened on SoundCloud's website from the link import flow. Use **Load track details**
+to preview the public title, uploader and artwork (when supplied) through the
+[official oEmbed endpoint](https://developers.soundcloud.com/docs/oembed). No
+account credentials or audio requests are needed for this preview. If the creator offers
+the official **Download file** action and SoundCloud permits the download, save
+the file there and import it from local storage (or attach it as an additional
+audio version to an existing track). The app does not download SoundCloud API
+streams, scrape hidden links, use third-party download sites or bypass creator
+and account restrictions.
+
 ## Import without developer credentials
 
 On Android, open **Playlists → Import playlists**, or **Library → Imported

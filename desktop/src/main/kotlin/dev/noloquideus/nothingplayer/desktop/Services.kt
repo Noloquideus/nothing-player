@@ -174,6 +174,29 @@ object MetadataServices {
         val file=AuthorizedAudioDownloader().download(url,directory,progress)
         TrackImport.probe(file,store)
     }
+    /** A new authorized audio file is retained only after the variant is saved. */
+    suspend fun directAudioVariant(url: String, trackId: String, store: LibraryStore, progress: (Int?) -> Unit): DesktopTrack =
+        directAudioVariant(url, trackId, store, progress) { source, directory, report ->
+            AuthorizedAudioDownloader().download(source, directory, report)
+        }
+
+    internal suspend fun directAudioVariant(
+        url: String, trackId: String, store: LibraryStore, progress: (Int?) -> Unit,
+        download: suspend (String, File, (Int?) -> Unit) -> File,
+    ): DesktopTrack = withContext(Dispatchers.IO) {
+        val directory = File(store.root, "downloads/" + UUID.randomUUID()).apply { mkdirs() }
+        var committed = false
+        try {
+            val file = download(url, directory, progress)
+            val latest = store.state.value.tracks.firstOrNull { it.id == trackId } ?: error("Track no longer exists")
+            val updated = AudioVariants.add(latest, file, store)
+            store.edit(updated)
+            committed = true
+            updated
+        } finally {
+            if (!committed) directory.deleteRecursively()
+        }
+    }
     data class Recognition(val title:String,val artist:String,val score:Double)
     fun captureAndIdentify(key:String,seconds:Int=8,onLevel:(Float,Float)->Unit={_,_->},onMatching:()->Unit={}):List<Recognition> {
         require(key.isNotBlank()){"Enter your AcoustID API client key"}

@@ -4,6 +4,18 @@ All notable changes to Nothing Player are documented here.
 
 ## [Unreleased]
 
+## [0.10.57] - 2027-01-02
+
+### Added
+
+- Attach alternate audio from supported links in Android Edit Track and from authorized direct audio files on Windows, keeping prior versions available.
+- Recognize public SoundCloud track and official share links in the Android and Windows import flows; open the official creator-enabled download page and import the user's downloaded file without stream extraction.
+- Preview public SoundCloud titles, uploader names and available artwork through official oEmbed without requesting audio.
+
+### Changed
+
+- Organize Edit Track into distinct metadata, audio, sound/playback and visual/lyrics sections, with a cover header, active-variant indicators and easier access to track-specific controls.
+
 ## [0.10.56] - 2026-12-29
 
 ### Fixed

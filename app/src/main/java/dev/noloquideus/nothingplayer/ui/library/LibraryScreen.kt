@@ -412,6 +412,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             onSelectAudioVariant = { id -> viewModel.selectAudioVariant(latestTrack, id) },
             onDeleteAudioVariant = { id -> viewModel.deleteAudioVariant(latestTrack, id) },
             onChooseOnlineAudio = viewModel::chooseOnlineAudio,
+            onAddAudioFromLink = { url -> viewModel.addAudioVariantFromLink(latestTrack, url) },
+            downloadBusy = downloadState.isActive,
         )
     }
     if (downloadSheetOpen) {
@@ -425,6 +427,10 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenAlbums: () -> Unit, onOpenA
             onLyricsEnabledChange = viewModel::setLyricsDownloadEnabled,
             onCancel = viewModel::cancelDownload,
             onRetry = viewModel::retryDownload,
+            onChooseLocalFile = {
+                viewModel.closeDownload()
+                importer.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*"))
+            },
         )
     }
     if (createSongOpen) {

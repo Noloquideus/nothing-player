@@ -52,12 +52,16 @@ class DownloadCoordinator(context: Context) {
     fun lyricsDownloadEnabled(): Boolean = preferences.getBoolean(KEY_LYRICS_ENABLED, true)
     fun setLyricsDownloadEnabled(enabled: Boolean) { preferences.edit().putBoolean(KEY_LYRICS_ENABLED, enabled).apply() }
 
-    fun enqueue(url: String): UUID {
+    fun enqueue(url: String, replacementTrackUri: String? = null): UUID {
+        if (SoundCloudImportUrl.parse(url) != null) {
+            throw DownloadFailure.Unavailable(SoundCloudImportUrl.MANUAL_DOWNLOAD_MESSAGE)
+        }
         val normalized = YoutubeUrl.parse(url).map(YoutubeUrl::canonical).getOrElse {
-            if (PublicAudioPageProvider().supports(url)) url.trim() else throw it
+            if (PublicAudioPageProvider.sourceFor(url.trim()) != null) url.trim() else throw it
         }
         return enqueueWork(workDataOf(
             DownloadTrackWorker.KEY_URL to normalized,
+            DownloadTrackWorker.KEY_REPLACE_TRACK_URI to replacementTrackUri.orEmpty(),
             DownloadTrackWorker.KEY_DOWNLOAD_LYRICS to lyricsDownloadEnabled(),
         ))
     }
@@ -112,6 +116,10 @@ class DownloadCoordinator(context: Context) {
             }
             selected?.toUiState() ?: DownloadUiState()
         }
+
+    /** Follow the explicitly requested work, even before its first progress update. */
+    fun observe(id: UUID): Flow<DownloadUiState> = workManager.getWorkInfoByIdFlow(id)
+        .map { info -> info?.toUiState() ?: DownloadUiState(id = id, stage = DownloadStage.PREPARING) }
 
     private fun WorkInfo.toUiState(): DownloadUiState {
         val values = when (state) {

@@ -18,6 +18,7 @@ import androidx.work.workDataOf
 import dev.noloquideus.nothingplayer.MainActivity
 import dev.noloquideus.nothingplayer.R
 import dev.noloquideus.nothingplayer.data.TrackRepository
+import dev.noloquideus.nothingplayer.model.TrackSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -37,6 +38,10 @@ class DownloadTrackWorker(
         val remote = inputData.getString(KEY_REMOTE_ACCOUNT)
         if (!remote.isNullOrBlank()) return authorizedRemoteWork(remote, inputData.getString(KEY_REMOTE_TRACK).orEmpty())
         val rawUrl = inputData.getString(KEY_URL).orEmpty()
+        if (SoundCloudImportUrl.parse(rawUrl) != null) {
+            return failure(DownloadFailure.Unavailable(SoundCloudImportUrl.MANUAL_DOWNLOAD_MESSAGE))
+        }
+        val replacementUri = inputData.getString(KEY_REPLACE_TRACK_URI)?.takeIf(String::isNotBlank)
         val parsedVideoId = YoutubeUrl.parse(rawUrl).getOrNull()
         if (parsedVideoId == null) {
             return if (PublicAudioPageProvider().supports(rawUrl) || inputData.getString(KEY_DIRECT_AUDIO)?.isNotBlank() == true) {
@@ -49,8 +54,14 @@ class DownloadTrackWorker(
         var title = ""
         try {
             publish(DownloadStage.PREPARING, normalizedUrl = normalizedUrl)
-            repository.findBySourceUrl(normalizedUrl)?.let {
-                if (repository.isTrackAudioAvailable(it)) return success(it.title, normalizedUrl, "Already in your library")
+            if (replacementUri != null) {
+                if (repository.activateDownloadedSource(replacementUri, normalizedUrl)) {
+                    return success("Audio source selected", normalizedUrl, "Using the saved audio file")
+                }
+            } else {
+                repository.findBySourceUrl(normalizedUrl)?.let {
+                    if (repository.isTrackAudioAvailable(it)) return success(it.title, normalizedUrl, "Already in your library")
+                }
             }
             workingDir.deleteRecursively()
             check(workingDir.mkdirs()) { "Could not create download directory" }
@@ -69,9 +80,21 @@ class DownloadTrackWorker(
                 reportProgress(DownloadStage.DOWNLOADING, progress, title, normalizedUrl)
             }
             title = embedded.title
-            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(embedded.thumbnailUrl))
             validateAudio(embedded.audio)
             publish(DownloadStage.IMPORTING, title = title, normalizedUrl = normalizedUrl)
+            if (replacementUri != null) {
+                withContext(NonCancellable) {
+                    repository.addDownloadedAudioVariant(
+                        replacementUri,
+                        normalizedUrl,
+                        embedded.title.ifBlank { "Online audio" } + " · YouTube",
+                        embedded.audio,
+                        TrackSource.YOUTUBE,
+                    )
+                }
+                return success(title, normalizedUrl, "Audio version saved; older files remain available")
+            }
+            val artwork = repository.normalizeArtwork(downloader.downloadArtwork(embedded.thumbnailUrl))
             importAtomically(embedded.audio, normalizedUrl, embedded.title, embedded.artist, artwork, shouldDownloadLyrics())
             return success(title, normalizedUrl, "Saved to your library")
         } catch (cancelled: CancellationException) {

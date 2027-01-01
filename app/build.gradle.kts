@@ -34,7 +34,7 @@ android {
         minSdk = 33
         targetSdk = 36
         versionCode = providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 26
-        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.10.56"
+        versionName = providers.environmentVariable("APP_VERSION_NAME").orNull ?: "0.10.57"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }

@@ -1,5 +1,7 @@
 package dev.noloquideus.nothingplayer.ui.download
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,8 +39,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.noloquideus.nothingplayer.download.DownloadStage
 import dev.noloquideus.nothingplayer.download.DownloadUiState
-import dev.noloquideus.nothingplayer.download.PublicAudioPageProvider
-import dev.noloquideus.nothingplayer.download.YoutubeUrl
+import dev.noloquideus.nothingplayer.download.AudioImportUrl
+import dev.noloquideus.nothingplayer.download.SoundCloudImportUrl
 import dev.noloquideus.nothingplayer.ui.components.FullScreenOverlay
 import dev.noloquideus.nothingplayer.settings.tr
 import dev.noloquideus.nothingplayer.settings.trNow
@@ -53,6 +55,7 @@ fun DownloadTrackSheet(
     onLyricsEnabledChange: (Boolean) -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
+    onChooseLocalFile: () -> Unit,
 ) {
     var selectedLyricsEnabled by remember { mutableStateOf(lyricsEnabled) }
     FullScreenOverlay(
@@ -61,7 +64,7 @@ fun DownloadTrackSheet(
         onDismiss,
     ) {
         Column(
-            Modifier.fillMaxWidth().weight(1f).padding(bottom = 16.dp),
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when {
@@ -70,32 +73,34 @@ fun DownloadTrackSheet(
                 state.stage == DownloadStage.FAILED || state.stage == DownloadStage.CANCELLED -> {
                     ResultDownload(state, success = false, onRetry = onRetry.takeIf { state.replacementTrackUri == null }, onDone = onDismiss)
                 }
-                else -> DownloadForm(onStart, selectedLyricsEnabled) { selectedLyricsEnabled = it; onLyricsEnabledChange(it) }
+                else -> DownloadForm(onStart, selectedLyricsEnabled, onChooseLocalFile) { selectedLyricsEnabled = it; onLyricsEnabledChange(it) }
             }
         }
     }
 }
 
 @Composable
-private fun DownloadForm(onStart: (String) -> Unit, lyricsEnabled: Boolean, onLyricsEnabledChange: (Boolean) -> Unit) {
+private fun DownloadForm(onStart: (String) -> Unit, lyricsEnabled: Boolean, onChooseLocalFile: () -> Unit, onLyricsEnabledChange: (Boolean) -> Unit) {
     var url by remember { mutableStateOf("") }
-    val isValid = remember(url) {
-        val value = url.trim()
-        YoutubeUrl.parse(value).isSuccess ||
-            PublicAudioPageProvider().supports(value)
+    val isValid = remember(url) { AudioImportUrl.supports(url) }
+    val soundCloud = remember(url) { SoundCloudImportUrl.parse(url) }
+    var showSoundCloud by remember(url) { mutableStateOf(false) }
+    val start: () -> Unit = {
+        if (soundCloud != null) showSoundCloud = true else onStart(url.trim())
     }
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text(tr("YouTube or supported music link")) },
+        label = { Text(tr("YouTube, SoundCloud or supported music link")) },
         placeholder = { Text("https://www.youtube.com/watch?v=…") },
         supportingText = {
-            if (url.isNotBlank() && !isValid) Text(tr("Use YouTube, MP3Party, Muzofond or Hitmo track link"))
+            if (url.isNotBlank() && !isValid) Text(tr("Use a supported music link"))
+            else if (soundCloud != null) Text(tr("SoundCloud: download from the official page if the artist permits it, then attach the file."))
         },
         isError = url.isNotBlank() && !isValid,
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { if (isValid) onStart(url) }),
+        keyboardActions = KeyboardActions(onDone = { if (isValid) start() }),
         modifier = Modifier.fillMaxWidth(),
     )
     Text(
@@ -110,11 +115,16 @@ private fun DownloadForm(onStart: (String) -> Unit, lyricsEnabled: Boolean, onLy
         }
         Switch(checked = lyricsEnabled, onCheckedChange = onLyricsEnabledChange)
     }
-    Button(onClick = { onStart(url) }, enabled = isValid, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = start, enabled = isValid, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Default.Download, null)
         Spacer(Modifier.padding(4.dp))
-        Text(tr("DOWNLOAD MP3"))
+        Text(tr(if (soundCloud != null) "OPEN SOUNDCLOUD DOWNLOAD" else "DOWNLOAD AUDIO"))
     }
+    if (showSoundCloud && soundCloud != null) SoundCloudImportDialog(
+        page = soundCloud,
+        onChooseFile = { showSoundCloud = false; onChooseLocalFile() },
+        onDismiss = { showSoundCloud = false },
+    )
 }
 
 @Composable
@@ -141,12 +151,12 @@ private fun ResultDownload(state: DownloadUiState, success: Boolean, onRetry: ((
         tint = if (success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
     )
     Text(
-        tr(if (success) "ADDED TO LIBRARY" else if (state.stage == DownloadStage.CANCELLED) "DOWNLOAD CANCELLED" else "COULDN'T DOWNLOAD"),
+        tr(if (success && state.replacementTrackUri != null) "AUDIO VERSION SAVED" else if (success) "ADDED TO LIBRARY" else if (state.stage == DownloadStage.CANCELLED) "DOWNLOAD CANCELLED" else "COULDN'T DOWNLOAD"),
         style = MaterialTheme.typography.titleLarge,
     )
     if (state.title.isNotBlank()) Text(state.title)
     if (state.message.isNotBlank()) Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (!success && state.replacementTrackUri != null) Text("Open the song editor to choose this source again.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!success && state.replacementTrackUri != null) Text(tr("Open the song editor to choose this source again."), color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (onRetry != null && state.normalizedUrl.isNotBlank()) {
         Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(tr("TRY AGAIN")) }
     }

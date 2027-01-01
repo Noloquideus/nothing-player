@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.noloquideus.nothingplayer.remote.*
+import dev.noloquideus.nothingplayer.download.SoundCloudImportUrl
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.UUID
@@ -32,7 +33,10 @@ object AudioVariants {
     var tab by remember{mutableStateOf("Files")}
     var query by remember{mutableStateOf("")}
     var direct by remember{mutableStateOf("")}
-    var authorized by remember{mutableStateOf(false)}
+    var authorized by remember(direct){mutableStateOf(false)}
+    val soundCloud = remember(direct) { SoundCloudImportUrl.parse(direct) }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var openFailed by remember(direct) { mutableStateOf(false) }
     var enrich by remember{mutableStateOf(true)}
     var metadata by remember{mutableStateOf<List<MetadataServices.MusicMetadata>>(emptyList())}
     var sources by remember{mutableStateOf(setOf("audius"))}
@@ -47,7 +51,14 @@ object AudioVariants {
     when(tab){
         "Files"->CardPanel(Modifier.fillMaxWidth()){Text(t("Import existing music files or a whole folder. Source files are not changed."));Action("SELECT FILES",filled=true,onClick=onFiles);Action("SELECT FOLDER",onClick=onFolder)}
         "Direct link"->CardPanel(Modifier.fillMaxWidth()){Text(t("Only a direct public HTTPS audio file you are entitled to download. Streaming links and protected media are not converted."),color=Muted)
-            OutlinedTextField(direct,{direct=it},label={Text(t("Direct audio link"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            OutlinedTextField(direct,{direct=it},label={Text(t("Audio link"))},modifier=Modifier.fillMaxWidth(),singleLine=true)
+            if (soundCloud != null) {
+                SoundCloudTrackPreviewCard(soundCloud)
+                Text(t(SoundCloudImportUrl.MANUAL_DOWNLOAD_MESSAGE), color = Muted)
+                Action("OPEN SOUNDCLOUD", filled = true) { openFailed = runCatching { uriHandler.openUri(soundCloud) }.isFailure }
+                Action("CHOOSE DOWNLOADED FILE", onClick = onFiles)
+                if (openFailed) Text(t("Could not open the link"), color = MaterialTheme.colorScheme.error)
+            } else {
             Toggle("I have permission to download this audio",authorized){authorized=it}
             Toggle("Find missing cover and lyrics",enrich){enrich=it}
             Action("DOWNLOAD AND IMPORT",enabled=authorized&&direct.isNotBlank(),filled=true){work("Downloading audio..."){
@@ -55,6 +66,7 @@ object AudioVariants {
                 if(enrich){if(t.cover==null)t=runCatching{MetadataServices.artwork(t,store)}.getOrDefault(t);if(t.lyrics.isBlank()&&t.lrc.isBlank())t=runCatching{MetadataServices.lyrics(t)}.getOrDefault(t)}
                 store.add(listOf(t));direct="";"Downloaded "+t.title
             }}
+            }
         }
         "Track details"->Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},label={Text(t("Song or artist"))},modifier=Modifier.weight(1f),singleLine=true);Action("SEARCH",enabled=query.isNotBlank()){work("Searching metadata..."){metadata=MetadataServices.searchMetadata(query);"Found "+metadata.size+" tracks"}}}
